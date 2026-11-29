@@ -41,7 +41,6 @@ test('the prefix is the brand of the origin, or its owner', () => {
   const prefixes = {
     'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills': 'openseo',
     'https://github.com/microlinkhq/skills': 'microlink',
-    'https://github.com/jakubkrehel/skills/tree/031c5bf20429b1ae73e0994bed107bdb259a13fb/skills/teardown': 'jakubkrehel',
     'https://github.com/datadog-labs/agent-skills': 'datadog',
     'https://github.com/vercel-labs/agent-browser': 'vercel',
     'https://github.com/remotion-dev/skills': 'remotion',
