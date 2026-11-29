@@ -75,7 +75,7 @@ await task('Grouping skills by origin', async ({ setOutput, setWarning }) => {
   setOutput(`${grouped} skills grouped`)
   const warnings = [
     missing.length > 0 && `not installed: ${missing.join(', ')}`,
-    conflicts.length > 0 && `not grouped, path in use: ${conflicts.join(', ')}`
+    conflicts.length > 0 && `path in use, not linked: ${conflicts.join(', ')}`
   ].filter(Boolean)
   if (warnings.length > 0) setWarning(warnings.join('; '))
 })

@@ -9,7 +9,7 @@ usage() {
   cat <<EOF
 Usage: loop-review-prune [--dry-run] [--closed]
 
-Removes what /loop-review keeps under $CACHE
+Removes what loop-review keeps under $CACHE
 for pull requests that are merged: the review worktree, its loop-review/<number>
 branch, and the directories left empty. A tree with uncommitted or untracked
 changes, with commits that are neither in its pull request nor on any remote

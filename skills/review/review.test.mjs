@@ -53,7 +53,7 @@ test('the pull request of this checkout is opened in Orca', () => {
     }
   })
   assert.equal(result.ok, true)
-  assert.equal(result.message, `Started /loop-review ${GITHUB} in Orca, in /repo.`)
+  assert.equal(result.message, `Started /microlink-loop-review ${GITHUB} in Orca, in /repo.`)
   assert.deepEqual(calls[0], { forge: 'github', target: null, tree: '/repo' })
 })
 
