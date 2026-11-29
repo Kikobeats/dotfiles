@@ -71,7 +71,7 @@ fish function picks the name that works in the current directory.
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` and `review` fish functions depend on these paths and names. Restart Claude
 Code and Cursor after each install. `npx skills add` on its own brings back names without
-a prefix until `node skills/index.mjs` runs again. Run
+a prefix in Claude Code, and in Cursor for a skill not grouped yet, until `node skills/index.mjs` runs again. Run
 `cd skills && node --test skill-groups.test.mjs` to verify.
 
 ## Review command

@@ -269,6 +269,6 @@ end
 # Cursor names skills without their prefix when its workspace is $HOME
 function review
     set -l skill microlink-loop-review
-    test "$PWD" = "$HOME"; and set skill loop-review
+    test . -ef "$HOME"; and set skill loop-review
     cursor-agent --yolo /$skill $argv
 end
