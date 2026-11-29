@@ -92,6 +92,7 @@ const linkCursorSkills = async (prefix, names, { cursorDir, groupsDir }) => {
 }
 
 export const removeSkillGroups = async (dirs = DIRS) => {
+  await fs.mkdir(dirs.cursorDir, { recursive: true })
   await removeLinksInto(dirs.claudeDir, dirs.groupsDir)
   await removeCursorLinks(dirs)
 }
@@ -127,7 +128,6 @@ export const groupSkills = async (specs, dirs = DIRS) => {
   const result = { grouped: 0, missing: [], conflicts: [] }
 
   await removeSkillGroups(dirs)
-  await fs.mkdir(dirs.cursorDir, { recursive: true })
 
   for (const [prefix, names] of groupByPrefix(specs)) {
     const available = names.filter(name => installed.has(name))

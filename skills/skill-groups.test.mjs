@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -170,6 +171,7 @@ test('a skill whose place in the group is taken is reported and stays bare', asy
   writeFileSync(join(taken, 'notes.md'), 'mine')
   assert.deepEqual(await groupSkills([MICROLINK], dirs), { grouped: 1, missing: [], conflicts: [taken] })
   assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['difftool', 'microlink'])
+  assert.deepEqual(readdirSync(dirs.cursorDir), ['microlink-loop-review'])
   assert.equal(readFileSync(join(taken, 'notes.md'), 'utf8'), 'mine')
 })
 
@@ -207,6 +209,40 @@ test('a skill or link of the user in the Cursor directory is kept, and a taken n
   await removeSkillGroups(dirs)
   assert.deepEqual(readdirSync(dirs.cursorDir).sort(), ['coach', 'my-seo-coach', 'openseo-seo-coach'])
   assert.equal(readFileSync(join(taken, 'SKILL.md'), 'utf8'), 'mine')
+})
+
+test('links of the user that only resemble a generated Cursor link are kept', async t => {
+  const dirs = setup(t, [])
+  mkdirSync(dirs.cursorDir, { recursive: true })
+  symlinkSync(join(dirs.groupsDir, '..', 'foo'), join(dirs.cursorDir, 'outside'))
+  symlinkSync(join(dirs.groupsDir, 'openseo', 'other', 'seo-coach'), join(dirs.cursorDir, 'openseo-seo-coach'))
+  await removeSkillGroups(dirs)
+  assert.deepEqual(readdirSync(dirs.cursorDir).sort(), ['openseo-seo-coach', 'outside'])
+})
+
+test('a broken Cursor directory fails before any Claude group is removed', async t => {
+  const dirs = setup(t, ['seo-coach'])
+  await groupSkills([OPENSEO], dirs)
+  rmSync(dirs.cursorDir, { recursive: true })
+  symlinkSync('/nowhere/skills', dirs.cursorDir)
+  await assert.rejects(removeSkillGroups(dirs))
+  assert.deepEqual(readdirSync(dirs.claudeDir), ['openseo'])
+})
+
+const hasFish = spawnSync('fish', ['--version']).status === 0
+
+test('fish review sends the name Cursor knows in the current directory', { skip: !hasFish }, t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'fish-review-')))
+  t.after(() => rmSync(home, { recursive: true }))
+  const repo = join(home, 'repo')
+  mkdirSync(repo)
+  const functions = join(import.meta.dirname, '..', '.config', 'fish', 'conf.d', 'functions.fish')
+  const run = cwd => spawnSync('fish', ['--no-config', '-c', `
+    source ${functions}
+    function cursor-agent; echo $argv; end
+    review URL`], { cwd, env: { ...process.env, HOME: home, PWD: cwd }, encoding: 'utf8' }).stdout.trim()
+  assert.equal(run(repo), `--yolo ${reviewPrompt('URL')}`)
+  assert.equal(run(home), '--yolo /loop-review URL')
 })
 
 test('/review sends Cursor the name loop-review is linked under', () => {

@@ -64,10 +64,12 @@ and `/autopilot` are linked, not installed, and have no prefix either.
 Cursor runs them as `/<prefix>-<skill>`, such as `/openseo-seo-coach`. It lists
 a name with a colon but does not load the skill when the command is sent. Each
 name is a link in `~/.cursor/skills`, which Cursor reads before
-`~/.agents/skills`, so the name without a prefix is not listed.
+`~/.agents/skills`, so the name without a prefix is not listed. The exception is
+Cursor started in `~`, which lists only the names without a prefix. The `review`
+fish function picks the name that works in the current directory.
 
 Run `./sync.sh` and open a new shell before the first install, because the
-`caveman` fish function reads its skill from `~/.agents/skills`. Restart Claude
+`caveman` and `review` fish functions depend on these paths and names. Restart Claude
 Code and Cursor after each install. `npx skills add` on its own brings back names without
 a prefix until `node skills/index.mjs` runs again. Run
 `cd skills && node --test skill-groups.test.mjs` to verify.
