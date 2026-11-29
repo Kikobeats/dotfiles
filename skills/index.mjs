@@ -5,6 +5,7 @@ import { installClaudeMd } from './claude-md.mjs'
 import { installLinkedSkills } from './linked-skills.mjs'
 import { installHooks } from './hooks.mjs'
 import { installPstackPlugin } from './pstack.mjs'
+import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
 
 const SKILLS = [
   'https://github.com/addyosmani/agent-skills --skill code-review-and-quality --skill code-simplification',
@@ -46,6 +47,7 @@ await task('Installing Claude Code hooks', installHooks)
 await task('Installing pstack plugin', installPstackPlugin)
 
 await task('Removing all existing skills', async () => {
+  await removeSkillGroups()
   await $('npx -y skills remove --all --global --yes')
 })
 
@@ -66,6 +68,16 @@ const results = await task.group(
     ),
   { concurrency }
 )
+
+await task('Grouping skills by origin', async ({ setOutput, setWarning }) => {
+  const { grouped, missing, conflicts } = await groupSkills(SKILLS)
+  setOutput(`${grouped} skills grouped`)
+  const warnings = [
+    missing.length > 0 && `not installed: ${missing.join(', ')}`,
+    conflicts.length > 0 && `not grouped, path in use: ${conflicts.join(', ')}`
+  ].filter(Boolean)
+  if (warnings.length > 0) setWarning(warnings.join('; '))
+})
 
 const failed = results
   .map(result => result.result)
