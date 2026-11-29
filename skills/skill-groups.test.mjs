@@ -265,10 +265,10 @@ test('fish review sends the name Cursor knows in the current directory', { skip:
   symlinkSync(repo, repoLink)
   const functions = join(import.meta.dirname, '..', '.config', 'fish', 'conf.d', 'functions.fish')
   const run = (cwd, HOME = home) => spawnSync('fish', ['--no-config', '-c', `
-    cd ${cwd}
-    source ${functions}
+    cd '${cwd}'
+    source '${functions}'
     function cursor-agent; echo $argv; end
-    review URL`], { env: { ...process.env, HOME }, encoding: 'utf8' }).stdout.trim()
+    review URL`], { env: { PATH: process.env.PATH, HOME }, encoding: 'utf8' }).stdout.trim()
   for (const cwd of [repo, repoLink]) assert.equal(run(cwd), `--yolo ${reviewPrompt('URL')}`)
   for (const cwd of [home, homeLink]) assert.equal(run(cwd), '--yolo /loop-review URL')
   assert.equal(run(home, homeLink), '--yolo /loop-review URL')
