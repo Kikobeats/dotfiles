@@ -47,31 +47,34 @@ clones (`_clone`) are kept for the next review. Run
 
 ## Skill prefixes
 
-`node skills/index.mjs` groups the skills it installs by origin, so Claude Code
-runs them as `/<prefix>:<skill>`:
+`node skills/index.mjs` adds a prefix to each skill it installs, so Claude Code and
+Cursor run it by the same name, `/<prefix>-<skill>`:
 
 ```
-/openseo:seo-coach
-/microlink:loop-review
+/openseo-seo-coach
+/microlink-loop-review
 ```
 
 The prefix is the GitHub owner in lowercase, unless `PREFIX_BY_ORIGIN` in
-`skills/skill-groups.mjs` names another. Each prefix is a generated plugin in
-`~/.claude/skill-groups/<prefix>`, linked from `~/.claude/skills/<prefix>`, and
-its skills link to `~/.agents/skills`, where the names have no prefix. `/review`
-and `/autopilot` are linked, not installed, and have no prefix either.
+`skills/skill-groups.mjs` names another. Each name is a link in `~/.claude/skills`
+and `~/.cursor/skills`. Both point into `~/.claude/skill-groups/<prefix>/skills`, which
+links to `~/.agents/skills`, where the names have no prefix. Both apps name a skill
+after its link, not after the `name` in its `SKILL.md`. `/review` and `/autopilot` are
+linked, not installed, and have no prefix.
 
-Cursor runs them as `/<prefix>-<skill>`, such as `/openseo-seo-coach`. It lists
-a name with a colon but does not load the skill when the command is sent. Each
-name is a link in `~/.cursor/skills`, which Cursor reads before
+The separator is a hyphen because Cursor lists a name with a colon but does not load
+the skill when the command is sent. Cursor reads `~/.cursor/skills` before
 `~/.agents/skills`, so the name without a prefix is not listed. The exception is
 Cursor started in `~`, which lists only the names without a prefix. The `review`
 fish function picks the name that works in the current directory.
 
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` and `review` fish functions depend on these paths and names. Restart Claude
-Code and Cursor after each install. `npx skills add` on its own brings back names without
-a prefix in Claude Code, and in Cursor for a skill not grouped yet, until `node skills/index.mjs` runs again. Run
+Code and Cursor after each install.
+
+`npx skills add` on its own brings back names without a prefix. Claude Code lists a
+skill once, so that name can hide the prefixed one. Cursor is only affected by skills
+that have no prefixed link yet. Run `node skills/index.mjs` again to fix both, and
 `cd skills && node --test skill-groups.test.mjs` to verify.
 
 ## Review command
