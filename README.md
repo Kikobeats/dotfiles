@@ -45,6 +45,28 @@ the tree, since removing it loses nothing. Cached
 clones (`_clone`) are kept for the next review. Run
 `./test/loop-review-prune.sh` to verify.
 
+## Skill prefixes
+
+`node skills/index.mjs` groups the skills it installs by origin, so Claude Code
+runs them as `/<prefix>:<skill>`:
+
+```
+/openseo:seo-coach
+/microlink:loop-review
+```
+
+The prefix is the GitHub owner in lowercase, unless `PREFIX_BY_ORIGIN` in
+`skills/skill-groups.mjs` names another. Each prefix is a generated plugin in
+`~/.claude/skill-groups/<prefix>`, linked from `~/.claude/skills/<prefix>`, and
+its skills link to `~/.agents/skills`, where the names have no prefix. `/review`
+and `/autopilot` are linked, not installed, and have no prefix either.
+
+Run `./sync.sh` and open a new shell before the first install, because the
+`caveman` fish function reads its skill from `~/.agents/skills`. Restart Claude
+Code after each install. `npx skills add` on its own brings back names without
+a prefix until `node skills/index.mjs` runs again. Run
+`cd skills && node --test skill-groups.test.mjs` to verify.
+
 ## Review command
 
 `/review` in Claude Code starts `/loop-review` in a Cursor `agent` tab in Orca,

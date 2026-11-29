@@ -248,7 +248,7 @@ end
 
 # open claude with the caveman skill loaded as system prompt
 function caveman
-    set -l skill "$HOME/.claude/skills/caveman/SKILL.md"
+    set -l skill "$HOME/.agents/skills/caveman/SKILL.md"
     set -l prompt "$HOME/.claude/prompts/caveman.md"
 
     if not test -f "$skill"
