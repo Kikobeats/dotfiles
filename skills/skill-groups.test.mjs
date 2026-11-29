@@ -160,6 +160,22 @@ test('files the user adds to a group survive grouping and removing', async t => 
   assert.deepEqual(readdirSync(skills).sort(), ['linked', 'mine', 'seo-coach'])
 })
 
+test('a skill whose place in the group is taken is reported and stays bare', async t => {
+  const dirs = setup(t, ['loop-review', 'difftool'])
+  const taken = join(dirs.groupsDir, 'microlink', 'skills', 'difftool')
+  mkdirSync(taken, { recursive: true })
+  writeFileSync(join(taken, 'notes.md'), 'mine')
+  assert.deepEqual(await groupSkills([MICROLINK], dirs), { grouped: 1, missing: [], conflicts: [taken] })
+  assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['difftool', 'microlink'])
+  assert.equal(readFileSync(join(taken, 'notes.md'), 'utf8'), 'mine')
+})
+
+test('an unreadable skills directory is an error, not an empty one', async t => {
+  const dirs = setup(t, [])
+  writeFileSync(dirs.agentsDir, '')
+  await assert.rejects(groupSkills([OPENSEO], dirs), { code: 'ENOTDIR' })
+})
+
 test('removing groups keeps the skills, other links and plugins made by hand', async t => {
   const dirs = setup(t, ['loop-review', 'review'])
   const manual = join(dirs.claudeDir, 'manual', '.claude-plugin')

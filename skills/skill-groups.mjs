@@ -72,11 +72,18 @@ const writeGroup = async (prefix, names, { groupsDir, agentsDir }) => {
     JSON.stringify({ name: prefix, version: '1.0.0', description: `Skills from ${prefix}` })
   )
   await removeLinksInto(skillsDir, agentsDir)
+  const linked = []
+  const conflicts = []
   for (const name of names) {
     const dest = join(skillsDir, name)
-    if (!(await exists(dest))) await fs.symlink(join(agentsDir, name), dest)
+    if (await exists(dest)) {
+      conflicts.push(dest)
+      continue
+    }
+    await fs.symlink(join(agentsDir, name), dest)
+    linked.push(name)
   }
-  return groupDir
+  return { groupDir, linked, conflicts }
 }
 
 export const groupSkills = async (specs, dirs = DIRS) => {
@@ -98,11 +105,13 @@ export const groupSkills = async (specs, dirs = DIRS) => {
       continue
     }
 
-    await fs.symlink(await writeGroup(prefix, available, dirs), dest)
+    const { groupDir, linked, conflicts } = await writeGroup(prefix, available, dirs)
+    await fs.symlink(groupDir, dest)
     await Promise.all(
-      available.map(name => removeLinkTo(join(claudeDir, name), join(agentsDir, name)))
+      linked.map(name => removeLinkTo(join(claudeDir, name), join(agentsDir, name)))
     )
-    result.grouped += available.length
+    result.grouped += linked.length
+    result.conflicts.push(...conflicts)
   }
 
   return result
