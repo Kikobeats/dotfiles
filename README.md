@@ -26,7 +26,7 @@ the setting survives a restart. Run `./test/recording.sh` to verify.
 
 ## Loop review cleanup
 
-`/loop-review` keeps one worktree per pull request under
+`loop-review` keeps one worktree per pull request under
 `~/.cache/loop-review/<host>/<repo>/<number>`, on a `loop-review/<number>`
 branch, so the next run on that pull request reuses it. Once the pull request
 is merged, the tree is dead weight:
@@ -61,15 +61,20 @@ The prefix is the GitHub owner in lowercase, unless `PREFIX_BY_ORIGIN` in
 its skills link to `~/.agents/skills`, where the names have no prefix. `/review`
 and `/autopilot` are linked, not installed, and have no prefix either.
 
+Cursor runs them as `/<prefix>-<skill>`, such as `/openseo-seo-coach`. It lists
+a name with a colon but does not load the skill when the command is sent. Each
+name is a link in `~/.cursor/skills`, which Cursor reads before
+`~/.agents/skills`, so the name without a prefix is not listed.
+
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` fish function reads its skill from `~/.agents/skills`. Restart Claude
-Code after each install. `npx skills add` on its own brings back names without
+Code and Cursor after each install. `npx skills add` on its own brings back names without
 a prefix until `node skills/index.mjs` runs again. Run
 `cd skills && node --test skill-groups.test.mjs` to verify.
 
 ## Review command
 
-`/review` in Claude Code starts `/loop-review` in a Cursor `agent` tab in Orca,
+`/review` in Claude Code starts `/microlink-loop-review` in a Cursor `agent` tab in Orca,
 the way it is typed by hand, and switches to that tab:
 
 ```

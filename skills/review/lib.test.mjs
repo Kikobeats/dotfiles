@@ -37,9 +37,9 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
 })
 
 test('the review is the prompt typed by hand, in a focused Cursor terminal tab', () => {
-  assert.equal(reviewPrompt(GITLAB), `/loop-review ${GITLAB}`)
+  assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
   assert.deepEqual(launchArgs({ url: GITLAB, tree: '/t' }), [
     'agent', 'launch', '--agent', 'cursor', '--worktree', 'path:/t',
-    '--prompt', `/loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
+    '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
   ])
 })

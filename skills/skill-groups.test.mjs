@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { groupByPrefix, groupSkills, prefixOf, removeSkillGroups } from './skill-groups.mjs'
+import { reviewPrompt } from './review/lib.mjs'
+import { cursorSkillName, groupByPrefix, groupSkills, prefixOf, removeSkillGroups } from './skill-groups.mjs'
 
 const OPENSEO = 'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-coach'
 const MICROLINK = 'https://github.com/microlinkhq/skills --skill loop-review --skill difftool'
@@ -16,6 +17,7 @@ const setup = (t, names) => {
   const dirs = {
     claudeDir: join(root, 'claude', 'skills'),
     groupsDir: join(root, 'claude', 'skill-groups'),
+    cursorDir: join(root, 'cursor', 'skills'),
     agentsDir: join(root, 'agents')
   }
   mkdirSync(dirs.claudeDir, { recursive: true })
@@ -38,7 +40,8 @@ test('the prefix is the brand of the origin, or its owner', () => {
     'https://github.com/vercel-labs/agent-browser': 'vercel',
     'https://github.com/remotion-dev/skills': 'remotion',
     'https://specification.website': 'specification',
-    'https://github.com/Leonxlnx/taste-skill': 'leonxlnx'
+    'https://github.com/Leonxlnx/taste-skill': 'leonxlnx',
+    'https://skills.example.com': 'skills-example-com'
   }
   for (const [source, prefix] of Object.entries(prefixes)) assert.equal(prefixOf(source), prefix)
 })
@@ -174,6 +177,41 @@ test('an unreadable skills directory is an error, not an empty one', async t => 
   const dirs = setup(t, [])
   writeFileSync(dirs.agentsDir, '')
   await assert.rejects(groupSkills([OPENSEO], dirs), { code: 'ENOTDIR' })
+})
+
+test('Cursor gets each skill once, as prefix-skill, and running again changes nothing', async t => {
+  const dirs = setup(t, ['seo-coach', 'loop-review'])
+  for (let run = 0; run < 2; run++) {
+    await groupSkills([OPENSEO, MICROLINK], dirs)
+    assert.deepEqual(readdirSync(dirs.cursorDir).sort(), ['microlink-loop-review', 'openseo-seo-coach'])
+    assert.equal(
+      realpathSync(join(dirs.cursorDir, 'openseo-seo-coach')),
+      realpathSync(join(dirs.agentsDir, 'seo-coach'))
+    )
+  }
+  await groupSkills([MICROLINK], dirs)
+  assert.deepEqual(readdirSync(dirs.cursorDir), ['microlink-loop-review'])
+  await removeSkillGroups(dirs)
+  assert.deepEqual(readdirSync(dirs.cursorDir), [])
+})
+
+test('a skill or link of the user in the Cursor directory is kept, and a taken name is reported', async t => {
+  const dirs = setup(t, ['seo-coach', 'loop-review'])
+  const taken = join(dirs.cursorDir, 'openseo-seo-coach')
+  const alias = join(dirs.cursorDir, 'coach')
+  mkdirSync(taken, { recursive: true })
+  writeFileSync(join(taken, 'SKILL.md'), 'mine')
+  symlinkSync(join(dirs.groupsDir, 'openseo', 'skills', 'seo-coach'), alias)
+  symlinkSync(join(dirs.agentsDir, 'seo-coach'), join(dirs.cursorDir, 'my-seo-coach'))
+  assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), { grouped: 2, missing: ['difftool'], conflicts: [taken] })
+  await removeSkillGroups(dirs)
+  assert.deepEqual(readdirSync(dirs.cursorDir).sort(), ['coach', 'my-seo-coach', 'openseo-seo-coach'])
+  assert.equal(readFileSync(join(taken, 'SKILL.md'), 'utf8'), 'mine')
+})
+
+test('/review sends Cursor the name loop-review is linked under', () => {
+  const command = cursorSkillName(prefixOf(MICROLINK.split(' ')[0]), 'loop-review')
+  assert.equal(reviewPrompt('URL'), `/${command} URL`)
 })
 
 test('removing groups keeps the skills, other links and plugins made by hand', async t => {
