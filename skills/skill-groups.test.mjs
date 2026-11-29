@@ -87,6 +87,44 @@ test('a prefixed name equal to the bare name of another skill links both, in any
   }
 })
 
+test('a bare link stays when its own prefixed link cannot be made, in any order', async t => {
+  const specs = ['https://github.com/every-app/open-seo --skill seo', 'https://github.com/zed/skills --skill openseo-seo']
+  const blockedBy = {
+    'its place in the group': dirs => join(dirs.groupsDir, 'zed', 'skills', 'openseo-seo'),
+    'its Claude Code name': dirs => join(dirs.claudeDir, 'zed-openseo-seo')
+  }
+  for (const [name, blockedPath] of Object.entries(blockedBy)) {
+    for (const order of [specs, specs.toReversed()]) {
+      await t.test(`${name}, ${order === specs ? 'in' : 'against'} list order`, async t => {
+        const dirs = setup(t, ['seo', 'openseo-seo'])
+        const blocked = blockedPath(dirs)
+        mkdirSync(blocked, { recursive: true })
+        writeFileSync(join(blocked, 'notes.md'), 'mine')
+        const { grouped, conflicts } = await groupSkills(order, dirs)
+        const bare = join(dirs.claudeDir, 'openseo-seo')
+        assert.equal(grouped, 0)
+        assert.deepEqual(conflicts.sort(), [blocked, bare].sort())
+        assert.equal(readFileSync(join(bare, 'SKILL.md'), 'utf8'), 'openseo-seo')
+        assert.ok(existsSync(join(dirs.claudeDir, 'seo', 'SKILL.md')))
+        assert.equal(readFileSync(join(dirs.cursorDir, 'openseo-seo', 'SKILL.md'), 'utf8'), 'seo')
+      })
+    }
+  }
+})
+
+test('two skills with the same prefixed name give it to the same one in both apps, in any order', async t => {
+  const specs = ['https://github.com/a-b/skills --skill c', 'https://github.com/a/skills --skill b-c']
+  for (const order of [specs, specs.toReversed()]) {
+    const dirs = setup(t, ['c', 'b-c'])
+    const { grouped, conflicts } = await groupSkills(order, dirs)
+    assert.equal(grouped, 1)
+    assert.deepEqual(conflicts, [join(dirs.claudeDir, 'a-b-c'), join(dirs.cursorDir, 'a-b-c')])
+    for (const dir of [dirs.claudeDir, dirs.cursorDir]) {
+      assert.equal(readFileSync(join(dir, 'a-b-c', 'SKILL.md'), 'utf8'), 'b-c')
+    }
+  }
+})
+
 test('Claude Code and Cursor get the same names', async t => {
   const dirs = setup(t, ['seo-coach', 'loop-review', 'difftool', 'typesafe-ai'])
   await groupSkills([OPENSEO, MICROLINK, TYPESAFE], dirs)

@@ -81,23 +81,16 @@ const removePrefixedLinks = async (dir, groupsDir) => {
   }
 }
 
-const linkPrefixed = async (dir, prefix, names, groupsDir) => {
-  const linked = []
-  const conflicts = []
-  for (const name of names) {
-    const dest = join(dir, prefixedName(prefix, name))
-    if (await exists(dest)) {
-      conflicts.push(dest)
-      continue
-    }
-    await fs.symlink(groupedSkillPath(groupsDir, prefix, name), dest)
-    linked.push(name)
-  }
-  return { linked, conflicts }
+const linkPrefixed = async (dir, { prefix, name }, groupsDir) => {
+  const dest = join(dir, prefixedName(prefix, name))
+  const isFree = !(await exists(dest))
+  if (isFree) await fs.symlink(groupedSkillPath(groupsDir, prefix, name), dest)
+  return { dest, isFree }
 }
 
-const removeBareLinks = (names, { claudeDir, agentsDir }) =>
-  Promise.all(names.map(name => removeLinkTo(join(claudeDir, name), join(agentsDir, name))))
+// A prefixed name can only equal a longer bare name. That skill goes first, so
+// its bare link is gone by then, or stays because its own link was not made.
+const longestNameFirst = skills => skills.toSorted((a, b) => b.name.length - a.name.length)
 
 const removePluginLinks = ({ claudeDir, groupsDir }) => removeLinksInto(claudeDir, groupsDir)
 
@@ -130,6 +123,7 @@ export const groupSkills = async (specs, dirs = DIRS) => {
   const { claudeDir, cursorDir, groupsDir, agentsDir } = dirs
   const installed = new Set(await readNames(agentsDir))
   const result = { grouped: 0, missing: [], conflicts: [] }
+  const skills = []
 
   await removeSkillGroups(dirs)
 
@@ -138,13 +132,19 @@ export const groupSkills = async (specs, dirs = DIRS) => {
     result.missing.push(...names.filter(name => !installed.has(name)))
     if (available.length === 0) continue
 
-    const group = await writeGroup(prefix, available, dirs)
-    await removeBareLinks(group.linked.map(name => prefixedName(prefix, name)), dirs)
-    const claude = await linkPrefixed(claudeDir, prefix, group.linked, groupsDir)
-    const cursor = await linkPrefixed(cursorDir, prefix, group.linked, groupsDir)
-    await removeBareLinks(claude.linked, dirs)
-    result.grouped += claude.linked.length
-    result.conflicts.push(...group.conflicts, ...claude.conflicts, ...cursor.conflicts)
+    const { linked, conflicts } = await writeGroup(prefix, available, dirs)
+    skills.push(...linked.map(name => ({ prefix, name })))
+    result.conflicts.push(...conflicts)
+  }
+
+  for (const skill of longestNameFirst(skills)) {
+    const claude = await linkPrefixed(claudeDir, skill, groupsDir)
+    const cursor = await linkPrefixed(cursorDir, skill, groupsDir)
+    if (claude.isFree) {
+      await removeLinkTo(join(claudeDir, skill.name), join(agentsDir, skill.name))
+      result.grouped += 1
+    }
+    result.conflicts.push(...[claude, cursor].filter(link => !link.isFree).map(link => link.dest))
   }
 
   return result
