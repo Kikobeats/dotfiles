@@ -18,7 +18,7 @@ const SKILLS = [
   'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-project-setup --skill seo-coach --skill ai-visibility-audit --skill ai-prompt-research --skill keyword-research --skill keyword-clustering --skill competitive-landscape --skill competitor-analysis --skill local-seo --skill link-prospecting --skill seo-report',
   'https://github.com/ibelick/ui-skills --skill fixing-metadata',
   'https://github.com/jakubantalik/transitions.dev --skill transitions-dev',
-  'https://github.com/jakubkrehel/skills --skill teardown --skill better-typography --skill better-colors --skill better-accessibility --skill better-layout --skill better-writing',
+  'https://github.com/jakubkrehel/skills --skill better-typography --skill better-colors --skill better-accessibility --skill better-layout --skill better-writing',
   'https://github.com/juliusbrussee/caveman --skill caveman-commit --skill caveman-stats --skill caveman',
   'https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend',
   'https://github.com/mcollina/skills --skill node',
