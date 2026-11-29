@@ -19,6 +19,8 @@ const SKILLS = [
   'https://github.com/ibelick/ui-skills --skill fixing-metadata',
   'https://github.com/jakubantalik/transitions.dev --skill transitions-dev',
   'https://github.com/jakubkrehel/skills --skill better-typography --skill better-colors --skill better-accessibility --skill better-layout --skill better-writing',
+  // Removed upstream in 37744ed, so this is the last commit that has it
+  'https://github.com/jakubkrehel/skills/tree/031c5bf20429b1ae73e0994bed107bdb259a13fb/skills/teardown --skill teardown',
   'https://github.com/juliusbrussee/caveman --skill caveman-commit --skill caveman-stats --skill caveman',
   'https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend',
   'https://github.com/mcollina/skills --skill node',
