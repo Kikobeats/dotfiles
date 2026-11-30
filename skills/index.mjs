@@ -16,7 +16,7 @@ const SKILLS = [
   'https://github.com/dietrichgebert/ponytail --skill ponytail --skill ponytail-review',
   'https://github.com/emilkowalski/skill --skill emil-design-eng --skill review-animations --skill improve-animations --skill find-animation-opportunities --skill animation-vocabulary --skill apple-design',
   'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-project-setup --skill seo-coach --skill ai-visibility-audit --skill ai-prompt-research --skill keyword-research --skill keyword-clustering --skill competitive-landscape --skill competitor-analysis --skill local-seo --skill link-prospecting --skill seo-report',
-  'https://github.com/ibelick/ui-skills --skill fixing-metadata',
+  'https://github.com/ibelick/skills --skill fixing-metadata',
   'https://github.com/jakubantalik/transitions.dev --skill transitions-dev',
   'https://github.com/jakubkrehel/skills --skill better-typography --skill better-colors --skill better-accessibility --skill better-layout --skill better-writing',
   'https://github.com/juliusbrussee/caveman --skill caveman-commit --skill caveman-stats --skill caveman',
