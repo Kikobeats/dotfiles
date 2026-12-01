@@ -5,8 +5,8 @@ import { join, dirname } from 'path'
 // Pull jbarbier/CLAUDE.md fresh on every run, swap the author name for mine,
 // then symlink rendered files into every agent's expected path.
 //
-// Claude: base CLAUDE.md + modular ~/.claude/rules/* (no paste → no double-load).
-// Cursor/Codex: AGENTS.md = base + all rules inlined (Cursor only loads AGENTS now).
+// Claude/grok: base CLAUDE.md + modular ~/.claude/rules/* (no paste → no double-load).
+// Codex: AGENTS.md = base + all rules inlined.
 const UPSTREAM =
   'https://raw.githubusercontent.com/jbarbier/CLAUDE.md/main/CLAUDE.md'
 
@@ -28,7 +28,6 @@ const RULES = [
 const LINKS = [
   ['.claude/CLAUDE.md', SOURCE_BASE],
   ['.codex/AGENTS.md', SOURCE_AGENTS],
-  ['.cursor/AGENTS.md', SOURCE_AGENTS],
   ...RULES.map(name => [`.claude/rules/${name}`, join(RULES_DIR, name)])
 ]
 
@@ -94,7 +93,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
       ...RULES.map((name, i) => fs.writeFile(join(RULES_DIR, name), rules[i]))
     ])
     setOutput(
-      `CLAUDE.md ${kB(base.length)} (Claude + rules/); AGENTS.md ${kB(agents.length)} (Cursor/Codex, rules inlined)`
+      `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined)`
     )
   })
 

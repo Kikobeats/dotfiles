@@ -6,7 +6,6 @@ const HOME = os.homedir()
 const DIRS = {
   claudeDir: join(HOME, '.claude', 'skills'),
   groupsDir: join(HOME, '.claude', 'skill-groups'),
-  cursorDir: join(HOME, '.cursor', 'skills'),
   agentsDir: join(HOME, '.agents', 'skills')
 }
 
@@ -138,10 +137,8 @@ const longestNameFirst = skills => skills.toSorted((a, b) => b.name.length - a.n
 const removePluginLinks = ({ claudeDir, groupsDir }) => removeLinksInto(claudeDir, groupsDir)
 
 export const removeSkillGroups = async (dirs = DIRS) => {
-  await fs.mkdir(dirs.cursorDir, { recursive: true })
   await removePluginLinks(dirs)
   await removePrefixedLinks(dirs.claudeDir, dirs.groupsDir)
-  await removePrefixedLinks(dirs.cursorDir, dirs.groupsDir)
 }
 
 const writeGroup = async (prefix, names, { groupsDir, agentsDir }) => {
@@ -163,7 +160,7 @@ const writeGroup = async (prefix, names, { groupsDir, agentsDir }) => {
 }
 
 export const groupSkills = async (specs, dirs = DIRS) => {
-  const { claudeDir, cursorDir, groupsDir, agentsDir } = dirs
+  const { claudeDir, groupsDir, agentsDir } = dirs
   const installed = new Set(await readNames(agentsDir))
   const result = { grouped: 0, missing: [], conflicts: [], unnamed: [] }
   const skills = []
@@ -183,14 +180,14 @@ export const groupSkills = async (specs, dirs = DIRS) => {
   }
 
   for (const skill of longestNameFirst(skills)) {
-    const claude = await linkPrefixed(claudeDir, skill, groupsDir)
-    const cursor = await linkPrefixed(cursorDir, skill, groupsDir)
-    if (claude.isFree) {
+    const { dest, isFree } = await linkPrefixed(claudeDir, skill, groupsDir)
+    if (isFree) {
       await removeLinkTo(join(claudeDir, skill.name), join(agentsDir, skill.name))
       skillNames.set(skill.name, prefixedName(skill.prefix, skill.name))
       result.grouped += 1
+    } else {
+      result.conflicts.push(dest)
     }
-    result.conflicts.push(...[claude, cursor].filter(link => !link.isFree).map(link => link.dest))
   }
 
   for (const [folder, name] of skillNames) {

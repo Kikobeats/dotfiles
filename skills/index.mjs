@@ -37,7 +37,7 @@ const SKILLS = [
 ]
 
 const command = agent =>
-  `command npx -y skills add ${agent} --agent claude-code --agent cursor --agent codex --agent github-copilot --global --yes`
+  `command npx -y skills add ${agent} --agent claude-code --agent codex --agent github-copilot --global --yes`
 
 const concurrency = Math.max(1, Math.floor(os.cpus().length / 2))
 

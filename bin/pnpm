@@ -7,7 +7,7 @@
 # the bare flag yourself to override either behavior for a single run.
 #
 # Lives at ~/dotfiles/bin/pnpm and is also linked to /usr/local/bin/pnpm so
-# Cursor agents (Homebrew-first PATH) still hit this wrapper.
+# agents with a Homebrew-first PATH still hit this wrapper.
 #
 # Why the `--config.<key>` form: pnpm v11 dropped the `npm_config_lockfile` env
 # var, and the bare `--no-lockfile` / `--dangerously-allow-all-builds` flags are
