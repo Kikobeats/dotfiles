@@ -102,7 +102,7 @@ current checkout when any of its remotes is the pull request's repo. For a URL
 of another repo, it uses the checkouts open in Orca on this machine whose
 `origin` is that repo: the one on the pull request's branch, else the main
 checkout, else any of them. It never matches the branch of a fork's pull
-request, so that one starts at the main checkout.
+request, so that one gets the main checkout, else any of them.
 
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, or no checkout of its repo is open in Orca.
