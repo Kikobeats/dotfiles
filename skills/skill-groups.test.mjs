@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { reviewPrompt } from './review/lib.mjs'
@@ -11,6 +11,9 @@ const OPENSEO = 'https://github.com/every-app/open-seo/tree/main/plugins/openseo
 const MICROLINK = 'https://github.com/microlinkhq/skills --skill loop-review --skill difftool'
 const BLOG = '/Users/me/Projects/microlink/marketing/blog-style --skill write-blog-post'
 const TYPESAFE = 'https://github.com/typesafe-ai/skills --skill typesafe-ai'
+
+const skillFile = (name, body = name) => `---\nname: ${name}\n---\n${body}`
+const readBody = path => readFileSync(path, 'utf8').split('---\n').at(-1)
 
 const setup = (t, names) => {
   const root = mkdtempSync(join(tmpdir(), 'skill-groups-'))
@@ -24,7 +27,7 @@ const setup = (t, names) => {
   mkdirSync(dirs.claudeDir, { recursive: true })
   for (const name of names) {
     mkdirSync(join(dirs.agentsDir, name), { recursive: true })
-    writeFileSync(join(dirs.agentsDir, name, 'SKILL.md'), name)
+    writeFileSync(join(dirs.agentsDir, name, 'SKILL.md'), skillFile(name))
     symlinkSync(relative(dirs.claudeDir, join(dirs.agentsDir, name)), join(dirs.claudeDir, name))
   }
   return dirs
@@ -60,7 +63,7 @@ test('sources sharing a prefix land in one group', () => {
 test('Claude Code gets each skill once, as prefix-skill, and running again changes nothing', async t => {
   const dirs = setup(t, ['seo-coach', 'loop-review', 'difftool'])
   for (let run = 0; run < 2; run++) {
-    assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), { grouped: 3, missing: [], conflicts: [] })
+    assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), { grouped: 3, missing: [], conflicts: [], unnamed: [] })
     assert.deepEqual(readdirSync(dirs.claudeDir).sort(), [
       'microlink-difftool',
       'microlink-loop-review',
@@ -79,10 +82,10 @@ test('a prefixed name equal to the bare name of another skill links both, in any
   const specs = ['https://github.com/every-app/open-seo --skill seo', 'https://github.com/zed/skills --skill openseo-seo']
   for (const order of [specs, specs.toReversed()]) {
     const dirs = setup(t, ['seo', 'openseo-seo'])
-    assert.deepEqual(await groupSkills(order, dirs), { grouped: 2, missing: [], conflicts: [] })
+    assert.deepEqual(await groupSkills(order, dirs), { grouped: 2, missing: [], conflicts: [], unnamed: [] })
     for (const dir of [dirs.claudeDir, dirs.cursorDir]) {
       assert.deepEqual(readdirSync(dir).sort(), ['openseo-seo', 'zed-openseo-seo'])
-      assert.equal(readFileSync(join(dir, 'openseo-seo', 'SKILL.md'), 'utf8'), 'seo')
+      assert.equal(readBody(join(dir, 'openseo-seo', 'SKILL.md')), 'seo')
     }
   }
 })
@@ -104,9 +107,9 @@ test('a bare link stays when its own prefixed link cannot be made, in any order'
         const bare = join(dirs.claudeDir, 'openseo-seo')
         assert.equal(grouped, 0)
         assert.deepEqual(conflicts.sort(), [blocked, bare].sort())
-        assert.equal(readFileSync(join(bare, 'SKILL.md'), 'utf8'), 'openseo-seo')
+        assert.equal(readBody(join(bare, 'SKILL.md')), 'openseo-seo')
         assert.ok(existsSync(join(dirs.claudeDir, 'seo', 'SKILL.md')))
-        assert.equal(readFileSync(join(dirs.cursorDir, 'openseo-seo', 'SKILL.md'), 'utf8'), 'seo')
+        assert.equal(readBody(join(dirs.cursorDir, 'openseo-seo', 'SKILL.md')), 'seo')
       })
     }
   }
@@ -120,7 +123,7 @@ test('two skills with the same prefixed name give it to the same one in both app
     assert.equal(grouped, 1)
     assert.deepEqual(conflicts, [join(dirs.claudeDir, 'a-b-c'), join(dirs.cursorDir, 'a-b-c')])
     for (const dir of [dirs.claudeDir, dirs.cursorDir]) {
-      assert.equal(readFileSync(join(dir, 'a-b-c', 'SKILL.md'), 'utf8'), 'b-c')
+      assert.equal(readBody(join(dir, 'a-b-c', 'SKILL.md')), 'b-c')
     }
   }
 })
@@ -129,6 +132,179 @@ test('Claude Code and Cursor get the same names', async t => {
   const dirs = setup(t, ['seo-coach', 'loop-review', 'difftool', 'typesafe-ai'])
   await groupSkills([OPENSEO, MICROLINK, TYPESAFE], dirs)
   assert.deepEqual(readdirSync(dirs.claudeDir).sort(), readdirSync(dirs.cursorDir).sort())
+})
+
+const writeSkill = (dirs, name, content) => writeFileSync(join(dirs.agentsDir, name, 'SKILL.md'), content)
+const readSkill = (dirs, name) => readFileSync(join(dirs.agentsDir, name, 'SKILL.md'), 'utf8')
+
+test('grok and Codex, which read the name in SKILL.md, get the prefixed one, and running again changes nothing', async t => {
+  const contents = {
+    'name first': name => `---\nname: ${name}\ndescription: Coach\n---\nname: body\n`,
+    'a nested name': name => `---\nname: ${name}\ndescription: >-\n  Coach\nmetadata:\n  name: nested\n---\nbody\n`,
+    'Windows line endings': name => `---\r\nname: ${name}\r\ndescription: Coach\r\n---\r\nbody\r\n`
+  }
+  for (const [title, content] of Object.entries(contents)) {
+    await t.test(title, async t => {
+      const dirs = setup(t, ['seo-coach'])
+      writeSkill(dirs, 'seo-coach', content('seo-coach'))
+      for (let run = 0; run < 2; run++) {
+        await groupSkills([OPENSEO], dirs)
+        assert.equal(readSkill(dirs, 'seo-coach'), content('openseo-seo-coach'))
+      }
+      assert.deepEqual(readdirSync(dirs.agentsDir), ['seo-coach'])
+    })
+  }
+})
+
+test('a second run does not write SKILL.md again', async t => {
+  const dirs = setup(t, ['seo-coach'])
+  const inode = () => statSync(join(dirs.agentsDir, 'seo-coach', 'SKILL.md')).ino
+  await groupSkills([OPENSEO], dirs)
+  const before = inode()
+  await groupSkills([OPENSEO], dirs)
+  assert.equal(inode(), before)
+})
+
+test('quotes, a byte order mark and a trailing comment do not hide the name', async t => {
+  for (const content of [
+    '---\nname: "seo-coach"\n---\n',
+    "---\nname: 'seo-coach'\n---\n",
+    '\uFEFF---\nname: seo-coach\n---\n',
+    '---\nname: seo-coach # coach\n---\n'
+  ]) {
+    const dirs = setup(t, ['seo-coach'])
+    writeSkill(dirs, 'seo-coach', content)
+    const { unnamed } = await groupSkills([OPENSEO], dirs)
+    assert.deepEqual(unnamed, [])
+    assert.equal(readSkill(dirs, 'seo-coach').match(/name: ["']?([\w-]+)/)[1], 'openseo-seo-coach')
+  }
+})
+
+test('a name that cannot be read safely is left alone and reported', async t => {
+  const contents = [
+    'name: seo-coach\n',
+    '---\ndescription: Coach\n---\nname: seo-coach\n',
+    '---\nname: >-\n  seo-coach\n---\n',
+    '---\nname:\n  seo-coach\n---\n',
+    '---\n"name": seo-coach\n---\n',
+    '---\nname : seo-coach\n---\n',
+    '---\n{name: seo-coach}\n---\n',
+    '---\nname: another\n---\n',
+    '---\nname: seo-coach\n  extra words\n---\n',
+    '---\nname: seo-coach\n\n  extra\n---\n',
+    '---\nname: seo-coach\n# comment\n  extra\n---\n',
+    '---\nname: seo-coach\ndescription: Coach\n',
+    '---\n\nSome prose.\nname: seo-coach\nmore prose\n',
+    '---\nname: seo-coach\nname: another\n---\n',
+    '---\nname: seo-coach\n"name": another\n---\n',
+    '---\ndescription: "Coach\nname: seo-coach\n"\nname: another\n---\n',
+    '---\nmetadata: {\nname: seo-coach\n}\n---\n',
+    '---\nname:seo-coach\n---\n',
+    '---\nname: seo-coach\ndescription: |\n  Coach\n  ---\n  more\n---\n',
+    '---\ndescription: |\n  Coach\n  ---\nname: seo-coach\n---\n'
+  ]
+  for (const content of contents) {
+    const dirs = setup(t, ['seo-coach'])
+    writeSkill(dirs, 'seo-coach', content)
+    const { grouped, unnamed } = await groupSkills([OPENSEO], dirs)
+    assert.deepEqual({ grouped, unnamed }, { grouped: 1, unnamed: ['seo-coach'] }, content)
+    assert.equal(readSkill(dirs, 'seo-coach'), content)
+  }
+})
+
+test('only the name changes in a file that is not valid UTF-8, and its permissions stay', async t => {
+  for (const mode of [0o600, 0o755]) {
+    const dirs = setup(t, ['seo-coach'])
+    const path = join(dirs.agentsDir, 'seo-coach', 'SKILL.md')
+    const bytes = name => Buffer.concat([Buffer.from(skillFile(name, 'café caf')), Buffer.from([0xe9, 0x0a])])
+    rmSync(path)
+    writeFileSync(path, bytes('seo-coach'), { mode })
+    await groupSkills([OPENSEO], dirs)
+    assert.deepEqual(readFileSync(path), bytes('openseo-seo-coach'))
+    assert.equal(statSync(path).mode & 0o777, mode)
+  }
+})
+
+test('a skill that cannot be read is reported, and the next one is still renamed', async t => {
+  const breakWith = {
+    'a file in place of its folder': skill => writeFileSync(skill, ''),
+    'a link to itself': skill => symlinkSync(skill, skill)
+  }
+  for (const [title, replace] of Object.entries(breakWith)) {
+    await t.test(title, async t => {
+      const dirs = setup(t, ['seo-coach', 'loop-review'])
+      const skill = join(dirs.agentsDir, 'seo-coach')
+      rmSync(skill, { recursive: true })
+      replace(skill)
+      const { unnamed } = await groupSkills([OPENSEO, MICROLINK], dirs)
+      assert.deepEqual(unnamed, ['seo-coach'])
+      assert.equal(readSkill(dirs, 'loop-review'), skillFile('microlink-loop-review', 'loop-review'))
+    })
+  }
+})
+
+test('a file outside the installed skills is never changed', async t => {
+  const links = {
+    'a linked folder': (skill, source) => {
+      rmSync(skill, { recursive: true })
+      symlinkSync(source, skill)
+    },
+    'a linked SKILL.md': (skill, source) => {
+      rmSync(join(skill, 'SKILL.md'))
+      symlinkSync(join(source, 'SKILL.md'), join(skill, 'SKILL.md'))
+    },
+    'a hard-linked SKILL.md': (skill, source) => {
+      rmSync(join(skill, 'SKILL.md'))
+      linkSync(join(source, 'SKILL.md'), join(skill, 'SKILL.md'))
+    }
+  }
+  for (const [title, link] of Object.entries(links)) {
+    await t.test(title, async t => {
+      const dirs = setup(t, ['seo-coach'])
+      const source = join(dirs.agentsDir, '..', 'source')
+      mkdirSync(source)
+      writeFileSync(join(source, 'SKILL.md'), skillFile('seo-coach'))
+      link(join(dirs.agentsDir, 'seo-coach'), source)
+      const { unnamed } = await groupSkills([OPENSEO], dirs)
+      assert.equal(readFileSync(join(source, 'SKILL.md'), 'utf8'), skillFile('seo-coach'))
+      assert.deepEqual(unnamed, title === 'a hard-linked SKILL.md' ? [] : ['seo-coach'])
+      assert.deepEqual(readdirSync(source), ['SKILL.md'])
+    })
+  }
+})
+
+test('a read-only SKILL.md is renamed, and a SKILL.md that is a directory is reported', async t => {
+  const dirs = setup(t, ['seo-coach', 'loop-review'])
+  const path = join(dirs.agentsDir, 'seo-coach', 'SKILL.md')
+  rmSync(path)
+  writeFileSync(path, skillFile('seo-coach'), { mode: 0o444 })
+  rmSync(join(dirs.agentsDir, 'loop-review', 'SKILL.md'))
+  mkdirSync(join(dirs.agentsDir, 'loop-review', 'SKILL.md'))
+  const { grouped, unnamed } = await groupSkills([OPENSEO, MICROLINK], dirs)
+  assert.deepEqual({ grouped, unnamed }, { grouped: 2, unnamed: ['loop-review'] })
+  assert.equal(readSkill(dirs, 'seo-coach'), skillFile('openseo-seo-coach', 'seo-coach'))
+  assert.ok(lstatSync(path).isFile())
+})
+
+test('a skill that cannot get its prefixed name keeps its own, or gets it back', async t => {
+  const takenBy = {
+    'its Claude Code name': dirs => join(dirs.claudeDir, 'openseo-seo-coach'),
+    'its place in the group': dirs => join(dirs.groupsDir, 'openseo', 'skills', 'seo-coach')
+  }
+  for (const [title, takenPath] of Object.entries(takenBy)) {
+    for (const groupedBefore of [false, true]) {
+      await t.test(`${title}, ${groupedBefore ? 'after' : 'before'} the first run`, async t => {
+        const dirs = setup(t, ['seo-coach'])
+        if (groupedBefore) await groupSkills([OPENSEO], dirs)
+        const taken = takenPath(dirs)
+        rmSync(taken, { force: true })
+        mkdirSync(taken, { recursive: true })
+        const { grouped, conflicts } = await groupSkills([OPENSEO], dirs)
+        assert.deepEqual({ grouped, conflicts }, { grouped: 0, conflicts: [taken] })
+        assert.equal(readSkill(dirs, 'seo-coach'), skillFile('seo-coach'))
+      })
+    }
+  }
 })
 
 test('the old plugin links are replaced, so no skill keeps its prefix:skill name', async t => {
@@ -143,7 +319,7 @@ test('a prefix named like its own skill replaces the bare link, not the skill', 
   const dirs = setup(t, ['typesafe-ai'])
   await groupSkills([TYPESAFE], dirs)
   assert.deepEqual(readdirSync(dirs.claudeDir), ['typesafe-ai-typesafe-ai'])
-  assert.equal(readFileSync(join(dirs.claudeDir, 'typesafe-ai-typesafe-ai', 'SKILL.md'), 'utf8'), 'typesafe-ai')
+  assert.equal(readBody(join(dirs.claudeDir, 'typesafe-ai-typesafe-ai', 'SKILL.md')), 'typesafe-ai')
   assert.deepEqual(readdirSync(join(dirs.agentsDir, 'typesafe-ai')), ['SKILL.md'])
 })
 
@@ -152,7 +328,8 @@ test('only installed skills are linked, and a group without any is not created',
   assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), {
     grouped: 1,
     missing: ['seo-coach', 'difftool'],
-    conflicts: []
+    conflicts: [],
+    unnamed: []
   })
   assert.deepEqual(readdirSync(dirs.claudeDir), ['microlink-loop-review'])
   assert.deepEqual(readdirSync(dirs.groupsDir), ['microlink'])
@@ -168,7 +345,7 @@ test('a skill dropped from the list leaves its group', async t => {
 
 test('nothing installed is reported, not thrown', async t => {
   const dirs = setup(t, [])
-  assert.deepEqual(await groupSkills([OPENSEO], dirs), { grouped: 0, missing: ['seo-coach'], conflicts: [] })
+  assert.deepEqual(await groupSkills([OPENSEO], dirs), { grouped: 0, missing: ['seo-coach'], conflicts: [], unnamed: [] })
 })
 
 test('an interrupted run converges on the next one', async t => {
@@ -245,7 +422,7 @@ test('a skill whose place in the group is taken is reported and stays bare', asy
   const taken = join(dirs.groupsDir, 'microlink', 'skills', 'difftool')
   mkdirSync(taken, { recursive: true })
   writeFileSync(join(taken, 'notes.md'), 'mine')
-  assert.deepEqual(await groupSkills([MICROLINK], dirs), { grouped: 1, missing: [], conflicts: [taken] })
+  assert.deepEqual(await groupSkills([MICROLINK], dirs), { grouped: 1, missing: [], conflicts: [taken], unnamed: [] })
   assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['difftool', 'microlink-loop-review'])
   assert.deepEqual(readdirSync(dirs.cursorDir), ['microlink-loop-review'])
   assert.equal(readFileSync(join(taken, 'notes.md'), 'utf8'), 'mine')
@@ -285,7 +462,7 @@ test('a skill or link of the user in the Cursor directory is kept, and a taken n
   writeFileSync(join(taken, 'SKILL.md'), 'mine')
   symlinkSync(join(dirs.groupsDir, 'openseo', 'skills', 'seo-coach'), alias)
   symlinkSync(join(dirs.agentsDir, 'seo-coach'), join(dirs.cursorDir, 'my-seo-coach'))
-  assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), { grouped: 2, missing: ['difftool'], conflicts: [taken] })
+  assert.deepEqual(await groupSkills([OPENSEO, MICROLINK], dirs), { grouped: 2, missing: ['difftool'], conflicts: [taken], unnamed: [] })
   await removeSkillGroups(dirs)
   assert.deepEqual(readdirSync(dirs.cursorDir).sort(), ['coach', 'my-seo-coach', 'openseo-seo-coach'])
   assert.equal(readFileSync(join(taken, 'SKILL.md'), 'utf8'), 'mine')
@@ -336,27 +513,23 @@ test('a broken Cursor directory fails before any Claude Code link is removed', a
 
 const hasFish = spawnSync('fish', ['--version']).status === 0
 
-test('fish review sends the name Cursor knows in the current directory', { skip: !hasFish }, t => {
+test('fish review sends grok the same prompt as /review, from any directory', { skip: !hasFish }, t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'fish-review-')))
   t.after(() => rmSync(home, { recursive: true }))
   const repo = join(home, 'repo')
-  const homeLink = join(home, 'home-link')
-  const repoLink = join(home, 'repo-link')
   mkdirSync(repo)
-  symlinkSync(home, homeLink)
-  symlinkSync(repo, repoLink)
   const functions = join(import.meta.dirname, '..', '.config', 'fish', 'conf.d', 'functions.fish')
-  const run = (cwd, HOME = home) => spawnSync('fish', ['--no-config', '-c', `
-    cd '${cwd}'
-    source '${functions}'
-    function cursor-agent; echo $argv; end
-    review URL`], { env: { PATH: process.env.PATH, HOME }, encoding: 'utf8' }).stdout.trim()
-  for (const cwd of [repo, repoLink]) assert.equal(run(cwd), `--yolo ${reviewPrompt('URL')}`)
-  for (const cwd of [home, homeLink]) assert.equal(run(cwd), '--yolo /loop-review URL')
-  assert.equal(run(home, homeLink), '--yolo /loop-review URL')
+  for (const cwd of [repo, home]) {
+    const { stdout } = spawnSync('fish', ['--no-config', '-c', `
+      cd '${cwd}'
+      source '${functions}'
+      function grok; echo $argv; end
+      review URL`], { env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' })
+    assert.equal(stdout.trim(), `--yolo ${reviewPrompt('URL')}`)
+  }
 })
 
-test('/review sends Cursor the name loop-review is linked under', () => {
+test('/review sends grok the name loop-review is linked under', () => {
   const command = prefixedName(prefixOf(MICROLINK.split(' ')[0]), 'loop-review')
   assert.equal(reviewPrompt('URL'), `/${command} URL`)
 })

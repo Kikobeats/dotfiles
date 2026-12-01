@@ -20,6 +20,17 @@ const PREFIX_BY_ORIGIN = {
   'vercel-labs': 'vercel'
 }
 
+const BYTE_ENCODING = 'latin1'
+const UTF8_BOM = /(?:\xEF\xBB\xBF)?/
+const NAME_LINE_START = /---\r?\nname: (["']?)/
+const NAME_LINE_END = /\2(?:[ \t]+#.*)?\r?\n(?=---|[\w-]+:)/
+const OTHER_FIELDS = /(?:(?!["']?name["']?[ \t]*:|[ \t]*---).*\r?\n)*/
+const CLOSING_LINE = /---[ \t]*\r?(?:\n|$)/
+const FRONTMATTER_NAME = new RegExp(
+  `^(${UTF8_BOM.source}${NAME_LINE_START.source})([\\w-]+)` +
+    `(?=${NAME_LINE_END.source}${OTHER_FIELDS.source}${CLOSING_LINE.source})`
+)
+
 const originOf = source => {
   if (!URL.canParse(source)) return basename(source)
   const { hostname, pathname } = new URL(source)
@@ -88,6 +99,26 @@ const linkPrefixed = async (dir, { prefix, name }, groupsDir) => {
   return { dest, isFree }
 }
 
+const replaceFile = async (path, content, mode) => {
+  const temporary = `${path}.${process.pid}.tmp`
+  await fs.writeFile(temporary, content, { encoding: BYTE_ENCODING, flag: 'wx', mode })
+  await fs.rename(temporary, path)
+}
+
+const isNameOf = (folder, name) => name === folder || name.endsWith(`-${folder}`)
+
+const writeSkillName = async (agentsDir, folder, name) => {
+  const dir = join(agentsDir, folder)
+  const path = join(dir, 'SKILL.md')
+  const [folderStats, fileStats] = await Promise.all([fs.lstat(dir), fs.lstat(path)])
+  if (!folderStats.isDirectory() || !fileStats.isFile()) return false
+  const content = await fs.readFile(path, BYTE_ENCODING)
+  const [match, beforeName, , current] = content.match(FRONTMATTER_NAME) ?? []
+  if (match === undefined || !isNameOf(folder, current)) return false
+  if (current !== name) await replaceFile(path, beforeName + name + content.slice(match.length), fileStats.mode)
+  return true
+}
+
 // A prefixed name can only equal a longer bare name. That skill goes first, so
 // its bare link is gone by then, or stays because its own link was not made.
 const longestNameFirst = skills => skills.toSorted((a, b) => b.name.length - a.name.length)
@@ -122,8 +153,9 @@ const writeGroup = async (prefix, names, { groupsDir, agentsDir }) => {
 export const groupSkills = async (specs, dirs = DIRS) => {
   const { claudeDir, cursorDir, groupsDir, agentsDir } = dirs
   const installed = new Set(await readNames(agentsDir))
-  const result = { grouped: 0, missing: [], conflicts: [] }
+  const result = { grouped: 0, missing: [], conflicts: [], unnamed: [] }
   const skills = []
+  const skillNames = new Map()
 
   await removeSkillGroups(dirs)
 
@@ -132,6 +164,7 @@ export const groupSkills = async (specs, dirs = DIRS) => {
     result.missing.push(...names.filter(name => !installed.has(name)))
     if (available.length === 0) continue
 
+    for (const name of available) skillNames.set(name, name)
     const { linked, conflicts } = await writeGroup(prefix, available, dirs)
     skills.push(...linked.map(name => ({ prefix, name })))
     result.conflicts.push(...conflicts)
@@ -142,9 +175,15 @@ export const groupSkills = async (specs, dirs = DIRS) => {
     const cursor = await linkPrefixed(cursorDir, skill, groupsDir)
     if (claude.isFree) {
       await removeLinkTo(join(claudeDir, skill.name), join(agentsDir, skill.name))
+      skillNames.set(skill.name, prefixedName(skill.prefix, skill.name))
       result.grouped += 1
     }
     result.conflicts.push(...[claude, cursor].filter(link => !link.isFree).map(link => link.dest))
+  }
+
+  for (const [folder, name] of skillNames) {
+    const isNamed = await writeSkillName(agentsDir, folder, name).catch(() => false)
+    if (!isNamed) result.unnamed.push(folder)
   }
 
   return result

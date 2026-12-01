@@ -266,9 +266,6 @@ end
 # pnpm wrapper moved to a PATH shim at dotfiles/bin/pnpm so every shell (and
 # Claude, which runs via bash) picks it up. See that file for the logic.
 
-# Cursor names skills without their prefix when its workspace is $HOME
 function review
-    set -l skill microlink-loop-review
-    test . -ef "$HOME"; and set skill loop-review
-    cursor-agent --yolo /$skill $argv
+    grok --yolo /microlink-loop-review $argv
 end

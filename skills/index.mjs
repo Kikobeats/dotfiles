@@ -71,11 +71,12 @@ const results = await task.group(
 )
 
 await task('Grouping skills by origin', async ({ setOutput, setWarning }) => {
-  const { grouped, missing, conflicts } = await groupSkills(SKILLS)
+  const { grouped, missing, conflicts, unnamed } = await groupSkills(SKILLS)
   setOutput(`${grouped} skills grouped`)
   const warnings = [
     missing.length > 0 && `not installed: ${missing.join(', ')}`,
-    conflicts.length > 0 && `path in use, not linked: ${conflicts.join(', ')}`
+    conflicts.length > 0 && `path in use, not linked: ${conflicts.join(', ')}`,
+    unnamed.length > 0 && `name in SKILL.md not updated: ${unnamed.join(', ')}`
   ].filter(Boolean)
   if (warnings.length > 0) setWarning(warnings.join('; '))
 })
