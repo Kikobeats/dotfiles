@@ -48,7 +48,7 @@ clones (`_clone`) are kept for the next review. Run
 ## Skill prefixes
 
 `node skills/index.mjs` adds a prefix to each skill it installs, so Claude Code and
-Cursor run it by the same name, `/<prefix>-<skill>`:
+grok run it by the same name, `/<prefix>-<skill>`:
 
 ```
 /openseo-seo-coach
@@ -56,30 +56,38 @@ Cursor run it by the same name, `/<prefix>-<skill>`:
 ```
 
 The prefix is the GitHub owner in lowercase, unless `PREFIX_BY_ORIGIN` in
-`skills/skill-groups.mjs` names another. Each name is a link in `~/.claude/skills`
-and `~/.cursor/skills`. Both point into `~/.claude/skill-groups/<prefix>/skills`, which
-links to `~/.agents/skills`, where the names have no prefix. Both apps name a skill
-after its link, not after the `name` in its `SKILL.md`. `/review` and `/autopilot` are
-linked, not installed, and have no prefix.
+`skills/skill-groups.mjs` names another. Each name is a link in `~/.claude/skills`. It
+points into `~/.claude/skill-groups/<prefix>/skills`, which links to
+`~/.agents/skills`, where the folders have no prefix. Claude Code names a skill after
+its link.
 
-The separator is a hyphen because Cursor lists a name with a colon but does not load
-the skill when the command is sent. Cursor reads `~/.cursor/skills` before
-`~/.agents/skills`, so the name without a prefix is not listed. The exception is
-Cursor started in `~`, which lists only the names without a prefix. The `review`
-fish function picks the name that works in the current directory.
+grok and Codex read `~/.agents/skills` and name a skill after the `name` in its
+`SKILL.md`, so the install writes the prefixed name there. A skill whose prefixed name
+is taken in Claude Code keeps its own name. The install warns when it cannot update a
+name, for example when `SKILL.md` is a link or `name` is not its first field.
+`npx skills list -g` shows renamed skills as untracked, but reinstalling still removes
+and replaces them.
+
+grok also reads `~/.claude/skills`. It lists links to the same `SKILL.md` once, so it
+needs no links of its own. Run `grok inspect` to see the names it found.
+
+`/review` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
+comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
+The install skips `/autopilot` when the folder is missing, as on a new Mac without
+Cursor.
 
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` and `review` fish functions depend on these paths and names. Restart Claude
-Code and Cursor after each install.
+Code, Codex and grok after each install.
 
 `npx skills add` on its own brings back names without a prefix. Claude Code lists a
-skill once, so that name can hide the prefixed one. Cursor is only affected by skills
-that have no prefixed link yet. Run `node skills/index.mjs` again to fix both, and
+skill once, so that name can hide the prefixed one. grok and Codex list the new skill
+without its prefix. Run `node skills/index.mjs` again to fix them all, and
 `cd skills && node --test skill-groups.test.mjs` to verify.
 
 ## Review command
 
-`/review` in Claude Code starts `/microlink-loop-review` in a Cursor `agent` tab in Orca,
+`/review` in Claude Code starts `/microlink-loop-review` in a `grok` tab in Orca,
 the way it is typed by hand, and switches to that tab:
 
 ```

@@ -46,4 +46,3 @@ sync_to_dropbox() {
 }
 
 sync_to_dropbox "$HOME/Library/Application Support/Code/User" ".vscode/User"
-sync_to_dropbox "$HOME/Library/Application Support/Cursor/User" ".cursor/User"

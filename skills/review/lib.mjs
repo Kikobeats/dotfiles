@@ -22,7 +22,7 @@ export const reviewPrompt = url => `/microlink-loop-review ${url}`
 
 export const launchArgs = ({ url, tree }) => [
   'agent', 'launch',
-  '--agent', 'cursor',
+  '--agent', 'grok',
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',

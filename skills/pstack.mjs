@@ -3,7 +3,6 @@ import $ from 'tinyspawn'
 const MARKETPLACE_SOURCE = 'michael-denyer/pstack-claude'
 const MARKETPLACE = 'pstack-claude'
 const PLUGIN = `pstack@${MARKETPLACE}`
-const CURSOR_MANUAL_STEP = 'Cursor: run /add-plugin pstack'
 const BINARY_NOT_FOUND = 'ENOENT'
 
 export const HARNESSES = [
@@ -70,10 +69,5 @@ export const installPstackPlugin = async ({ setOutput, setWarning }) => {
       failed.map(({ name, error }) => `${name}: ${error.message}`).join('\n')
     )
   }
-  setOutput(
-    [
-      ...results.map(({ name, status }) => `${name}: ${status}`),
-      CURSOR_MANUAL_STEP
-    ].join(' · ')
-  )
+  setOutput(results.map(({ name, status }) => `${name}: ${status}`).join(' · '))
 }
