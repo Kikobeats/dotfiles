@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { reviewPrompt } from './review/lib.mjs'
@@ -213,16 +214,39 @@ test('a name that cannot be read safely is left alone and reported', async t => 
 })
 
 test('only the name changes in a file that is not valid UTF-8, and its permissions stay', async t => {
+  const umask = process.umask(0o077)
+  t.after(() => process.umask(umask))
   for (const mode of [0o600, 0o755]) {
     const dirs = setup(t, ['seo-coach'])
     const path = join(dirs.agentsDir, 'seo-coach', 'SKILL.md')
     const bytes = name => Buffer.concat([Buffer.from(skillFile(name, 'café caf')), Buffer.from([0xe9, 0x0a])])
     rmSync(path)
-    writeFileSync(path, bytes('seo-coach'), { mode })
+    writeFileSync(path, bytes('seo-coach'))
+    chmodSync(path, mode)
     await groupSkills([OPENSEO], dirs)
     assert.deepEqual(readFileSync(path), bytes('openseo-seo-coach'))
     assert.equal(statSync(path).mode & 0o777, mode)
   }
+})
+
+test('a failed replacement is reported, leaves no file behind, and works on the next run', async t => {
+  const dirs = setup(t, ['seo-coach'])
+  const rename = t.mock.method(fs, 'rename', async () => { throw new Error('rename failed') })
+  assert.deepEqual((await groupSkills([OPENSEO], dirs)).unnamed, ['seo-coach'])
+  assert.equal(rename.mock.callCount(), 1)
+  assert.deepEqual(readdirSync(join(dirs.agentsDir, 'seo-coach')), ['SKILL.md'])
+  assert.equal(readSkill(dirs, 'seo-coach'), skillFile('seo-coach'))
+  rename.mock.restore()
+  assert.deepEqual((await groupSkills([OPENSEO], dirs)).unnamed, [])
+  assert.equal(readSkill(dirs, 'seo-coach'), skillFile('openseo-seo-coach', 'seo-coach'))
+})
+
+test('a file already at the temporary path is kept', async t => {
+  const dirs = setup(t, ['seo-coach'])
+  const taken = join(dirs.agentsDir, 'seo-coach', `SKILL.md.${process.pid}.tmp`)
+  writeFileSync(taken, 'mine')
+  assert.deepEqual((await groupSkills([OPENSEO], dirs)).unnamed, ['seo-coach'])
+  assert.equal(readFileSync(taken, 'utf8'), 'mine')
 })
 
 test('a skill that cannot be read is reported, and the next one is still renamed', async t => {

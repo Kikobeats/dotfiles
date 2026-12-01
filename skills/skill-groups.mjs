@@ -20,6 +20,7 @@ const PREFIX_BY_ORIGIN = {
   'vercel-labs': 'vercel'
 }
 
+const PERMISSION_BITS = 0o7777
 const BYTE_ENCODING = 'latin1'
 const UTF8_BOM = /(?:\xEF\xBB\xBF)?/
 const NAME_LINE_START = /---\r?\nname: (["']?)/
@@ -101,8 +102,19 @@ const linkPrefixed = async (dir, { prefix, name }, groupsDir) => {
 
 const replaceFile = async (path, content, mode) => {
   const temporary = `${path}.${process.pid}.tmp`
-  await fs.writeFile(temporary, content, { encoding: BYTE_ENCODING, flag: 'wx', mode })
-  await fs.rename(temporary, path)
+  const file = await fs.open(temporary, 'wx', mode)
+  try {
+    try {
+      await file.writeFile(content, BYTE_ENCODING)
+      await file.chmod(mode & PERMISSION_BITS)
+    } finally {
+      await file.close()
+    }
+    await fs.rename(temporary, path)
+  } catch (error) {
+    await fs.rm(temporary, { force: true })
+    throw error
+  }
 }
 
 const isNameOf = (folder, name) => name === folder || name.endsWith(`-${folder}`)
