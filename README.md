@@ -73,6 +73,8 @@ needs no links of its own. Run `grok inspect` to see the names it found.
 
 `/review` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
 comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
+The install skips `/autopilot` when the folder is missing, as on a new Mac without
+Cursor.
 
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` and `review` fish functions depend on these paths and names. Restart Claude

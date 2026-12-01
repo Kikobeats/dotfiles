@@ -74,6 +74,8 @@ test('Claude Code gets each skill once, as prefix-skill, and running again chang
       realpathSync(join(dirs.agentsDir, 'loop-review'))
     )
   }
+  await groupSkills([MICROLINK], dirs)
+  assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['microlink-difftool', 'microlink-loop-review'])
   await removeSkillGroups(dirs)
   assert.deepEqual(readdirSync(dirs.claudeDir), [])
 })
