@@ -97,13 +97,16 @@ the way it is typed by hand, and switches to that tab:
 ```
 
 `skills/review/review.mjs` does the work and the model only repeats its one
-line of output. It reads the pull request with `gh` or `glab`. For a URL of
-another repo, it uses the checkouts open in Orca on this machine whose `origin`
-is that repo: the one on the pull request's branch, else the main checkout, else
-any of them. It stops with one line saying why when it cannot read the pull
-request or reach Orca, the pull request is not open, or no checkout of its repo
-is open in Orca. `node
-skills/index.mjs` links it into `~/.claude/skills/review`. Run `cd skills &&
+line of output. It reads the pull request with `gh` or `glab`. It reviews in the
+current checkout when any of its remotes is the pull request's repo. For a URL
+of another repo, it uses the checkouts open in Orca on this machine whose
+`origin` is that repo: the one on the pull request's branch, else the main
+checkout, else any of them. It never matches the branch of a fork's pull
+request, so that one starts at the main checkout.
+
+It stops with one line saying why when it cannot read the pull request or reach
+Orca, the pull request is not open, or no checkout of its repo is open in Orca.
+`node skills/index.mjs` links it into `~/.claude/skills/review`. Run `cd skills &&
 node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs` to verify.
 
 ## Contribution stats
