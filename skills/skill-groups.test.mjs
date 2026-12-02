@@ -492,7 +492,7 @@ test('the default directories are the ones Claude Code and the skills CLI use', 
 
 const hasFish = spawnSync('fish', ['--version']).status === 0
 
-test('fish review sends grok the same prompt as /review, from any directory', { skip: !hasFish }, t => {
+test('fish review sends grok the same prompt as /review-grok, from any directory', { skip: !hasFish }, t => {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'fish-review-')))
   t.after(() => rmSync(home, { recursive: true }))
   const repo = join(home, 'repo')
@@ -508,7 +508,7 @@ test('fish review sends grok the same prompt as /review, from any directory', { 
   }
 })
 
-test('/review sends grok the name loop-review is linked under', () => {
+test('/review-claude and /review-grok send the name loop-review is linked under', () => {
   const command = prefixedName(prefixOf(MICROLINK.split(' ')[0]), 'loop-review')
   assert.equal(reviewPrompt('URL'), `/${command} URL`)
 })

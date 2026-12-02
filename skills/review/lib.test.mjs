@@ -36,10 +36,12 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
   assert.equal(isPullRequestUrl('2097'), false)
 })
 
-test('the review is the prompt typed by hand, in a focused grok terminal tab', () => {
+test('the review is the prompt typed by hand, in a focused terminal tab of the chosen agent', () => {
   assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
-  assert.deepEqual(launchArgs({ url: GITLAB, tree: '/t' }), [
-    'agent', 'launch', '--agent', 'grok', '--worktree', 'path:/t',
-    '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
-  ])
+  for (const agent of ['claude', 'grok']) {
+    assert.deepEqual(launchArgs({ agent, url: GITLAB, tree: '/t' }), [
+      'agent', 'launch', '--agent', agent, '--worktree', 'path:/t',
+      '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
+    ])
+  }
 })

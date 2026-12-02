@@ -10,8 +10,11 @@ const CLAUDE_SKILLS_DIR = join(HOME, '.claude', 'skills')
 // skills that live in this repo.
 export const SKILLS = [
   { name: 'autopilot', source: join(HOME, '.cursor', 'skills-cursor', 'autopilot') },
-  { name: 'review', source: join(import.meta.dirname, 'review') }
+  { name: 'review-claude', source: join(import.meta.dirname, 'review', 'claude') },
+  { name: 'review-grok', source: join(import.meta.dirname, 'review', 'grok') }
 ]
+
+export const RETIRED = ['review']
 
 const homePath = path => path.replace(HOME, '~')
 
@@ -31,6 +34,14 @@ export const linkSkill = async ({ name, source }, dir = CLAUDE_SKILLS_DIR) => {
   return { dest, backedUp }
 }
 
+export const unlinkRetired = async (name, dir = CLAUDE_SKILLS_DIR) => {
+  const dest = join(dir, name)
+  const existing = await fs.lstat(dest).catch(() => null)
+  if (!existing?.isSymbolicLink()) return null
+  await fs.rm(dest)
+  return dest
+}
+
 export const installLinkedSkills = async ({ task: nest } = {}) => {
   const step = nest
     ? (title, fn) => nest(title, fn)
@@ -40,6 +51,11 @@ export const installLinkedSkills = async ({ task: nest } = {}) => {
       }
 
   await fs.mkdir(CLAUDE_SKILLS_DIR, { recursive: true })
+
+  for (const name of RETIRED) {
+    const dest = await unlinkRetired(name)
+    if (dest) await step(`Unlink ${homePath(dest)}`, async ({ setOutput }) => setOutput('retired'))
+  }
 
   for (const skill of SKILLS) {
     await step(`Link ~/.claude/skills/${skill.name}`, async ({ setOutput }) => {

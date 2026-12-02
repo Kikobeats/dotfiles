@@ -71,7 +71,7 @@ and replaces them.
 grok also reads `~/.claude/skills`. It lists links to the same `SKILL.md` once, so it
 needs no links of its own. Run `grok inspect` to see the names it found.
 
-`/review` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
+`/review-claude`, `/review-grok` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
 comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
 The install skips `/autopilot` when the folder is missing, as on a new Mac without
 Cursor.
@@ -87,17 +87,19 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 
 ## Review command
 
-`/review` in Claude Code starts `/microlink-loop-review` in a `grok` tab in Orca,
-the way it is typed by hand, and switches to that tab:
+`/review-claude` and `/review-grok` in Claude Code start `/microlink-loop-review`
+in a `claude` or `grok` tab in Orca, the way it is typed by hand, and switch to
+that tab:
 
 ```
-/review                  # the pull request of this branch
-/review 2097             # a pull request of this repo by number
-/review <pr url>         # a pull request by URL, also of another repo open in Orca
+/review-claude                  # the pull request of this branch, reviewed by Claude
+/review-grok 2097               # a pull request of this repo by number, reviewed by grok
+/review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
 `skills/review/review.mjs` does the work and the model only repeats its one
-line of output. It reads the pull request with `gh` or `glab`. It reviews in the
+line of output. Each command is a folder in `skills/review` (`claude`, `grok`)
+whose `start.mjs` calls it with that agent. It reads the pull request with `gh` or `glab`. It reviews in the
 current checkout when any of its remotes is the pull request's repo. For a URL
 of another repo, it uses the checkouts open in Orca on this machine whose
 `origin` is that repo: the one on the pull request's branch, else the main
@@ -106,7 +108,8 @@ request, so that one gets the main checkout, else any of them.
 
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, or no checkout of its repo is open in Orca.
-`node skills/index.mjs` links it into `~/.claude/skills/review`. Run `cd skills &&
+`node skills/index.mjs` links them into `~/.claude/skills/review-claude` and
+`~/.claude/skills/review-grok`, and removes the old `~/.claude/skills/review` link. Run `cd skills &&
 node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs` to verify.
 
 ## Contribution stats
