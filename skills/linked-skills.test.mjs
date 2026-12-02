@@ -10,7 +10,7 @@ test('the review skill is linked from this repo and runs its script through the 
   assert.equal(review.source, join(import.meta.dirname, 'review'))
   const skill = readFileSync(join(review.source, 'SKILL.md'), 'utf8')
   assert.match(skill, /^name: review$/m)
-  assert.match(skill, /^disable-model-invocation: true$/m)
+  assert.doesNotMatch(skill, /^disable-model-invocation:/m)
   assert.match(skill, /\|\| true/)
   const script = skill.match(/\$HOME\/\.claude\/skills\/review\/(\S+?)"/)[1]
   assert.ok(existsSync(join(review.source, script)), script)

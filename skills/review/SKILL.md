@@ -2,7 +2,6 @@
 name: review
 description: Start /microlink-loop-review for this branch's pull request, or a given one, in a grok tab in Orca.
 argument-hint: "[pr url or number]"
-disable-model-invocation: true
 allowed-tools: Bash(node:*)
 ---
 
