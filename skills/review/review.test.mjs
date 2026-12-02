@@ -14,6 +14,7 @@ const origin = 'git@github.com:Kikobeats/dotfiles.git'
 
 const review = (over = {}) =>
   startReview({
+    agent: 'claude',
     tree: '/repo',
     origin,
     pull: () => ({ url: GITHUB, open: true }),
@@ -23,7 +24,7 @@ const review = (over = {}) =>
     ...over
   })
 
-const SCRIPT = join(import.meta.dirname, 'review.mjs')
+const entry = agent => join(import.meta.dirname, agent, 'start.mjs')
 
 const sandbox = t => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-run-')))
@@ -40,13 +41,14 @@ const sandbox = t => {
     git(tree, 'remote', 'add', 'origin', remote)
     return tree
   }
-  const run = (cwd, ...args) =>
-    spawnSync(process.execPath, [SCRIPT, ...args], {
+  const runAs = (agent, cwd, ...args) =>
+    spawnSync(process.execPath, [entry(agent), ...args], {
       cwd,
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }
     })
-  return { dir, fake, checkout, run }
+  const run = (cwd, ...args) => runAs('claude', cwd, ...args)
+  return { dir, fake, checkout, run, runAs }
 }
 
 test('a branch with no pull request stops with the reason on one line, on github and gitlab', t => {
@@ -126,14 +128,14 @@ test('a gitlab url of another repo is read inside its checkout, past a deleted o
   fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
   const result = run(here, GITLAB)
   assert.equal(result.stderr, '')
-  assert.equal(result.stdout, `Started /microlink-loop-review ${GITLAB} in Orca, in ${api}.\n`)
+  assert.equal(result.stdout, `Started /microlink-loop-review ${GITLAB} in a claude tab in Orca, in ${api}.\n`)
   const calls = readFileSync(log, 'utf8')
   assert.ok(calls.includes(`glab in ${api}\n`))
   assert.ok(calls.includes('orca worktree list --limit 10000 --json\n'))
 })
 
-test('a url of another repo is read and reviewed in the checkout of its branch', t => {
-  const { dir, fake, checkout, run } = sandbox(t)
+for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed by ${agent} in the checkout of its branch`, t => {
+  const { dir, fake, checkout, runAs } = sandbox(t)
   const here = checkout('api', 'git@gitlab.com:microlink/api.git')
   const main = checkout('dotfiles', origin)
   const feature = checkout('feature', 'https://github.com/kikobeats/dotfiles')
@@ -146,19 +148,22 @@ test('a url of another repo is read and reviewed in the checkout of its branch',
   }))
   fake('gh', `echo "gh in $PWD" >> '${log}'; echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'fix-login', isCrossRepository: false })}'`)
   fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
-  const result = run(here, `${GITHUB}/files`)
+  const result = runAs(agent, here, `${GITHUB}/files`)
   assert.equal(result.stderr, '')
-  assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in Orca, in ${feature}.\n`)
+  assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in a ${agent} tab in Orca, in ${feature}.\n`)
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, new RegExp(`gh in ${main}\\n`))
-  assert.match(calls, new RegExp(`orca agent launch --agent grok --worktree path:${feature} `))
+  assert.match(calls, new RegExp(`orca agent launch --agent ${agent} --worktree path:${feature} `))
 })
 
-test('the script runs from its real path and from the skill symlink', () => {
+test('each entry runs from its real path and through the linked skill directory', () => {
   const dir = mkdtempSync(join(tmpdir(), 'review-link-'))
-  const link = join(dir, 'review.mjs')
-  symlinkSync(join(import.meta.dirname, 'review.mjs'), link)
-  for (const file of [join(import.meta.dirname, 'review.mjs'), link]) {
+  const files = ['claude', 'grok'].flatMap(agent => {
+    const link = join(dir, `review-${agent}`)
+    symlinkSync(join(import.meta.dirname, agent), link)
+    return [entry(agent), join(link, 'start.mjs')]
+  })
+  for (const file of files) {
     const result = spawnSync(process.execPath, [file], {
       encoding: 'utf8',
       cwd: dir,
@@ -185,7 +190,7 @@ test('the pull request of this checkout is opened in Orca', () => {
     }
   })
   assert.equal(result.ok, true)
-  assert.equal(result.message, `Started /microlink-loop-review ${GITHUB} in Orca, in /repo.`)
+  assert.equal(result.message, `Started /microlink-loop-review ${GITHUB} in a claude tab in Orca, in /repo.`)
   assert.deepEqual(calls[0], { forge: 'github', target: null, tree: '/repo' })
 })
 
@@ -251,7 +256,7 @@ test('a url of another repo is reviewed in the tree on its branch, then the main
   const { seen } = reviewElsewhere([OTHER, MAIN, FEATURE], 'fix-login')
   assert.deepEqual(seen.repos, ['gitlab.com/microlink/api'])
   assert.deepEqual(seen.pull, { forge: 'gitlab', target: GITLAB, tree: '/other' })
-  assert.deepEqual(seen.launch, { url: GITLAB, tree: '/feature' })
+  assert.deepEqual(seen.launch, { agent: 'claude', url: GITLAB, tree: '/feature' })
   assert.equal(seen.worktree, '/feature')
   assert.equal(reviewElsewhere([MAIN, FEATURE], 'fix-login', { worktree: NOT_OPEN }).result.message, '/feature is not open in Orca')
   assert.equal(reviewElsewhere([OTHER, MAIN], 'fix-login').seen.launch.tree, '/main')

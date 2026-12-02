@@ -1,8 +1,6 @@
 import { execFileSync } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
 
-import { forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { AGENTS, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -106,7 +104,7 @@ export const targetOf = argv => {
   return { ok: true, target: args[0] ?? null }
 }
 
-export const startReview = ({ target = null, tree, origin, remotes = [], pull, worktree, trees, launch }) => {
+export const startReview = ({ agent, target = null, tree, origin, remotes = [], pull, worktree, trees, launch }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -123,17 +121,18 @@ export const startReview = ({ target = null, tree, origin, remotes = [], pull, w
   const known = worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
-  const reply = launch({ url, tree: reviewTree })
+  const reply = launch({ agent, url, tree: reviewTree })
   if (!reply.ok) return { ok: false, message: `orca agent launch failed: ${orcaReason(reply)}` }
-  return { ok: true, message: `Started ${reviewPrompt(url)} in Orca, in ${reviewTree}.` }
+  return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.` }
 }
 
 const orca = (failure, args) => attempt(() => readOrca(run, args), failure)
 
-const main = () => {
+export const main = agent => {
+  if (!AGENTS.includes(agent)) fail(`unknown agent ${agent}, use ${AGENTS.join(' or ')}`)
   const parsed = targetOf(process.argv)
   if (!parsed.ok) fail(parsed.message)
-  const target = parsed.target
+  const { target } = parsed
   const tree = attempt(() => run('git', ['rev-parse', '--show-toplevel']), 'not in a git checkout')
   const names = attempt(() => run('git', ['remote'], tree), 'no origin remote').split('\n').filter(Boolean)
   if (!names.includes('origin')) fail('no origin remote')
@@ -142,6 +141,7 @@ const main = () => {
     .filter(name => name !== 'origin')
     .map(name => attempt(() => run('git', ['remote', 'get-url', name], tree), `cannot read remote ${name}`))
   const result = startReview({
+    agent,
     target,
     tree,
     origin,
@@ -155,6 +155,3 @@ const main = () => {
   if (!result.ok) fail(result.message)
   console.log(result.message)
 }
-
-const invoked = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
-if (invoked) main()

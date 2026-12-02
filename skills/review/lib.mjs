@@ -18,11 +18,13 @@ export const forgeOf = repo => {
 
 export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
+export const AGENTS = ['claude', 'grok']
+
 export const reviewPrompt = url => `/microlink-loop-review ${url}`
 
-export const launchArgs = ({ url, tree }) => [
+export const launchArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
-  '--agent', 'grok',
+  '--agent', agent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',
