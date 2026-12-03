@@ -77,7 +77,7 @@ The install skips `/autopilot` when the folder is missing, as on a new Mac witho
 Cursor.
 
 Run `./sync.sh` and open a new shell before the first install, because the
-`caveman` and `review` fish functions depend on these paths and names. Restart Claude
+`caveman` fish function depends on these paths and names. Restart Claude
 Code, Codex and grok after each install.
 
 `npx skills add` on its own brings back names without a prefix. Claude Code lists a

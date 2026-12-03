@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 
-import { AGENTS, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { AGENTS, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -128,6 +128,11 @@ export const startReview = ({ agent, target = null, tree, origin, remotes = [], 
 
 const orca = (failure, args) => attempt(() => readOrca(run, args), failure)
 
+const trustFolder = spec => {
+  const args = folderTrustArgs(spec)
+  if (args) attempt(() => run(spec.agent, args), `${spec.agent} cannot trust ${spec.tree}`)
+}
+
 export const main = agent => {
   if (!AGENTS.includes(agent)) fail(`unknown agent ${agent}, use ${AGENTS.join(' or ')}`)
   const parsed = targetOf(process.argv)
@@ -150,7 +155,10 @@ export const main = agent => {
     worktree: dir => orca('cannot reach Orca', ['worktree', 'show', '--worktree', `path:${dir}`, '--json']),
     trees: repo =>
       attempt(() => openTrees({ repo, list: () => readOrca(run, ['worktree', 'list', '--limit', MAX_WORKTREES, '--json']) }), 'cannot list Orca worktrees'),
-    launch: spec => orca('orca agent launch failed', launchArgs(spec))
+    launch: spec => {
+      trustFolder(spec)
+      return orca('orca agent launch failed', launchArgs(spec))
+    }
   })
   if (!result.ok) fail(result.message)
   console.log(result.message)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
@@ -44,4 +44,9 @@ test('the review is the prompt typed by hand, in a focused terminal tab of the c
       '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
     ])
   }
+})
+
+test('only grok trusts the review folder before launch, without starting a session', () => {
+  assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
+  assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
 })
