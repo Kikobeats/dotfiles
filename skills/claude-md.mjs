@@ -6,6 +6,8 @@ import { join, dirname } from 'path'
 // then symlink rendered files into every agent's expected path.
 //
 // Claude/grok: base CLAUDE.md + modular ~/.claude/rules/* (no paste → no double-load).
+// A rule that replaces an upstream section drops it (REPLACED_SECTIONS): Claude
+// Code refuses instruction files past 150k characters in total.
 // Codex: AGENTS.md = base + all rules inlined.
 const UPSTREAM =
   'https://raw.githubusercontent.com/jbarbier/CLAUDE.md/main/CLAUDE.md'
@@ -16,6 +18,8 @@ const SOURCE_BASE = join(SOURCE_DIR, 'CLAUDE.md')
 const SOURCE_AGENTS = join(SOURCE_DIR, 'AGENTS.md')
 const RULES_DIR = join(SOURCE_DIR, 'rules')
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
+
+const REPLACED_SECTIONS = ['## Branching']
 
 /** Local rule files in this package → ~/.claude/rules/<name> (+ inlined into AGENTS.md) */
 const RULES = [
@@ -30,6 +34,44 @@ const LINKS = [
   ['.codex/AGENTS.md', SOURCE_AGENTS],
   ...RULES.map(name => [`.claude/rules/${name}`, join(RULES_DIR, name)])
 ]
+
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
+
+const markOutsideFences = lines => {
+  let openFence = null
+  return lines.map(line => {
+    const marker = line.match(FENCE)?.[1]
+    if (openFence) {
+      if (marker?.[0] === openFence[0] && marker.length >= openFence.length) openFence = null
+      return false
+    }
+    if (marker) {
+      openFence = marker
+      return false
+    }
+    return true
+  })
+}
+
+export const dropSection = (markdown, heading) => {
+  const lines = markdown.split('\n')
+  const outsideFence = markOutsideFences(lines)
+  const isHeading = (index, matches) => outsideFence[index] && matches(lines[index])
+  const start = lines.findIndex((line, index) =>
+    isHeading(index, () => line === heading || line.startsWith(`${heading} `))
+  )
+  if (start === -1) {
+    throw new Error(`Upstream CLAUDE.md has no "${heading}" section to drop`)
+  }
+  const next = lines.findIndex(
+    (line, index) => index > start && isHeading(index, () => line.startsWith('## '))
+  )
+  const end = next === -1 ? lines.length : next
+  return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
+}
+
+export const renderBase = upstream =>
+  REPLACED_SECTIONS.reduce(dropSection, upstream).replaceAll('Julien', 'Kiko')
 
 const homePath = path => path.replace(HOME, '~')
 const kB = bytes => `${(bytes / 1024).toFixed(1)} kB`
@@ -83,7 +125,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
     )
   })
 
-  const base = upstream.replaceAll('Julien', 'Kiko')
+  const base = renderBase(upstream)
   const agents = [base, ...rules].join('\n')
 
   await step(`Write ${homePath(SOURCE_DIR)}`, async ({ setOutput }) => {
