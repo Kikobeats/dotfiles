@@ -33,8 +33,24 @@ OWNER=$(git config claude.branchPrefix)
 [ -n "$OWNER" ] || OWNER=$(gh api user --jq .login 2>/dev/null)
 [ -n "$OWNER" ] || OWNER=$(git config user.email | cut -d@ -f1)
 
+PREVIOUS=$(git branch --show-current)
+TRACKING=$(git config "branch.$PREVIOUS.remote" 2>/dev/null)/$(git config "branch.$PREVIOUS.merge" 2>/dev/null)
 git switch --no-track -c "$OWNER/$SLUG" "$BASE" || exit 1
+
+if [ -n "$PREVIOUS" ] && [ "$PREVIOUS" != "${BASE#origin/}" ] \
+  && [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] \
+  && { [ "$TRACKING" = / ] || [ "$TRACKING" = "${BASE%%/*}/refs/heads/${BASE#*/}" ]; } \
+  && git merge-base --is-ancestor "$PREVIOUS" "$BASE"; then
+  git branch -q -d "$PREVIOUS"
+fi
 ```
+
+Orca opens each task in its own worktree on a branch named after the
+workspace. That worktree is the isolation; the task branch replaces Orca's
+name with `$OWNER/$SLUG`. The `if` deletes the branch you came from only
+when Orca made it and nothing uses it: you are in a linked worktree, the
+branch tracks nothing or only `$BASE`, and it has no commit that `$BASE`
+lacks. Anything else stays.
 
 Uncommitted changes that are not yours travel with `git switch -c`. Leave them
 alone: never stage, commit, stash, or discard them. Stage only the files you
