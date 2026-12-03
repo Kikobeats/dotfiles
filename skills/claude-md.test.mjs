@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dropSection, renderBase } from './claude-md.mjs'
+import { dropSection, renderBase, staleRules } from './claude-md.mjs'
 
 const upstream = [
   '# CLAUDE.md',
@@ -54,4 +54,11 @@ test('a heading inside a fenced example does not end the section', () => {
 test('a fenced line that looks like the heading is not the section start', () => {
   const markdown = ['```', '## Branching', '```', '## Branching', 'x', '## Safety'].join('\n')
   assert.equal(dropSection(markdown, '## Branching'), '```\n## Branching\n```\n## Safety')
+})
+
+test('a rule file no longer listed is stale, listed rules and other files are not', () => {
+  assert.deepEqual(
+    staleRules(['branching.md', 'unattended-runs.md', 'pr-review.md', 'notes.txt', '.DS_Store']),
+    ['unattended-runs.md']
+  )
 })
