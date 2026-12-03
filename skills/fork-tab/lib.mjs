@@ -1,21 +1,18 @@
-import { basename, join } from 'node:path'
+import { basename } from 'node:path'
+import { parseArgs } from 'node:util'
 
 const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const TRANSCRIPT = /\.jsonl$/
 
 export const isSessionId = value => SESSION_ID.test(value ?? '')
 
-export const projectDir = (cwd, home) =>
-  join(home, '.claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'))
-
-export const newestSession = transcripts =>
-  transcripts
-    .filter(({ name }) => TRANSCRIPT.test(name) && isSessionId(name.replace(TRANSCRIPT, '')))
-    .sort((a, b) => b.modifiedMs - a.modifiedMs)[0]
-    ?.name.replace(TRANSCRIPT, '') ?? null
-
-export const resolveSession = ({ given, transcripts }) =>
-  isSessionId(given) ? given : newestSession(transcripts())
+export const optionsOf = args => {
+  const { values } = parseArgs({
+    args,
+    options: { session: { type: 'string' }, 'prompt-file': { type: 'string' } },
+    strict: true
+  })
+  return { session: values.session ?? '', promptFile: values['prompt-file'] ?? null }
+}
 
 const posixQuote = text => `'${text.replace(/'/g, `'"'"'`)}'`
 
@@ -38,5 +35,3 @@ export const createArgs = ({ command, cwd }) => [
   '--focus',
   '--json'
 ]
-
-export const promptOf = argv => argv.slice(3).join(' ').trim()
