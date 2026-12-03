@@ -35,6 +35,28 @@ const LINKS = [
   ...RULES.map(name => [`.claude/rules/${name}`, join(RULES_DIR, name)])
 ]
 
+export const staleRules = names =>
+  names.filter(name => name.endsWith('.md') && !RULES.includes(name))
+
+const pruneStaleRules = async () => {
+  const linkedDir = join(HOME, '.claude', 'rules')
+  const namesOf = (entries, isKind) => entries.filter(isKind).map(entry => entry.name)
+  const [sources, links] = await Promise.all(
+    [RULES_DIR, linkedDir].map(dir => fs.readdir(dir, { withFileTypes: true }).catch(() => []))
+  )
+  const ownedLinks = await Promise.all(
+    staleRules(namesOf(links, entry => entry.isSymbolicLink())).map(async name => {
+      const path = join(linkedDir, name)
+      const target = await fs.readlink(path).catch(() => null)
+      return target && dirname(target) === RULES_DIR ? path : null
+    })
+  )
+  const staleSources = staleRules(namesOf(sources, entry => entry.isFile()))
+  const removed = [...staleSources.map(name => join(RULES_DIR, name)), ...ownedLinks.filter(Boolean)]
+  await Promise.all(removed.map(path => fs.rm(path)))
+  return removed
+}
+
 const FENCE = /^ {0,3}(`{3,}|~{3,})/
 
 const markOutsideFences = lines => {
@@ -137,6 +159,11 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
     setOutput(
       `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined)`
     )
+  })
+
+  await step('Prune rules no longer listed', async ({ setOutput }) => {
+    const removed = await pruneStaleRules()
+    setOutput(removed.length > 0 ? removed.map(homePath).join(', ') : 'none')
   })
 
   for (const [target, source] of LINKS) {
