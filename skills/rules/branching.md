@@ -35,7 +35,7 @@ fi
 if [ -n "$ORCA_BRANCH" ] && git merge-base --is-ancestor HEAD "$BASE"; then
   git merge -q --ff-only "$BASE" || exit 1
 elif [ -n "$ORCA_BRANCH" ]; then
-  echo "STOP: $ORCA_BRANCH has unpushed commits; keep working on it, or push it first"; exit 1
+  echo "STOP: $ORCA_BRANCH has unpushed commits; keep working on it, or run git push -u origin HEAD first"; exit 1
 else
   OWNER=$(git config claude.branchPrefix)
   [ -n "$OWNER" ] || OWNER=$(gh api user --jq .login 2>/dev/null)
@@ -58,5 +58,6 @@ commit, stash or discard them. Stage your own files by path, never
 
 Ship as "After every task" in the base CLAUDE.md says. Then stay on the PR's
 branch: Kiko may have a dev server running on this checkout. A task that only
-reads runs no setup and reports `Branch: none` in triage; it reads the
-default branch through `$BASE` (`git show "$BASE":path`) without switching.
+reads runs no setup and reports `Branch: none` in triage. It reads the
+default branch without switching: resolve `$BASE` with the setup lines up to
+the `[ -n "$BASE" ]` check, then `git show "$BASE":path`.
