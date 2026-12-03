@@ -122,6 +122,17 @@ test('start.mjs refuses to guess when the session id is missing, and still remov
   })
 })
 
+test('start.mjs removes a prompt file it cannot read', () => {
+  withStubOrca({ ok: true }, ({ dir, start, sentCommand }) => {
+    const promptFile = join(dir, 'prompt.txt')
+    writeFileSync(promptFile, 'secret')
+    chmodSync(promptFile, 0o000)
+    assert.match(start(['--session', SESSION, '--prompt-file', promptFile]), /^fork-tab: cannot read the prompt file/)
+    assert.equal(sentCommand(), null)
+    assert.equal(existsSync(promptFile), false)
+  })
+})
+
 test('start.mjs reports an orca failure on one line', () => {
   withStubOrca({ ok: false, error: { message: 'workspace not found' } }, ({ start }) => {
     assert.equal(start(['--session', SESSION]).trim(), 'fork-tab: orca terminal create failed: workspace not found')

@@ -25,15 +25,20 @@ const orcaReply = args => {
   }
 }
 
+const readPrompt = path => {
+  try {
+    return { prompt: readFileSync(path, 'utf8').trim() }
+  } catch (error) {
+    return { error }
+  }
+}
+
 const takePrompt = path => {
   if (!path) return ''
-  try {
-    return readFileSync(path, 'utf8').trim()
-  } catch (error) {
-    fail(`cannot read the prompt file: ${error.message}`)
-  } finally {
-    rmSync(path, { force: true })
-  }
+  const { prompt, error } = readPrompt(path)
+  rmSync(path, { force: true })
+  if (error) fail(`cannot read the prompt file: ${error.message}`)
+  return prompt
 }
 
 let options
