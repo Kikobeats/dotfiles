@@ -1,21 +1,12 @@
 import { execFileSync } from 'node:child_process'
-import { readdirSync, statSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
-import { join } from 'node:path'
+import { readFileSync, rmSync } from 'node:fs'
+import { userInfo } from 'node:os'
 
-import { createArgs, forkCommand, projectDir, promptOf, resolveSession } from './lib.mjs'
+import { createArgs, forkCommand, isSessionId, optionsOf } from './lib.mjs'
 
 const fail = message => {
   console.log(`fork-tab: ${message.replace(/\s+/g, ' ').trim()}`)
   process.exit(1)
-}
-
-const listTranscripts = dir => () => {
-  try {
-    return readdirSync(dir).map(name => ({ name, modifiedMs: statSync(join(dir, name)).mtimeMs }))
-  } catch {
-    return []
-  }
 }
 
 const parseJson = text => {
@@ -34,15 +25,30 @@ const orcaReply = args => {
   }
 }
 
-const cwd = process.cwd()
-const sessionId = resolveSession({
-  given: process.argv[2],
-  transcripts: listTranscripts(projectDir(cwd, homedir()))
-})
-if (!sessionId) fail(`no Claude Code session found for ${cwd}`)
+const takePrompt = path => {
+  if (!path) return ''
+  try {
+    return readFileSync(path, 'utf8').trim()
+  } catch (error) {
+    fail(`cannot read the prompt file: ${error.message}`)
+  } finally {
+    rmSync(path, { force: true })
+  }
+}
 
-const command = forkCommand({ sessionId, prompt: promptOf(process.argv), shell: userInfo().shell })
+let options
+try {
+  options = optionsOf(process.argv.slice(2))
+} catch (error) {
+  fail(error.message)
+}
+
+const prompt = takePrompt(options.promptFile)
+if (!isSessionId(options.session)) fail('this session has no id to fork; run claude --resume <id> --fork-session by hand')
+
+const cwd = process.cwd()
+const command = forkCommand({ sessionId: options.session, prompt, shell: userInfo().shell })
 const reply = orcaReply(createArgs({ command, cwd }))
 if (!reply?.ok) fail(`orca terminal create failed: ${reply?.error?.message ?? 'unexpected reply'}`)
 
-console.log(`Forked session ${sessionId} into a new Orca tab, in ${cwd}.`)
+console.log(`Forked session ${options.session} into a new Orca tab, in ${cwd}.`)
