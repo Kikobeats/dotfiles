@@ -20,6 +20,12 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const AGENTS = ['claude', 'grok']
 
+const FOLDER_TRUST = {
+  grok: tree => ['--trust', '--cwd', tree, 'models']
+}
+
+export const folderTrustArgs = ({ agent, tree }) => FOLDER_TRUST[agent]?.(tree) ?? null
+
 export const reviewPrompt = url => `/microlink-loop-review ${url}`
 
 export const launchArgs = ({ agent, url, tree }) => [

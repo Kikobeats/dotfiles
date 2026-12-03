@@ -504,7 +504,7 @@ test('fish review sends grok the same prompt as /review-grok, from any directory
       source '${functions}'
       function grok; echo $argv; end
       review URL`], { env: { PATH: process.env.PATH, HOME: home }, encoding: 'utf8' })
-    assert.equal(stdout.trim(), `--yolo ${reviewPrompt('URL')}`)
+    assert.equal(stdout.trim(), `--yolo --trust ${reviewPrompt('URL')}`)
   }
 })
 

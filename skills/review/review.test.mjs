@@ -32,7 +32,7 @@ const sandbox = t => {
   const bin = join(dir, 'bin')
   mkdirSync(bin)
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
-  for (const name of ['gh', 'glab', 'orca']) fake(name, `echo "unexpected ${name} $*" >&2; exit 9`)
+  for (const name of ['gh', 'glab', 'orca', 'grok']) fake(name, `echo "unexpected ${name} $*" >&2; exit 9`)
   const git = (tree, ...args) => assert.equal(spawnSync('git', ['-C', tree, ...args]).status, 0, args.join(' '))
   const checkout = (name, remote) => {
     const tree = join(dir, name)
@@ -148,12 +148,29 @@ for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed 
   }))
   fake('gh', `echo "gh in $PWD" >> '${log}'; echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'fix-login', isCrossRepository: false })}'`)
   fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
+  fake('grok', `echo "grok $*" >> '${log}'`)
   const result = runAs(agent, here, `${GITHUB}/files`)
   assert.equal(result.stderr, '')
   assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in a ${agent} tab in Orca, in ${feature}.\n`)
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, new RegExp(`gh in ${main}\\n`))
   assert.match(calls, new RegExp(`orca agent launch --agent ${agent} --worktree path:${feature} `))
+  const trust = `grok --trust --cwd ${feature} models\n`
+  if (agent === 'grok') assert.ok(calls.indexOf(trust) !== -1 && calls.indexOf(trust) < calls.indexOf('orca agent launch'), calls)
+  else assert.doesNotMatch(calls, /^grok /m)
+})
+
+test('a grok review that cannot trust its folder stops before launching', t => {
+  const { dir, fake, checkout, runAs } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const log = join(dir, 'calls')
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo "orca $*" >> '${log}'; echo '{"ok":true}'`)
+  fake('grok', 'echo "not signed in" >&2; exit 1')
+  const result = runAs('grok', here, GITHUB)
+  assert.equal(result.status, 1)
+  assert.equal(result.stdout, `review: grok cannot trust ${here}: not signed in\n`)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /agent launch/)
 })
 
 test('each entry runs from its real path and through the linked skill directory', () => {

@@ -267,5 +267,5 @@ end
 # Claude, which runs via bash) picks it up. See that file for the logic.
 
 function review
-    grok --yolo /microlink-loop-review $argv
+    grok --yolo --trust /microlink-loop-review $argv
 end
