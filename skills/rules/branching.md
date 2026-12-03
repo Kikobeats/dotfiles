@@ -1,11 +1,13 @@
 # Branching — branches, not worktrees
 
-This rule overrides the "Branching" section of the base CLAUDE.md. Where they
-disagree, this one wins.
+This is the "Branching" section the base CLAUDE.md refers to. The installer
+removes the upstream one, which sets up a worktree per session.
 
-Never create a git worktree. Skip the worktree setup block, the bootstrap
-block, `EnterWorktree`, and the "WRONG TREE" guard. Work in the checkout you
-were started in.
+Never create a git worktree and never call `EnterWorktree`. Work in the
+checkout you were started in. The one exception is a sub-agent that writes in
+parallel with another (every variant tournament, any fan-out with overlapping
+files): launch it with `isolation: "worktree"`, which the harness creates and
+removes.
 
 ## Setup — once per task, before the first write
 
@@ -37,7 +39,12 @@ The triage block's Branch line reports the branch name and the checkout path.
 ## Shipping
 
 Same as the base CLAUDE.md: rebase on `$BASE`, push the branch, open a PR with
-`gh pr create`, let a human merge it. Never push to the default branch, never
+`gh pr create`, let a human merge it. After the first push, update the branch
+with `git push --force-with-lease --force-if-includes`, the one carve-out from
+the force-push ban in "Safety", and only on your own branch. Both flags are
+needed: the fetch before the rebase moves the ref `--force-with-lease`
+compares against, so alone it overwrites a teammate's commit, and
+`--force-if-includes` is the one that refuses. Never push to the default branch, never
 merge your own PR unless Kiko says so. `git config claude.mode solo` does not
 change this: solo only means no worktree here, it never means no PR.
 
