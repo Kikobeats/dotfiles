@@ -34,3 +34,24 @@ test('a heading that only starts with the same word is not dropped', () => {
 test('an upstream rename fails the install instead of loading the section twice', () => {
   assert.throws(() => renderBase('# CLAUDE.md\n## Git\nx'), /no "## Branching" section/)
 })
+
+test('a heading inside a fenced example does not end the section', () => {
+  const markdown = [
+    '## Branching',
+    '```bash',
+    '## not a heading',
+    '```',
+    '~~~',
+    '## nor this',
+    '~~~',
+    'still Branching',
+    '## Safety',
+    'kept'
+  ].join('\n')
+  assert.equal(dropSection(markdown, '## Branching'), '## Safety\nkept')
+})
+
+test('a fenced line that looks like the heading is not the section start', () => {
+  const markdown = ['```', '## Branching', '```', '## Branching', 'x', '## Safety'].join('\n')
+  assert.equal(dropSection(markdown, '## Branching'), '```\n## Branching\n```\n## Safety')
+})

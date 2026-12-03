@@ -9,6 +9,12 @@ parallel with another (every variant tournament, any fan-out with overlapping
 files): launch it with `isolation: "worktree"`, which the harness creates and
 removes.
 
+That worktree starts from `HEAD`, so it sees only what is committed. Before
+launching, commit the task's work so far on your branch. Tell each writer to
+commit its result on its worktree branch. The harness returns that branch;
+bring the chosen variant back with `git merge` or `git cherry-pick` from your
+checkout, then delete the losing variants' branches.
+
 ## Setup — once per task, before the first write
 
 ```bash
@@ -44,9 +50,10 @@ with `git push --force-with-lease --force-if-includes`, the one carve-out from
 the force-push ban in "Safety", and only on your own branch. Both flags are
 needed: the fetch before the rebase moves the ref `--force-with-lease`
 compares against, so alone it overwrites a teammate's commit, and
-`--force-if-includes` is the one that refuses. Never push to the default branch, never
-merge your own PR unless Kiko says so. `git config claude.mode solo` does not
-change this: solo only means no worktree here, it never means no PR.
+`--force-if-includes` is the one that refuses. Never push to the default
+branch, never merge your own PR unless Kiko says so. `git config claude.mode
+solo` does not change this: solo only means no worktree here, it never means
+no PR.
 
 After the PR is open, stay on its branch. Kiko often has a dev server running
 on this checkout, and switching away hides the work from it. The next task

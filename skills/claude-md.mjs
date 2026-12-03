@@ -35,14 +35,38 @@ const LINKS = [
   ...RULES.map(name => [`.claude/rules/${name}`, join(RULES_DIR, name)])
 ]
 
+const FENCE = /^ {0,3}(`{3,}|~{3,})/
+
+const markOutsideFences = lines => {
+  let openFence = null
+  return lines.map(line => {
+    const marker = line.match(FENCE)?.[1]
+    if (openFence) {
+      if (marker?.[0] === openFence[0] && marker.length >= openFence.length) openFence = null
+      return false
+    }
+    if (marker) {
+      openFence = marker
+      return false
+    }
+    return true
+  })
+}
+
 export const dropSection = (markdown, heading) => {
   const lines = markdown.split('\n')
-  const start = lines.findIndex(line => line.startsWith(`${heading} `) || line === heading)
+  const outsideFence = markOutsideFences(lines)
+  const isHeading = (index, matches) => outsideFence[index] && matches(lines[index])
+  const start = lines.findIndex((line, index) =>
+    isHeading(index, () => line === heading || line.startsWith(`${heading} `))
+  )
   if (start === -1) {
     throw new Error(`Upstream CLAUDE.md has no "${heading}" section to drop`)
   }
-  const length = lines.slice(start + 1).findIndex(line => line.startsWith('## '))
-  const end = length === -1 ? lines.length : start + 1 + length
+  const next = lines.findIndex(
+    (line, index) => index > start && isHeading(index, () => line.startsWith('## '))
+  )
+  const end = next === -1 ? lines.length : next
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
 }
 
