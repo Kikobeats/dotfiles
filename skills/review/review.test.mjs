@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { launchArgs } from './lib.mjs'
-import { failureLine, openTrees, pullRequest, readOrca, startReview, targetOf } from './review.mjs'
+import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
+import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview, syncBranch, targetOf } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -20,6 +20,7 @@ const review = (over = {}) =>
     pull: () => ({ url: GITHUB, open: true }),
     worktree: () => ({ ok: true }),
     trees: () => [],
+    create: () => assert.fail('created'),
     launch: () => ({ ok: true }),
     ...over
   })
@@ -34,10 +35,10 @@ const sandbox = t => {
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   for (const name of ['gh', 'glab', 'orca', 'grok']) fake(name, `echo "unexpected ${name} $*" >&2; exit 9`)
   const git = (tree, ...args) => assert.equal(spawnSync('git', ['-C', tree, ...args]).status, 0, args.join(' '))
-  const checkout = (name, remote) => {
+  const checkout = (name, remote, branch = 'master') => {
     const tree = join(dir, name)
     mkdirSync(tree)
-    git(tree, 'init', '-q')
+    git(tree, 'init', '-q', '-b', branch)
     git(tree, 'remote', 'add', 'origin', remote)
     return tree
   }
@@ -76,7 +77,7 @@ const oneLine = (result, line) => {
 
 test('every orca failure stops with its reason on one line', t => {
   const { fake, checkout, run } = sandbox(t)
-  const here = checkout('hub', origin)
+  const here = checkout('hub', origin, 'fix-login')
   fake('gh', `echo '${OPEN_PR}'`)
   const cases = [
     [`echo '${CLOSED_ORCA}'; exit 1`, 'cannot reach Orca: Start the Orca app first.'],
@@ -123,7 +124,7 @@ test('a gitlab url of another repo is read inside its checkout, past a deleted o
   const local = { branch: 'refs/heads/master', isMainWorktree: true, isArchived: false, hostId: 'local' }
   const worktrees = [{ ...local, path: join(dir, 'deleted') }, { ...local, path: api, comment: 'x'.repeat(2 * 1024 * 1024) }]
   writeFileSync(list, JSON.stringify({ ok: true, result: { worktrees } }))
-  const mr = { web_url: GITLAB, state: 'opened', source_branch: 'x', source_project_id: 1, target_project_id: 1 }
+  const mr = { web_url: GITLAB, state: 'opened', source_branch: 'master', source_project_id: 1, target_project_id: 1 }
   fake('glab', `echo "glab in $PWD" >> '${log}'; echo '${JSON.stringify(mr)}'`)
   fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
   const result = run(here, GITLAB)
@@ -261,6 +262,10 @@ const reviewElsewhere = (trees, branch, over = {}) => {
       seen.worktree = tree
       return over.worktree ?? { ok: true }
     },
+    create: spec => {
+      seen.create = spec
+      return over.create ?? { ok: true, path: '/review-2097' }
+    },
     launch: spec => {
       seen.launch = spec
       return { ok: true }
@@ -269,16 +274,21 @@ const reviewElsewhere = (trees, branch, over = {}) => {
   return { result, seen }
 }
 
-test('a url of another repo is reviewed in the tree on its branch, then the main one, then any', () => {
+test('a url of another repo is reviewed in the tree on its branch, or one created for it', () => {
   const { seen } = reviewElsewhere([OTHER, MAIN, FEATURE], 'fix-login')
   assert.deepEqual(seen.repos, ['gitlab.com/microlink/api'])
   assert.deepEqual(seen.pull, { forge: 'gitlab', target: GITLAB, tree: '/other' })
   assert.deepEqual(seen.launch, { agent: 'claude', url: GITLAB, tree: '/feature' })
   assert.equal(seen.worktree, '/feature')
   assert.equal(reviewElsewhere([MAIN, FEATURE], 'fix-login', { worktree: NOT_OPEN }).result.message, '/feature is not open in Orca')
-  assert.equal(reviewElsewhere([OTHER, MAIN], 'fix-login').seen.launch.tree, '/main')
+  const created = reviewElsewhere([OTHER, MAIN], 'fix-login')
+  assert.deepEqual(created.seen.create, { forge: 'gitlab', url: GITLAB, branch: 'fix-login', remote: 'origin', tree: '/other' })
+  assert.equal(created.seen.launch.tree, '/review-2097')
+})
+
+test('a pull request with no branch of this repo is reviewed in the main tree, then any', () => {
   assert.equal(reviewElsewhere([OTHER, MAIN, FEATURE], null).seen.launch.tree, '/main')
-  assert.equal(reviewElsewhere([OTHER], 'fix-login').seen.launch.tree, '/other')
+  assert.equal(reviewElsewhere([OTHER], null).seen.launch.tree, '/other')
 })
 
 test('a pull request without a branch of this repo matches no tree by name', () => {
@@ -296,9 +306,141 @@ test('a url of another repo that Orca has no checkout of is refused before it is
   }
 })
 
-test('a url of this checkout never looks for another one', () => {
-  const result = review({ target: GITHUB, trees: () => assert.fail('looked') })
-  assert.match(result.message, /in \/repo\.$/)
+test('a url of this checkout with no branch, or on its branch, never looks for another one', () => {
+  assert.match(review({ target: GITHUB, trees: () => assert.fail('looked') }).message, /in \/repo\.$/)
+  const onIt = review({ target: GITHUB, currentBranch: 'fix-login', pull: () => ({ url: GITHUB, open: true, branch: 'fix-login' }), trees: () => assert.fail('looked') })
+  assert.match(onIt.message, /in \/repo\.$/)
+})
+
+test('a pull request of this checkout on another branch is reviewed in the tree on its branch, or one created for it', () => {
+  const pull = () => ({ url: GITHUB, open: true, branch: 'fix-login' })
+  const repos = []
+  const found = review({
+    currentBranch: 'master',
+    pull,
+    trees: repo => {
+      repos.push(repo)
+      return [MAIN, FEATURE]
+    }
+  })
+  assert.deepEqual(repos, ['github.com/kikobeats/dotfiles'])
+  assert.match(found.message, /in \/feature\.$/)
+  const asked = []
+  const created = review({
+    currentBranch: 'master',
+    pull,
+    trees: () => [MAIN],
+    create: spec => {
+      asked.push(spec)
+      return { ok: true, path: '/review-27' }
+    }
+  })
+  assert.deepEqual(asked, [{ forge: 'github', url: GITHUB, branch: 'fix-login', remote: 'origin', tree: '/repo' }])
+  const viaUpstream = []
+  review({
+    target: GITLAB,
+    origin: 'git@github.com:someone/fork.git',
+    remotes: ['git@gitlab.com:microlink/api.git'],
+    remoteOf: repo => (repo === 'gitlab.com/microlink/api' ? 'upstream' : 'origin'),
+    currentBranch: 'master',
+    pull: () => ({ url: GITLAB, open: true, branch: 'fix-login' }),
+    create: spec => {
+      viaUpstream.push(spec.remote)
+      return { ok: true, path: '/review-2097' }
+    }
+  })
+  assert.deepEqual(viaUpstream, ['upstream'])
+  assert.match(created.message, /in \/review-27\.$/)
+  const refused = review({
+    currentBranch: 'master',
+    pull,
+    create: () => ({ ok: false, message: 'fix-login has local commits that origin does not, push or drop them first' }),
+    launch: () => assert.fail('launched')
+  })
+  assert.deepEqual(refused, { ok: false, message: 'fix-login has local commits that origin does not, push or drop them first' })
+})
+
+const fakeGit = answers => {
+  const calls = []
+  const git = (args, cwd) => {
+    calls.push([cwd, ...args])
+    const key = args.join(' ')
+    const hit = Object.keys(answers).find(prefix => key.startsWith(prefix))
+    return hit === undefined ? '' : answers[hit]
+  }
+  return { git, calls }
+}
+
+test('a branch is fetched even after a force push, moved up to its remote, and never moved back', () => {
+  const sync = (answers, remote = 'origin') => {
+    const { git, calls } = fakeGit(answers)
+    const result = syncBranch({ branch: 'fix', remote, tree: '/repo', git })
+    return { result, calls, moved: calls.some(call => call[1] === 'branch') }
+  }
+  const fetched = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }, 'upstream').calls.find(call => call[1] === 'fetch')
+  assert.deepEqual(fetched, ['/repo', 'fetch', '-q', 'upstream', '+refs/heads/fix:refs/remotes/upstream/fix'])
+  assert.deepEqual(sync({ fetch: null }).result, { ok: false, message: 'cannot fetch fix from origin' })
+  const held = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n\nworktree /stale\nHEAD b\nbranch refs/heads/fix\n'
+  assert.deepEqual(sync({ 'worktree list': held }), {
+    result: { ok: false, message: 'fix is checked out in /stale, which is not an open Orca worktree: remove that worktree or open it in Orca' },
+    calls: [['/repo', 'worktree', 'list', '--porcelain']],
+    moved: false
+  })
+  assert.equal(sync({ 'worktree list': 'worktree /repo\nbranch refs/heads/fix-2\n', 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }).result.ok, true)
+  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': null }).moved, false)
+  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }).moved, false)
+  const behind = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a' })
+  assert.deepEqual(behind.result, { ok: true })
+  assert.deepEqual(behind.calls.at(-1), ['/repo', 'branch', '-f', 'fix', 'b'])
+  const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'merge-base': null })
+  assert.equal(ahead.moved, false)
+  assert.equal(ahead.result.message, 'local fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D fix')
+  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', branch: null }).result.message, 'cannot move local fix up to origin')
+})
+
+test('a worktree is created from the main tree on the branch, linked to its pull request, and tracks its remote', () => {
+  const porcelain = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n\nworktree /repo/sub\nHEAD a\ndetached\n'
+  const { git, calls } = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': 'refs/heads/master\nrefs/heads/fix-2' })
+  const asked = []
+  const worktree = { path: '/trees/review-2097', branch: 'refs/heads/fix' }
+  const result = createTree({
+    forge: 'gitlab',
+    url: GITLAB,
+    branch: 'fix',
+    remote: 'upstream',
+    tree: '/repo/sub',
+    git,
+    orcaCall: args => {
+      asked.push(args)
+      return { ok: true, result: { worktree } }
+    }
+  })
+  assert.deepEqual(result, { ok: true, path: '/trees/review-2097' })
+  assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
+  assert.deepEqual(calls.at(-1), ['/trees/review-2097', 'branch', '--set-upstream-to=upstream/fix', 'fix'])
+  const create = (reply, rm = { ok: true }) => {
+    const orcaCalls = []
+    const out = createTree({ forge: 'github', url: GITHUB, branch: 'fix', tree: '/repo', git, orcaCall: args => (orcaCalls.push(args), args[1] === 'create' ? reply : rm) })
+    return { message: out.message, removed: orcaCalls.find(args => args[1] === 'rm') }
+  }
+  assert.equal(create({ ok: false, error: { message: 'already checked out' } }).message, 'cannot create a worktree for fix: already checked out')
+  assert.equal(create({ ok: true, result: {} }).message, 'Orca created a worktree for fix but did not say where')
+  const kept = create({ ok: true, result: { worktree: { path: '/t', branch: 'refs/heads/fix-2' } } })
+  assert.equal(kept.message, 'Orca put the worktree for fix on refs/heads/fix-2 instead, it was removed')
+  assert.deepEqual(kept.removed, ['worktree', 'rm', '--worktree', 'path:/t', '--json'])
+  const fresh = create({ ok: true, result: { worktree: { path: '/t', branch: 'refs/heads/fix-3' } } })
+  assert.deepEqual(fresh.removed, ['worktree', 'rm', '--worktree', 'path:/t', '--delete-branch', '--json'])
+  const stuck = create({ ok: true, result: { worktree: { path: '/t', branch: 'refs/heads/fix-3' } } }, { ok: false, error: { message: 'busy' } })
+  assert.equal(stuck.message, 'Orca put the worktree for fix on refs/heads/fix-3 instead, remove it by hand: busy')
+})
+
+test('the worktree is named and linked by the pull request number', () => {
+  assert.equal(pullRequestNumber(`${GITLAB}/diffs`), '2097')
+  assert.equal(pullRequestNumber(GITHUB), '27')
+  assert.deepEqual(createTreeArgs({ repoRoot: '/repo', branch: 'fix', forge: 'github', number: '27' }), [
+    'worktree', 'create', '--repo', 'path:/repo', '--name', 'review-27', '--no-parent',
+    '--base-branch', 'origin/fix', '--branch', 'fix', '--pr', '27', '--setup', 'skip', '--json'
+  ])
 })
 
 test('open trees are the local, unarchived ones with files whose origin is the repo', () => {
@@ -390,4 +532,70 @@ test('an orca failure that still printed json is that json', () => {
   assert.throws(() => readOrca(() => {
     throw new Error('down')
   }, []))
+})
+
+test('a review of a branch no tree has gets its own worktree, on origin, after a stale local copy is moved up', t => {
+  const { dir, fake, run } = sandbox(t)
+  const sh = (cwd, ...args) => {
+    const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`)
+    return result.stdout.trim()
+  }
+  const repo = join(dir, 'repo')
+  const remote = join(repo, 'github.com', 'Kikobeats', 'dotfiles.git')
+  const seed = join(dir, 'seed')
+  sh(dir, 'init', '-q', '-b', 'master', repo)
+  writeFileSync(join(repo, '.git', 'info', 'exclude'), 'github.com/\n')
+  sh(dir, 'init', '-q', '--bare', '-b', 'master', remote)
+  sh(dir, 'clone', '-q', remote, seed)
+  sh(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'base')
+  sh(seed, 'push', '-q', 'origin', 'HEAD:master', 'HEAD:fix')
+  sh(repo, 'remote', 'add', 'origin', 'github.com/Kikobeats/dotfiles.git')
+  sh(repo, 'fetch', '-q', 'origin')
+  sh(repo, 'switch', '-q', 'master')
+  sh(repo, 'branch', '-q', 'fix', 'origin/fix')
+  sh(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'review fix')
+  sh(seed, 'push', '-q', 'origin', 'HEAD:fix')
+  const tip = sh(seed, 'rev-parse', 'HEAD')
+  const log = join(dir, 'calls')
+  const list = JSON.stringify({ ok: true, result: { worktrees: [{ path: repo, branch: 'refs/heads/master', isMainWorktree: true, isArchived: false, hostId: 'local' }] } })
+  const made = join(dir, 'trees', 'review-27')
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'fix', isCrossRepository: false })}'`)
+  fake('orca', [
+    `echo "orca $*" >> '${log}'`,
+    'case "$1 $2" in',
+    `"worktree list") echo '${list}';;`,
+    `"worktree create") git -C '${repo}' worktree add -q '${made}' fix && echo '{"ok":true,"result":{"worktree":{"path":"${made}","branch":"refs/heads/fix"}}}';;`,
+    `*) echo '{"ok":true}';;`,
+    'esac'
+  ].join('\n'))
+  const result = run(repo, GITHUB)
+  assert.equal(result.stderr, '')
+  assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in a claude tab in Orca, in ${made}.\n`)
+  assert.equal(sh(made, 'rev-parse', 'HEAD'), tip)
+  assert.equal(sh(made, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/fix')
+  const calls = readFileSync(log, 'utf8')
+  assert.match(calls, /orca worktree create --repo path:\S+\/repo --name review-27 --no-parent --base-branch origin\/fix --branch fix --pr 27 --setup skip --json\n/)
+  assert.match(calls, new RegExp(`orca agent launch --agent claude --worktree path:${made} `))
+
+  sh(made, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'unpushed')
+  sh(repo, 'worktree', 'remove', '--force', made)
+  writeFileSync(log, '')
+  oneLine(run(repo, GITHUB), 'local fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D fix')
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /worktree create|agent launch/)
+
+  sh(repo, 'branch', '-q', '-D', 'fix')
+  sh(seed, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--amend', '--allow-empty', '-m', 'rebased fix')
+  sh(seed, 'push', '-q', '-f', 'origin', 'HEAD:fix')
+  const rebased = sh(seed, 'rev-parse', 'HEAD')
+  const again = run(repo, GITHUB)
+  assert.equal(again.stdout, `Started /microlink-loop-review ${GITHUB} in a claude tab in Orca, in ${made}.\n`)
+  assert.equal(sh(made, 'rev-parse', 'HEAD'), rebased)
+  sh(repo, 'worktree', 'remove', '--force', made)
+
+  const stale = join(dir, 'stale')
+  sh(repo, 'worktree', 'add', '-q', stale, 'fix')
+  writeFileSync(log, '')
+  oneLine(run(repo, GITHUB), `fix is checked out in ${stale}, which is not an open Orca worktree: remove that worktree or open it in Orca`)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /worktree create|agent launch/)
 })
