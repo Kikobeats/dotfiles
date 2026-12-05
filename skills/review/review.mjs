@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 
-import { AGENTS, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestNumber, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -104,7 +104,16 @@ export const targetOf = argv => {
   return { ok: true, target: args[0] ?? null }
 }
 
-export const startReview = ({ agent, target = null, tree, origin, remotes = [], pull, worktree, trees, launch }) => {
+const onBranch = (trees, branch) => trees.find(tree => tree.branch === `refs/heads/${branch}`)
+
+const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, create, forge, url, remote }) => {
+  if (!elsewhere && currentBranch === branch) return { ok: true, path: tree }
+  const found = onBranch(elsewhere ?? trees(repo), branch)
+  if (found) return { ok: true, path: found.path }
+  return create({ forge, url, branch, remote, tree: elsewhere ? elsewhere[0].path : tree })
+}
+
+export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, create, launch }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -117,13 +126,82 @@ export const startReview = ({ agent, target = null, tree, origin, remotes = [], 
   if (!forge) return { ok: false, message: `${repo ?? 'origin'} is neither GitHub nor GitLab` }
   const { url, open, branch } = pull({ forge, target, tree: elsewhere ? elsewhere[0].path : tree })
   if (!open) return { ok: false, message: `${url} is not open` }
-  const reviewTree = elsewhere ? treeForBranch(elsewhere, branch).path : tree
+  const picked = branch
+    ? branchTree({ branch, currentBranch, tree, elsewhere, repo, trees, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(repo) })
+    : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
+  if (!picked.ok) return picked
+  const reviewTree = picked.path
   const known = worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
   const reply = launch({ agent, url, tree: reviewTree })
   if (!reply.ok) return { ok: false, message: `orca agent launch failed: ${orcaReason(reply)}` }
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.` }
+}
+
+const gitOr = (args, cwd) => {
+  try {
+    return run('git', args, cwd)
+  } catch {
+    return null
+  }
+}
+
+const worktreeBlocks = porcelain =>
+  porcelain
+    .split('\n\n')
+    .filter(Boolean)
+    .map(block => block.split('\n'))
+
+export const holderOf = (porcelain, branch) =>
+  worktreeBlocks(porcelain)
+    .find(lines => lines.includes(`branch refs/heads/${branch}`))?.[0]
+    ?.replace(/^worktree /, '') ?? null
+
+export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
+
+export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => {
+  const holder = holderOf(git(['worktree', 'list', '--porcelain'], tree) ?? '', branch)
+  if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
+  const tracking = `refs/remotes/${remote}/${branch}`
+  if (git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree) === null) {
+    return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
+  }
+  const tip = git(['rev-parse', tracking], tree)
+  const local = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], tree)
+  if (!local || local === tip) return { ok: true }
+  if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
+    return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
+  }
+  if (git(['branch', '-f', branch, tip], tree) === null) {
+    return { ok: false, message: `cannot move local ${branch} up to ${remote}` }
+  }
+  return { ok: true }
+}
+
+const localBranches = (git, tree) => new Set((git(['for-each-ref', '--format=%(refname)', 'refs/heads'], tree) ?? '').split('\n').filter(Boolean))
+
+const undoRenamed = ({ created, existed, orcaCall }) => {
+  const removeBranch = created.branch && !existed.has(created.branch)
+  const reply = orcaCall(['worktree', 'rm', '--worktree', `path:${created.path}`, ...(removeBranch ? ['--delete-branch'] : []), '--json'])
+  return reply.ok ? 'it was removed' : `remove it by hand: ${orcaReason(reply)}`
+}
+
+export const createTree = ({ forge, url, branch, remote = 'origin', tree, git = gitOr, orcaCall }) => {
+  const synced = syncBranch({ branch, remote, tree, git })
+  if (!synced.ok) return synced
+  const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
+  if (!repoRoot) return { ok: false, message: `cannot find the repository of ${tree}` }
+  const existed = localBranches(git, tree)
+  const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url) }))
+  if (!reply.ok) return { ok: false, message: `cannot create a worktree for ${branch}: ${orcaReason(reply)}` }
+  const created = reply.result?.worktree
+  if (!created?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
+  if (created.branch !== `refs/heads/${branch}`) {
+    return { ok: false, message: `Orca put the worktree for ${branch} on ${created.branch} instead, ${undoRenamed({ created, existed, orcaCall })}` }
+  }
+  git(['branch', `--set-upstream-to=${remote}/${branch}`, branch], created.path)
+  return { ok: true, path: created.path }
 }
 
 const orca = (failure, args) => attempt(() => readOrca(run, args), failure)
@@ -142,19 +220,25 @@ export const main = agent => {
   const names = attempt(() => run('git', ['remote'], tree), 'no origin remote').split('\n').filter(Boolean)
   if (!names.includes('origin')) fail('no origin remote')
   const origin = attempt(() => run('git', ['remote', 'get-url', 'origin'], tree), 'no origin remote')
-  const remotes = names
+  const others = names
     .filter(name => name !== 'origin')
-    .map(name => attempt(() => run('git', ['remote', 'get-url', name], tree), `cannot read remote ${name}`))
+    .map(name => ({ name, url: attempt(() => run('git', ['remote', 'get-url', name], tree), `cannot read remote ${name}`) }))
+  const remotes = others.map(remote => remote.url)
+  const remoteOf = repo => (remoteRepo(origin) === repo ? 'origin' : others.find(remote => remoteRepo(remote.url) === repo)?.name ?? 'origin')
+  const currentBranch = attempt(() => run('git', ['branch', '--show-current'], tree), 'cannot read the branch') || null
   const result = startReview({
     agent,
     target,
     tree,
+    currentBranch,
     origin,
     remotes,
+    remoteOf,
     pull: spec => attempt(() => pullRequest(spec), 'cannot read the pull request'),
     worktree: dir => orca('cannot reach Orca', ['worktree', 'show', '--worktree', `path:${dir}`, '--json']),
     trees: repo =>
       attempt(() => openTrees({ repo, list: () => readOrca(run, ['worktree', 'list', '--limit', MAX_WORKTREES, '--json']) }), 'cannot list Orca worktrees'),
+    create: spec => createTree({ ...spec, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
     launch: spec => {
       trustFolder(spec)
       return orca('orca agent launch failed', launchArgs(spec))

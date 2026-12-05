@@ -18,6 +18,8 @@ export const forgeOf = repo => {
 
 export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
+export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
+
 export const AGENTS = ['claude', 'grok']
 
 const FOLDER_TRUST = {
@@ -35,5 +37,19 @@ export const launchArgs = ({ agent, url, tree }) => [
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',
   '--focus',
+  '--json'
+]
+
+const LINK_FLAG = { github: '--pr', gitlab: '--gitlab-mr' }
+
+export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, number }) => [
+  'worktree', 'create',
+  '--repo', `path:${repoRoot}`,
+  '--name', `review-${number}`,
+  '--no-parent',
+  '--base-branch', `${remote}/${branch}`,
+  '--branch', branch,
+  LINK_FLAG[forge], number,
+  '--setup', 'skip',
   '--json'
 ]
