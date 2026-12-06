@@ -129,7 +129,8 @@ export const startReview = ({ agent, target = null, tree, currentBranch = null, 
   if (!forge) return { ok: false, message: `${repo ?? 'origin'} is neither GitHub nor GitLab` }
   const { url, open, branch } = pull({ forge, target, tree: elsewhere ? elsewhere[0].path : tree })
   if (!open) return { ok: false, message: `${url} is not open` }
-  const prRepo = pullRequestRepo(url) ?? repo
+  const resolved = pullRequestRepo(url)
+  const prRepo = resolved && have.includes(resolved) ? resolved : repo
   const picked = branch
     ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo) })
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }

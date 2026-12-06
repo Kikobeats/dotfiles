@@ -362,6 +362,17 @@ test('a pull request of this checkout on another branch is reviewed in the tree 
     create: spec => (byNumber.push(spec.remote), { ok: true, path: '/review-2097' })
   })
   assert.deepEqual(byNumber, ['gitlab.com/microlink/api', 'upstream'])
+  const renamed = []
+  review({
+    target: '2097',
+    origin: 'git@gitlab.com:microlink/old-api.git',
+    remoteOf: repo => (repo === 'gitlab.com/microlink/old-api' ? 'origin' : 'missing'),
+    currentBranch: 'master',
+    pull: () => ({ url: GITLAB, open: true, branch: 'fix-login' }),
+    trees: repo => (renamed.push(repo), []),
+    create: spec => (renamed.push(spec.remote), { ok: true, path: '/review-2097' })
+  })
+  assert.deepEqual(renamed, ['gitlab.com/microlink/old-api', 'origin'])
   const held = review({
     currentBranch: 'master',
     pull,
