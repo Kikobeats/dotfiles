@@ -99,15 +99,31 @@ that tab:
 
 `skills/review/review.mjs` does the work and the model only repeats its one
 line of output. Each command is a folder in `skills/review` (`claude`, `grok`)
-whose `start.mjs` calls it with that agent. It reads the pull request with `gh` or `glab`. It reviews in the
-current checkout when any of its remotes is the pull request's repo. For a URL
-of another repo, it uses the checkouts open in Orca on this machine whose
-`origin` is that repo: the one on the pull request's branch, else the main
-checkout, else any of them. It never matches the branch of a fork's pull
-request, so that one gets the main checkout, else any of them.
+whose `start.mjs` calls it with that agent. It reads the pull request with `gh` or `glab`.
+
+Each pull request is reviewed in a checkout on its own branch, so reviews of
+several pull requests run side by side without sharing a working tree. That is
+the current checkout when it is on that branch, else a checkout open in Orca on
+that branch (found by its `origin`, or as a worktree of the same repository,
+which covers a fork clone whose pull request repo is another remote). When neither exists, it fetches the branch from the remote that is
+the pull request's repo (a force push included), moves a local copy that is
+behind it up to it, and creates an Orca worktree `review-<number>` on it, from
+the repo's main checkout, linked to the pull request and tracking that remote.
+A local copy with commits the remote lacks (unpushed work, or a copy from
+before a force push), a branch checked out in a worktree that is not open in
+Orca, or a pull request whose repository is none of the checkout's remotes (a
+renamed repo, or `GH_REPO` pointing elsewhere), stops it before anything is
+fetched or created. If Orca still puts the new worktree
+on another branch name, that worktree is removed again, and its branch only if
+Orca made it.
+
+A fork's pull request has no branch of this repo, so it is reviewed where it
+was before: the current checkout, or for a URL of another repo, the main
+checkout open in Orca, else any of them.
 
 It stops with one line saying why when it cannot read the pull request or reach
-Orca, the pull request is not open, or no checkout of its repo is open in Orca.
+Orca, the pull request is not open, no checkout of its repo is open in Orca, or
+it cannot give the branch a worktree.
 `node skills/index.mjs` links them into `~/.claude/skills/review-claude` and
 `~/.claude/skills/review-grok`, and removes the old `~/.claude/skills/review` link. Run `cd skills &&
 node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs` to verify.
