@@ -106,14 +106,17 @@ export const targetOf = argv => {
 
 const onBranch = (trees, branch) => trees.find(tree => tree.branch === `refs/heads/${branch}`)
 
-const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, create, forge, url, remote }) => {
+const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote }) => {
   if (!elsewhere && currentBranch === branch) return { ok: true, path: tree }
   const found = onBranch(elsewhere ?? trees(repo), branch)
   if (found) return { ok: true, path: found.path }
-  return create({ forge, url, branch, remote, tree: elsewhere ? elsewhere[0].path : tree })
+  const home = elsewhere ? elsewhere[0].path : tree
+  const holder = heldBy(branch, home)
+  if (holder && worktree(holder).ok) return { ok: true, path: holder }
+  return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, create, launch }) => {
+export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -127,7 +130,7 @@ export const startReview = ({ agent, target = null, tree, currentBranch = null, 
   const { url, open, branch } = pull({ forge, target, tree: elsewhere ? elsewhere[0].path : tree })
   if (!open) return { ok: false, message: `${url} is not open` }
   const picked = branch
-    ? branchTree({ branch, currentBranch, tree, elsewhere, repo, trees, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(repo) })
+    ? branchTree({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(repo) })
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
@@ -173,13 +176,16 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
     return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
   }
-  if (git(['branch', '-f', branch, tip], tree) === null) {
-    return { ok: false, message: `cannot move local ${branch} up to ${remote}` }
+  if (git(['update-ref', `refs/heads/${branch}`, tip, local], tree) === null) {
+    return { ok: false, message: `cannot move local ${branch} up to ${remote}, it changed while being checked` }
   }
   return { ok: true }
 }
 
-const localBranches = (git, tree) => new Set((git(['for-each-ref', '--format=%(refname)', 'refs/heads'], tree) ?? '').split('\n').filter(Boolean))
+const localBranches = (git, tree) => {
+  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads'], tree)
+  return listed === null ? null : new Set(listed.split('\n').filter(Boolean))
+}
 
 const undoRenamed = ({ created, existed, orcaCall }) => {
   const removeBranch = created.branch && !existed.has(created.branch)
@@ -193,6 +199,7 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, git = 
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
   if (!repoRoot) return { ok: false, message: `cannot find the repository of ${tree}` }
   const existed = localBranches(git, tree)
+  if (!existed) return { ok: false, message: `cannot list the local branches of ${tree}` }
   const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url) }))
   if (!reply.ok) return { ok: false, message: `cannot create a worktree for ${branch}: ${orcaReason(reply)}` }
   const created = reply.result?.worktree
@@ -200,7 +207,9 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, git = 
   if (created.branch !== `refs/heads/${branch}`) {
     return { ok: false, message: `Orca put the worktree for ${branch} on ${created.branch} instead, ${undoRenamed({ created, existed, orcaCall })}` }
   }
-  git(['branch', `--set-upstream-to=${remote}/${branch}`, branch], created.path)
+  const tracking = [['remote', remote], ['merge', `refs/heads/${branch}`]]
+  const tracks = tracking.every(([key, value]) => git(['config', `branch.${branch}.${key}`, value], created.path) !== null)
+  if (!tracks) return { ok: false, message: `${created.path} is on ${branch} but cannot track ${remote}/${branch}` }
   return { ok: true, path: created.path }
 }
 
@@ -234,6 +243,7 @@ export const main = agent => {
     origin,
     remotes,
     remoteOf,
+    heldBy: (branch, cwd) => holderOf(gitOr(['worktree', 'list', '--porcelain'], cwd) ?? '', branch),
     pull: spec => attempt(() => pullRequest(spec), 'cannot read the pull request'),
     worktree: dir => orca('cannot reach Orca', ['worktree', 'show', '--worktree', `path:${dir}`, '--json']),
     trees: repo =>

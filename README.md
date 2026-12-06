@@ -104,7 +104,8 @@ whose `start.mjs` calls it with that agent. It reads the pull request with `gh` 
 Each pull request is reviewed in a checkout on its own branch, so reviews of
 several pull requests run side by side without sharing a working tree. That is
 the current checkout when it is on that branch, else a checkout open in Orca on
-that branch. When neither exists, it fetches the branch from the remote that is
+that branch (found by its `origin`, or as a worktree of the same repository,
+which covers a fork clone whose pull request repo is another remote). When neither exists, it fetches the branch from the remote that is
 the pull request's repo (a force push included), moves a local copy that is
 behind it up to it, and creates an Orca worktree `review-<number>` on it, from
 the repo's main checkout, linked to the pull request and tracking that remote.

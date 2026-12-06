@@ -350,6 +350,23 @@ test('a pull request of this checkout on another branch is reviewed in the tree 
     }
   })
   assert.deepEqual(viaUpstream, ['upstream'])
+  const held = review({
+    currentBranch: 'master',
+    pull,
+    trees: () => [MAIN],
+    heldBy: (branch, cwd) => (branch === 'fix-login' && cwd === '/repo' ? '/sibling' : null),
+    worktree: path => (path === '/sibling' || path === '/repo' ? { ok: true } : NOT_OPEN)
+  })
+  assert.match(held.message, /in \/sibling\.$/)
+  const asked2 = []
+  review({
+    currentBranch: 'master',
+    pull,
+    heldBy: () => '/stale',
+    worktree: path => (path === '/stale' ? NOT_OPEN : { ok: true }),
+    create: spec => (asked2.push(spec.branch), { ok: true, path: '/review-27' })
+  })
+  assert.deepEqual(asked2, ['fix-login'])
   assert.match(created.message, /in \/review-27\.$/)
   const refused = review({
     currentBranch: 'master',
@@ -375,7 +392,7 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   const sync = (answers, remote = 'origin') => {
     const { git, calls } = fakeGit(answers)
     const result = syncBranch({ branch: 'fix', remote, tree: '/repo', git })
-    return { result, calls, moved: calls.some(call => call[1] === 'branch') }
+    return { result, calls, moved: calls.some(call => call[1] === 'update-ref') }
   }
   const fetched = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }, 'upstream').calls.find(call => call[1] === 'fetch')
   assert.deepEqual(fetched, ['/repo', 'fetch', '-q', 'upstream', '+refs/heads/fix:refs/remotes/upstream/fix'])
@@ -391,11 +408,11 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }).moved, false)
   const behind = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a' })
   assert.deepEqual(behind.result, { ok: true })
-  assert.deepEqual(behind.calls.at(-1), ['/repo', 'branch', '-f', 'fix', 'b'])
+  assert.deepEqual(behind.calls.at(-1), ['/repo', 'update-ref', 'refs/heads/fix', 'b', 'a'])
   const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'merge-base': null })
   assert.equal(ahead.moved, false)
   assert.equal(ahead.result.message, 'local fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D fix')
-  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', branch: null }).result.message, 'cannot move local fix up to origin')
+  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'update-ref': null }).result.message, 'cannot move local fix up to origin, it changed while being checked')
 })
 
 test('a worktree is created from the main tree on the branch, linked to its pull request, and tracks its remote', () => {
@@ -417,7 +434,16 @@ test('a worktree is created from the main tree on the branch, linked to its pull
   })
   assert.deepEqual(result, { ok: true, path: '/trees/review-2097' })
   assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
-  assert.deepEqual(calls.at(-1), ['/trees/review-2097', 'branch', '--set-upstream-to=upstream/fix', 'fix'])
+  assert.deepEqual(calls.slice(-2), [
+    ['/trees/review-2097', 'config', 'branch.fix.remote', 'upstream'],
+    ['/trees/review-2097', 'config', 'branch.fix.merge', 'refs/heads/fix']
+  ])
+  const untracked = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': '', config: null })
+  assert.equal(createTree({ forge: 'gitlab', url: GITLAB, branch: 'fix', tree: '/repo', git: untracked.git, orcaCall: () => ({ ok: true, result: { worktree } }) }).message,
+    '/trees/review-2097 is on fix but cannot track origin/fix')
+  const unlisted = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': null })
+  assert.equal(createTree({ forge: 'gitlab', url: GITLAB, branch: 'fix', tree: '/repo', git: unlisted.git, orcaCall: () => assert.fail('created') }).message,
+    'cannot list the local branches of /repo')
   const create = (reply, rm = { ok: true }) => {
     const orcaCalls = []
     const out = createTree({ forge: 'github', url: GITHUB, branch: 'fix', tree: '/repo', git, orcaCall: args => (orcaCalls.push(args), args[1] === 'create' ? reply : rm) })
@@ -566,6 +592,7 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
     'case "$1 $2" in',
     `"worktree list") echo '${list}';;`,
     `"worktree create") git -C '${repo}' worktree add -q '${made}' fix && echo '{"ok":true,"result":{"worktree":{"path":"${made}","branch":"refs/heads/fix"}}}';;`,
+    `"worktree show") case "$4" in *stale) echo '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1;; *) echo '{"ok":true}';; esac;;`,
     `*) echo '{"ok":true}';;`,
     'esac'
   ].join('\n'))
