@@ -129,8 +129,9 @@ export const startReview = ({ agent, target = null, tree, currentBranch = null, 
   if (!forge) return { ok: false, message: `${repo ?? 'origin'} is neither GitHub nor GitLab` }
   const { url, open, branch } = pull({ forge, target, tree: elsewhere ? elsewhere[0].path : tree })
   if (!open) return { ok: false, message: `${url} is not open` }
+  const prRepo = pullRequestRepo(url) ?? repo
   const picked = branch
-    ? branchTree({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(repo) })
+    ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo) })
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
@@ -164,7 +165,9 @@ export const holderOf = (porcelain, branch) =>
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
 
 export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => {
-  const holder = holderOf(git(['worktree', 'list', '--porcelain'], tree) ?? '', branch)
+  const listed = git(['worktree', 'list', '--porcelain'], tree)
+  if (listed === null) return { ok: false, message: `cannot list the worktrees of ${tree}` }
+  const holder = holderOf(listed, branch)
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
   const tracking = `refs/remotes/${remote}/${branch}`
   if (git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree) === null) {
@@ -176,8 +179,8 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
     return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
   }
-  if (git(['update-ref', `refs/heads/${branch}`, tip, local], tree) === null) {
-    return { ok: false, message: `cannot move local ${branch} up to ${remote}, it changed while being checked` }
+  if (git(['fetch', '-q', remote, `refs/heads/${branch}:refs/heads/${branch}`], tree) === null) {
+    return { ok: false, message: `cannot move local ${branch} up to ${remote}: it changed or was checked out meanwhile` }
   }
   return { ok: true }
 }

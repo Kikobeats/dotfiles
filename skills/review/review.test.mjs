@@ -350,6 +350,18 @@ test('a pull request of this checkout on another branch is reviewed in the tree 
     }
   })
   assert.deepEqual(viaUpstream, ['upstream'])
+  const byNumber = []
+  review({
+    target: '2097',
+    origin: 'git@github.com:someone/fork.git',
+    remotes: ['git@gitlab.com:microlink/api.git'],
+    remoteOf: repo => (repo === 'gitlab.com/microlink/api' ? 'upstream' : 'origin'),
+    currentBranch: 'master',
+    pull: () => ({ url: GITLAB, open: true, branch: 'fix-login' }),
+    trees: repo => (byNumber.push(repo), []),
+    create: spec => (byNumber.push(spec.remote), { ok: true, path: '/review-2097' })
+  })
+  assert.deepEqual(byNumber, ['gitlab.com/microlink/api', 'upstream'])
   const held = review({
     currentBranch: 'master',
     pull,
@@ -392,7 +404,7 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   const sync = (answers, remote = 'origin') => {
     const { git, calls } = fakeGit(answers)
     const result = syncBranch({ branch: 'fix', remote, tree: '/repo', git })
-    return { result, calls, moved: calls.some(call => call[1] === 'update-ref') }
+    return { result, calls, moved: calls.some(call => call[1] === 'fetch' && call[4] === 'refs/heads/fix:refs/heads/fix') }
   }
   const fetched = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }, 'upstream').calls.find(call => call[1] === 'fetch')
   assert.deepEqual(fetched, ['/repo', 'fetch', '-q', 'upstream', '+refs/heads/fix:refs/remotes/upstream/fix'])
@@ -408,11 +420,12 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }).moved, false)
   const behind = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a' })
   assert.deepEqual(behind.result, { ok: true })
-  assert.deepEqual(behind.calls.at(-1), ['/repo', 'update-ref', 'refs/heads/fix', 'b', 'a'])
+  assert.deepEqual(behind.calls.at(-1), ['/repo', 'fetch', '-q', 'origin', 'refs/heads/fix:refs/heads/fix'])
   const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'merge-base': null })
   assert.equal(ahead.moved, false)
   assert.equal(ahead.result.message, 'local fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D fix')
-  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'update-ref': null }).result.message, 'cannot move local fix up to origin, it changed while being checked')
+  assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'fetch -q origin refs/heads/fix:refs/heads/fix': null }).result.message, 'cannot move local fix up to origin: it changed or was checked out meanwhile')
+  assert.deepEqual(sync({ 'worktree list': null }).result, { ok: false, message: 'cannot list the worktrees of /repo' })
 })
 
 test('a worktree is created from the main tree on the branch, linked to its pull request, and tracks its remote', () => {
@@ -625,4 +638,35 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
   writeFileSync(log, '')
   oneLine(run(repo, GITHUB), `fix is checked out in ${stale}, which is not an open Orca worktree: remove that worktree or open it in Orca`)
   assert.doesNotMatch(readFileSync(log, 'utf8'), /worktree create|agent launch/)
+})
+
+test('a branch checked out after the holder check is never moved under that worktree', t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-race-')))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const sh = (cwd, ...args) => {
+    const result = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' })
+    assert.equal(result.status, 0, `${args.join(' ')}: ${result.stderr}`)
+    return result.stdout.trim()
+  }
+  const remote = join(dir, 'origin.git')
+  const repo = join(dir, 'repo')
+  const other = join(dir, 'other')
+  sh(dir, 'init', '-q', '--bare', '-b', 'master', remote)
+  sh(dir, 'clone', '-q', remote, repo)
+  sh(repo, 'commit', '-q', '--allow-empty', '-m', 'base')
+  sh(repo, 'push', '-q', 'origin', 'HEAD:master', 'HEAD:fix')
+  sh(repo, 'fetch', '-q', 'origin')
+  sh(repo, 'worktree', 'add', '-q', other, '-b', 'fix', 'origin/fix')
+  const before = sh(other, 'rev-parse', 'HEAD')
+  sh(repo, 'commit', '-q', '--allow-empty', '-m', 'newer')
+  sh(repo, 'push', '-q', 'origin', 'HEAD:fix')
+  const realGit = (args, cwd) => {
+    if (args[0] === 'worktree') return ''
+    const result = spawnSync('git', ['-C', cwd, ...args], { encoding: 'utf8' })
+    return result.status === 0 ? result.stdout.trim() : null
+  }
+  const result = syncBranch({ branch: 'fix', tree: repo, git: realGit })
+  assert.deepEqual(result, { ok: false, message: 'cannot move local fix up to origin: it changed or was checked out meanwhile' })
+  assert.equal(sh(other, 'rev-parse', 'HEAD'), before)
+  assert.equal(sh(repo, 'rev-parse', 'refs/heads/fix'), before)
 })
