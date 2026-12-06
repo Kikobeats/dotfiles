@@ -110,8 +110,10 @@ the pull request's repo (a force push included), moves a local copy that is
 behind it up to it, and creates an Orca worktree `review-<number>` on it, from
 the repo's main checkout, linked to the pull request and tracking that remote.
 A local copy with commits the remote lacks (unpushed work, or a copy from
-before a force push), or a branch checked out in a worktree that is not open in
-Orca, stops it before anything is created. If Orca still puts the new worktree
+before a force push), a branch checked out in a worktree that is not open in
+Orca, or a pull request whose repository is none of the checkout's remotes (a
+renamed repo, or `GH_REPO` pointing elsewhere), stops it before anything is
+fetched or created. If Orca still puts the new worktree
 on another branch name, that worktree is removed again, and its branch only if
 Orca made it.
 
