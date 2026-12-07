@@ -6,17 +6,20 @@ import { join } from 'node:path'
 import { linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
 
 for (const agent of ['claude', 'grok']) {
-  test(`/review-${agent} is linked from this repo and runs its ${agent} entry through the link`, () => {
+  test(`/review-${agent} is linked from this repo and never puts the arguments in a shell command`, () => {
     const name = `review-${agent}`
     const review = SKILLS.find(skill => skill.name === name)
     assert.equal(review.source, join(import.meta.dirname, 'review', agent))
-    const skill = readFileSync(join(review.source, 'SKILL.md'), 'utf8')
-    assert.match(skill, new RegExp(`^name: ${name}$`, 'm'))
-    assert.match(skill, /^disable-model-invocation: true$/m)
-    assert.match(skill, /\|\| true/)
-    const script = skill.match(new RegExp(`\\$HOME/\\.claude/skills/${name}/(\\S+?)"`))[1]
-    assert.ok(existsSync(join(review.source, script)), script)
-    assert.match(readFileSync(join(review.source, script), 'utf8'), new RegExp(`main\\('${agent}'\\)`))
+    const body = readFileSync(join(review.source, 'SKILL.md'), 'utf8')
+    assert.match(body, new RegExp(`^name: ${name}$`, 'm'))
+    assert.match(body, /^disable-model-invocation: true$/m)
+    assert.doesNotMatch(body, /!`/, 'no preprocessed shell command')
+    const commands = [...body.matchAll(/`([^`\n]*)`/g)].map(([, code]) => code)
+    assert.ok(commands.includes('node "${CLAUDE_SKILL_DIR}/start.mjs"'))
+    for (const code of commands) assert.doesNotMatch(code, /\$ARGUMENTS/, code)
+    assert.match(body, /<review-target>\n\$ARGUMENTS\n<\/review-target>/)
+    assert.match(body, new RegExp(`/tmp/review-${agent}-\\$\\{CLAUDE_SESSION_ID\\}\\.txt`))
+    assert.match(readFileSync(join(review.source, 'start.mjs'), 'utf8'), new RegExp(`main\\('${agent}'\\)`))
   })
 }
 
