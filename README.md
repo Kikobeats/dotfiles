@@ -71,7 +71,7 @@ and replaces them.
 grok also reads `~/.claude/skills`. It lists links to the same `SKILL.md` once, so it
 needs no links of its own. Run `grok inspect` to see the names it found.
 
-`/review-claude`, `/review-grok` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
+`/review-claude`, `/review-grok`, `/fork-tab`, `/open-pr` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
 comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
 The install skips `/autopilot` when the folder is missing, as on a new Mac without
 Cursor.
@@ -127,6 +127,36 @@ it cannot give the branch a worktree.
 `node skills/index.mjs` links them into `~/.claude/skills/review-claude` and
 `~/.claude/skills/review-grok`, and removes the old `~/.claude/skills/review` link. Run `cd skills &&
 node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs` to verify.
+
+## Open pull request command
+
+`/open-pr` opens a pull request in the browser:
+
+```
+/open-pr                        # the pull request of this branch
+/open-pr 2097                   # a pull request by number, in the repo gh or glab picks
+/open-pr <pr url>               # a pull request by URL, from any folder
+```
+
+A URL opens as given, without calling `gh` or `glab`. It must be `https` and end
+in `/pull/<n>` or `/-/merge_requests/<n>`, on any host. Without a URL, it reads
+the pull request with `gh` (`github.com` origin) or `glab` (`gitlab.com` origin)
+and opens the URL they give, whatever the pull request's state. A number is
+not pinned to origin: `gh pr view 2097` and `glab mr view 2097` pick the
+repository. In a fork with an `upstream` remote, both pick upstream, where a
+fork's pull requests live, unless another repository is named: `GH_REPO` or
+`gh repo set-default` on GitHub, `GITLAB_REPO` on GitLab. Any other argument
+is refused before it reaches the browser. It stops with one line saying why when
+it is outside a git checkout with an origin, the origin is on another host, or
+the branch has no pull request.
+
+The model writes the argument to a file and passes its path to
+`skills/open-pr/start.mjs`, which deletes the file after reading it. The
+argument never goes through a shell, so `?` and `&` in a URL reach the browser
+as typed. `skills/open-pr/open-pr.mjs` does the work and the model only repeats
+its one line of output. `node skills/index.mjs` links it into `~/.claude/skills/open-pr`.
+Run `cd skills && node --test open-pr/open-pr.test.mjs`
+to verify.
 
 ## Contribution stats
 

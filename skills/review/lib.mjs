@@ -53,3 +53,11 @@ export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, num
   '--setup', 'skip',
   '--json'
 ]
+
+export const oneLine = message => message.replace(/\s+/g, ' ').trim()
+
+export const oneTarget = words => {
+  const given = words.map(word => word.trim()).filter(Boolean)
+  if (given.length > 1) return { ok: false, message: 'pass one pull request, a url or a number' }
+  return { ok: true, target: given[0] ?? null }
+}
