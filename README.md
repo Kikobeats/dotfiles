@@ -141,10 +141,11 @@ node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/rev
 A URL opens as given, without calling `gh` or `glab`. It must be `https` and end
 in `/pull/<n>` or `/-/merge_requests/<n>`, on any host. Without a URL, it reads
 the pull request with `gh` (`github.com` origin) or `glab` (`gitlab.com` origin)
-and opens the URL they give, whatever the pull request's state. A number
-resolves the way `gh pr view 2097` does: in a fork with an `upstream` remote,
-that is upstream's pull request, where a fork's pull requests live, unless
-`gh repo set-default` names another repository. Any other argument
+and opens the URL they give, whatever the pull request's state. A number is
+not pinned to origin: `gh pr view 2097` and `glab mr view 2097` pick the
+repository. In a fork with an `upstream` remote, both pick upstream, where a
+fork's pull requests live. On GitHub, `GH_REPO` or `gh repo set-default` names
+another repository instead. Any other argument
 is refused before it reaches the browser. It stops with one line saying why when
 it is outside a git checkout with an origin, the origin is on another host, or
 the branch has no pull request.
