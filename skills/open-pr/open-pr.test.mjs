@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { SKILLS } from '../linked-skills.mjs'
-import { openPullRequest, targetOfText } from './open-pr.mjs'
+import { oneTarget } from '../review/lib.mjs'
+import { openPullRequest } from './open-pr.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -69,9 +70,7 @@ test('a number opens that pull request of this repo', () => {
 
 test('anything else is refused before the browser or a command sees it', () => {
   for (const target of ['https://github.com/Kikobeats/dotfiles', '/Applications/Calculator.app', '-a', '27abc', 'file:///etc/passwd', '$(open', 'http://github.com/a/b/pull/1']) {
-    const { result, opened } = open({ target, checkout: () => assert.fail('checkout read') })
-    assert.deepEqual(result, { ok: false, message: `${target} is not a pull request url or number` })
-    assert.deepEqual(opened, [])
+    assert.deepEqual(oneTarget([target]), { ok: false, message: `${target} is not a pull request url or number` })
   }
 })
 
@@ -90,12 +89,6 @@ test('every failure says why, opens nothing, and never prints origin credentials
   }
   const { result } = open({ target: GITHUB, browse: () => { throw new Error('no browser') } })
   assert.deepEqual(result, { ok: false, message: `cannot open ${GITHUB}: no browser` })
-})
-
-test('the target text is one word, or none', () => {
-  assert.deepEqual(targetOfText(''), { ok: true, target: null })
-  assert.deepEqual(targetOfText('\n  27\n'), { ok: true, target: '27' })
-  assert.deepEqual(targetOfText('27 28'), { ok: false, message: 'pass one pull request, a url or a number' })
 })
 
 const sandbox = t => {

@@ -99,7 +99,10 @@ that tab:
 
 `skills/review/review.mjs` does the work and the model only repeats its one
 line of output. Each command is a folder in `skills/review` (`claude`, `grok`)
-whose `start.mjs` calls it with that agent. It reads the pull request with `gh` or `glab`.
+whose `start.mjs` calls it with that agent. The model writes the argument to a
+file and passes its path with `--target-file`. `skills/review/target-file.mjs`
+reads that file and deletes it. `/open-pr` uses the same reader. The argument
+never goes through a shell, so `?` and `&` in a URL arrive as typed. It reads the pull request with `gh` or `glab`.
 
 Each pull request is reviewed in a checkout on its own branch, so reviews of
 several pull requests run side by side without sharing a working tree. That is
@@ -126,7 +129,7 @@ Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
 `node skills/index.mjs` links them into `~/.claude/skills/review-claude` and
 `~/.claude/skills/review-grok`, and removes the old `~/.claude/skills/review` link. Run `cd skills &&
-node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs` to verify.
+node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs review/target-file.test.mjs` to verify.
 
 ## Open pull request command
 
