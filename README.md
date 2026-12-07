@@ -144,8 +144,8 @@ the pull request with `gh` (`github.com` origin) or `glab` (`gitlab.com` origin)
 and opens the URL they give, whatever the pull request's state. A number is
 not pinned to origin: `gh pr view 2097` and `glab mr view 2097` pick the
 repository. In a fork with an `upstream` remote, both pick upstream, where a
-fork's pull requests live. On GitHub, `GH_REPO` or `gh repo set-default` names
-another repository instead. Any other argument
+fork's pull requests live, unless another repository is named: `GH_REPO` or
+`gh repo set-default` on GitHub, `GITLAB_REPO` on GitLab. Any other argument
 is refused before it reaches the browser. It stops with one line saying why when
 it is outside a git checkout with an origin, the origin is on another host, or
 the branch has no pull request.
