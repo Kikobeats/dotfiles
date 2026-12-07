@@ -1,0 +1,8 @@
+{
+  "name": "open-pr",
+  "version": "0.1.0",
+  "description": "/open-pr opens this branch's pull request, or a given one, in the browser without calling the model.",
+  "author": {
+    "name": "Kiko Beats"
+  }
+}

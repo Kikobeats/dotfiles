@@ -1,0 +1,15 @@
+{
+  "name": "kikobeats-mods",
+  "owner": {
+    "name": "Kiko Beats"
+  },
+  "plugins": [
+    {
+      "name": "open-pr",
+      "source": "./open-pr"
+    }
+  ],
+  "metadata": {
+    "description": "Kiko Beats' Claude Code mods"
+  }
+}

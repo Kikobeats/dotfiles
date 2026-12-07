@@ -3,6 +3,7 @@ import $ from 'tinyspawn'
 import * as os from 'os'
 import { installClaudeMd } from './claude-md.mjs'
 import { installLinkedSkills } from './linked-skills.mjs'
+import { installMods } from './mods.mjs'
 import { installHooks } from './hooks.mjs'
 import { installPstackPlugin } from './pstack.mjs'
 import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
@@ -53,6 +54,8 @@ await task('Removing all existing skills', async () => {
 })
 
 await task('Linking local skills', installLinkedSkills)
+
+await task('Installing Claude Code mods', installMods)
 
 const results = await task.group(
   task =>
