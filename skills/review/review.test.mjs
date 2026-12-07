@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview, syncBranch, targetOf } from './review.mjs'
+import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -42,13 +42,21 @@ const sandbox = t => {
     git(tree, 'remote', 'add', 'origin', remote)
     return tree
   }
-  const runAs = (agent, cwd, ...args) =>
-    spawnSync(process.execPath, [entry(agent), ...args], {
+  let targetFiles = 0
+  const runAs = (agent, cwd, target) => {
+    const args = [entry(agent)]
+    if (target !== undefined) {
+      const file = join(dir, `target-${targetFiles++}.txt`)
+      writeFileSync(file, target)
+      args.push('--target-file', file)
+    }
+    return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }
     })
-  const run = (cwd, ...args) => runAs('claude', cwd, ...args)
+  }
+  const run = (cwd, target) => runAs('claude', cwd, target)
   return { dir, fake, checkout, run, runAs }
 }
 
@@ -193,10 +201,15 @@ test('each entry runs from its real path and through the linked skill directory'
   rmSync(dir, { recursive: true })
 })
 
-test('one argument is the target, and a second is refused', () => {
-  assert.deepEqual(targetOf(['node', 'review.mjs']), { ok: true, target: null })
-  assert.deepEqual(targetOf(['node', 'review.mjs', ' 2097 ']), { ok: true, target: '2097' })
-  assert.equal(targetOf(['node', 'review.mjs', '2097', 'extra']).ok, false)
+test('a target with shell characters reaches gh as typed', t => {
+  const { dir, fake, checkout, runAs } = sandbox(t)
+  const seen = join(dir, 'gh-args')
+  fake('gh', `printf '%s\\n' "$@" > '${seen}'; echo 'no pull request' >&2; exit 1`)
+  const target = `${GITHUB}?x=1&y=$(id)`
+  for (const agent of ['claude', 'grok']) {
+    oneLine(runAs(agent, checkout(agent, origin), target), 'cannot read the pull request: no pull request')
+    assert.equal(readFileSync(seen, 'utf8').split('\n')[2], target)
+  }
 })
 
 test('the pull request of this checkout is opened in Orca', () => {
