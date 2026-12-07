@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 
-import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestNumber, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, oneLine, oneTarget, pullRequestNumber, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -10,10 +10,10 @@ const COMMAND_OPTIONS = {
 }
 const MAX_WORKTREES = '10000'
 
-const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
+export const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
 
 const fail = message => {
-  console.log(`review: ${message.replace(/\s+/g, ' ').trim()}`)
+  console.log(`review: ${oneLine(message)}`)
   process.exit(1)
 }
 
@@ -98,11 +98,7 @@ const treeForBranch = (trees, branch) =>
   trees.find(tree => tree.isMainWorktree) ??
   trees[0]
 
-export const targetOf = argv => {
-  const args = argv.slice(2).map(item => item.trim()).filter(Boolean)
-  if (args.length > 1) return { ok: false, message: 'pass one pull request, a url or a number' }
-  return { ok: true, target: args[0] ?? null }
-}
+export const targetOf = argv => oneTarget(argv.slice(2))
 
 const onBranch = (trees, branch) => trees.find(tree => tree.branch === `refs/heads/${branch}`)
 

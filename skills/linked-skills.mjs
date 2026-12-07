@@ -12,7 +12,8 @@ export const SKILLS = [
   { name: 'autopilot', source: join(HOME, '.cursor', 'skills-cursor', 'autopilot') },
   { name: 'review-claude', source: join(import.meta.dirname, 'review', 'claude') },
   { name: 'review-grok', source: join(import.meta.dirname, 'review', 'grok') },
-  { name: 'fork-tab', source: join(import.meta.dirname, 'fork-tab') }
+  { name: 'fork-tab', source: join(import.meta.dirname, 'fork-tab') },
+  { name: 'open-pr', source: join(import.meta.dirname, 'open-pr') }
 ]
 
 export const RETIRED = ['review']
