@@ -1,3 +1,4 @@
+const PULL_REQUEST_NUMBER = /^\d+$/
 const PULL_REQUEST_URL = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)(?:[/?#].*)?$/
 
 export const pullRequestRepo = url => {
@@ -59,5 +60,9 @@ export const oneLine = message => message.replace(/\s+/g, ' ').trim()
 export const oneTarget = words => {
   const given = words.map(word => word.trim()).filter(Boolean)
   if (given.length > 1) return { ok: false, message: 'pass one pull request, a url or a number' }
-  return { ok: true, target: given[0] ?? null }
+  const [target = null] = given
+  if (target && !isPullRequestUrl(target) && !PULL_REQUEST_NUMBER.test(target)) {
+    return { ok: false, message: `${target} is not a pull request url or number` }
+  }
+  return { ok: true, target }
 }

@@ -1,11 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
-import { parseArgs } from 'node:util'
 
-import { forgeOf, isPullRequestUrl, oneLine, oneTarget, remoteRepo } from '../review/lib.mjs'
+import { forgeOf, isPullRequestUrl, oneLine, remoteRepo } from '../review/lib.mjs'
 import { failureLine, pullRequest, run } from '../review/review.mjs'
+import { targetFileOf } from '../review/target-file.mjs'
 
-const PULL_REQUEST_NUMBER = /^\d+$/
 const BROWSER_TIMEOUT_MS = 30_000
 
 export const BROWSER_OPENER = process.platform === 'darwin' ? 'open' : 'xdg-open'
@@ -17,8 +15,6 @@ const tryTo = (fn, message) => {
     return { ok: false, message: `${message}: ${failureLine(error)}` }
   }
 }
-
-export const targetOfText = text => oneTarget(text.split(/\s+/))
 
 const urlOfCheckout = ({ target, checkout, pull }) => {
   const found = tryTo(checkout, 'not in a git checkout with an origin remote')
@@ -33,9 +29,6 @@ const urlOfCheckout = ({ target, checkout, pull }) => {
 
 const pullRequestUrl = ({ target, checkout, pull }) => {
   if (target && isPullRequestUrl(target)) return { ok: true, value: target }
-  if (target && !PULL_REQUEST_NUMBER.test(target)) {
-    return { ok: false, message: `${target} is not a pull request url or number` }
-  }
   return urlOfCheckout({ target, checkout, pull })
 }
 
@@ -46,21 +39,6 @@ export const openPullRequest = ({ target = null, checkout, pull, browse }) => {
   return opened.ok ? { ok: true, message: `Opened ${url.value}` } : opened
 }
 
-const takeTargetFile = path => {
-  const read = tryTo(() => readFileSync(path, 'utf8'), 'cannot read the target file')
-  tryTo(() => rmSync(path, { force: true }), 'cannot remove the target file')
-  return read.ok ? targetOfText(read.value) : read
-}
-
-export const targetOfArgv = argv => {
-  const parsed = tryTo(
-    () => parseArgs({ args: argv.slice(2), options: { 'target-file': { type: 'string' } } }).values['target-file'],
-    'usage: start.mjs [--target-file <path>]'
-  )
-  if (!parsed.ok) return parsed
-  return parsed.value ? takeTargetFile(parsed.value) : { ok: true, target: null }
-}
-
 const currentCheckout = () => {
   const tree = run('git', ['rev-parse', '--show-toplevel'])
   return { tree, origin: run('git', ['remote', 'get-url', 'origin'], tree) }
@@ -69,7 +47,7 @@ const currentCheckout = () => {
 const openInBrowser = url => execFileSync(BROWSER_OPENER, [url], { stdio: 'ignore', timeout: BROWSER_TIMEOUT_MS })
 
 export const main = () => {
-  const parsed = targetOfArgv(process.argv)
+  const parsed = targetFileOf(process.argv)
   const result = parsed.ok
     ? openPullRequest({
         target: parsed.target,
