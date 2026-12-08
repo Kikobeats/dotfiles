@@ -44,7 +44,10 @@ const ADVERSARIAL_COMMANDS = {
   'unterminated heredocs': '<<A ',
   'distinct unterminated heredocs': '<<A1 <<A2 ',
   'repeated env prefixes': ';a=b ',
-  'repeated head flags': ' -H'
+  'repeated head flags': ' -H',
+  'nested substitutions in quotes': '"$(',
+  'nested substitutions': '$(',
+  'unclosed backticks in quotes': '"`'
 }
 
 test('adversarial commands near the size cap are scanned in linear time', () => {
@@ -62,6 +65,14 @@ test('a heredoc body is masked, while the rest of its header line still counts',
   assert.equal(createCallOf('cat <<EOF > body.md && cd ../other\nnotes\nEOF\ngh pr create --fill'), null)
   assert.deepEqual(createCallOf('cat <<-EOF > body.md\n\tcd x\n\tEOF\ngh pr create --fill'), { head: null })
   assert.deepEqual(createCallOf('gh pr create --fill <<< "cd x"'), { head: null })
+})
+
+test('a heredoc inside a quoted command substitution keeps its body masked, quotes included', () => {
+  const body = ['## Test', 'Tested on a 5" display, then cd skills && git checkout other', "it's fine", 'EOF'].join('\n')
+  assert.deepEqual(createCallOf(`gh pr create --title "x" --body "$(cat <<'EOF'\n${body}\n)" --fill`), { head: null })
+  assert.deepEqual(createCallOf(`gh pr create --head feat --body "$(cat <<'EOF'\n${body}\n)"`), { head: 'feat' })
+  assert.equal(createCallOf(`gh pr create --body "$(cat <<'EOF'\n${body}\n)" && cd ../x`), null)
+  assert.deepEqual(createCallOf('url=$(gh pr create --fill) && echo "$url"'), { head: null })
 })
 
 test('git global options still reveal a branch switch or another folder', () => {
