@@ -17,13 +17,18 @@ type Scan = { shell: string; end: number }
 const UNTERMINATED = -1
 const MAX_NESTING = 32
 
-const closingBacktickFrom = (source: string, start: number): number => {
+const COMMENT_MAY_FOLLOW = /[\s;&|(]/
+
+const closingEscapedFrom = (source: string, start: number, mark: string): number => {
   for (let index = start; index < source.length; index++) {
     if (source[index] === '\\') index++
-    else if (source[index] === '`') return index
+    else if (source[index] === mark) return index
   }
   return UNTERMINATED
 }
+
+const startsComment = (source: string, index: number, start: number): boolean =>
+  source[index] === '#' && (index === start || COMMENT_MAY_FOLLOW.test(source[index - 1] ?? ''))
 
 const closingDoubleQuoteFrom = (source: string, start: number, nesting: number): number => {
   for (let index = start; index < source.length; index++) {
@@ -31,7 +36,7 @@ const closingDoubleQuoteFrom = (source: string, start: number, nesting: number):
     if (char === '\\') index++
     else if (char === '"') return index
     else if (char === '`') {
-      index = closingBacktickFrom(source, index + 1)
+      index = closingEscapedFrom(source, index + 1, '`')
       if (index === UNTERMINATED) return UNTERMINATED
     } else if (char === '$' && source[index + 1] === '(') {
       const inner = scanShell(source, index + 2, nesting + 1)
@@ -66,6 +71,18 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
     if (char === '\\') {
       shell += source.slice(index, index + 2)
       index += 2
+      continue
+    }
+    if (startsComment(source, index, start)) {
+      const lineEnd = source.indexOf('\n', index)
+      index = lineEnd === -1 ? source.length : lineEnd
+      continue
+    }
+    if (char === '$' && source[index + 1] === "'") {
+      const close = closingEscapedFrom(source, index + 2, "'")
+      if (close === UNTERMINATED) return { shell: `${shell}${QUOTED_MARK}`, end: UNTERMINATED }
+      shell += QUOTED_MARK
+      index = close + 1
       continue
     }
     if (char === '\n' && pendingHeredocs.length > 0) {

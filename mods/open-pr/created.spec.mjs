@@ -84,6 +84,15 @@ test('a command the scan cannot read to its end is never attributed, but still c
   }
 })
 
+test("comments and ANSI-C strings are read through, so they neither hide nor fake a create", () => {
+  for (const command of ["# don't create a pr here\ngh pr view --json url", "echo $'it\\'s a \"create\"' && gh pr view"]) {
+    assert.equal(hasCreateCall(command), false)
+  }
+  assert.deepEqual(createCallOf("# it's ready\ngh pr create --fill --head feat"), { head: 'feat' })
+  assert.deepEqual(createCallOf("gh pr create --fill --title $'it\\'s' --head feat"), { head: 'feat' })
+  assert.deepEqual(createCallOf('gh pr create --fill --label a#b --head feat'), { head: 'feat' })
+})
+
 test('backslash escapes outside quotes are read as plain characters', () => {
   assert.deepEqual(createCallOf("gh pr create --title it\\'s --head feat --fill"), { head: 'feat' })
   assert.deepEqual(createCallOf('echo \\" && gh pr create --fill --head feat'), { head: 'feat' })
