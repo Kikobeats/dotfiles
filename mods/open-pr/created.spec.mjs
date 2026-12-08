@@ -93,6 +93,13 @@ test("comments and ANSI-C strings are read through, so they neither hide nor fak
   assert.deepEqual(createCallOf('gh pr create --fill --label a#b --head feat'), { head: 'feat' })
 })
 
+test('a # starts a comment only at an unescaped word start, and a comment never continues a line', () => {
+  assert.equal(createCallOf('gh pr create --fill --title a\\ #b --repo other/x'), null)
+  assert.equal(createCallOf('gh pr create --fill --title x\\;#y --repo other/x'), null)
+  assert.equal(createCallOf('# a comment ending in a backslash \\\ncd ../other && gh pr create --fill'), null)
+  assert.deepEqual(createCallOf('gh pr create \\\n  --head feat --fill # opened by Claude'), { head: 'feat' })
+})
+
 test('backslash escapes outside quotes are read as plain characters', () => {
   assert.deepEqual(createCallOf("gh pr create --title it\\'s --head feat --fill"), { head: 'feat' })
   assert.deepEqual(createCallOf('echo \\" && gh pr create --fill --head feat'), { head: 'feat' })

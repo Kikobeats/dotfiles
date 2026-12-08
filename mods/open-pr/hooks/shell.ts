@@ -1,6 +1,5 @@
 const QUOTED_MARK = '""'
 const PLAIN_WORD = /^[\w./@:+-]+$/
-const LINE_CONTINUATION = /\\\r?\n/g
 const HEREDOC_START = /<<(-?)[ \t]*(['"]?)(\w+)\2/y
 const WORD_SEPARATORS = /[\s;&|()]+/
 const GIT_BINARY = /(?:^|\/)git$/
@@ -27,8 +26,7 @@ const closingEscapedFrom = (source: string, start: number, mark: string): number
   return UNTERMINATED
 }
 
-const startsComment = (source: string, index: number, start: number): boolean =>
-  source[index] === '#' && (index === start || COMMENT_MAY_FOLLOW.test(source[index - 1] ?? ''))
+
 
 const closingDoubleQuoteFrom = (source: string, start: number, nesting: number): number => {
   for (let index = start; index < source.length; index++) {
@@ -65,15 +63,18 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
   const pendingHeredocs: { word: string; allowsTabs: boolean }[] = []
   let shell = ''
   let depth = 0
+  let isWordStart = true
   let index = start
   while (index < source.length) {
     const char = source[index]
     if (char === '\\') {
-      shell += source.slice(index, index + 2)
+      const isLineContinuation = source[index + 1] === '\n'
+      if (!isLineContinuation) shell += source.slice(index, index + 2)
+      isWordStart &&= isLineContinuation
       index += 2
       continue
     }
-    if (startsComment(source, index, start)) {
+    if (char === '#' && isWordStart) {
       const lineEnd = source.indexOf('\n', index)
       index = lineEnd === -1 ? source.length : lineEnd
       continue
@@ -82,6 +83,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       const close = closingEscapedFrom(source, index + 2, "'")
       if (close === UNTERMINATED) return { shell: `${shell}${QUOTED_MARK}`, end: UNTERMINATED }
       shell += QUOTED_MARK
+      isWordStart = false
       index = close + 1
       continue
     }
@@ -92,6 +94,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
         if (bodyEnd === UNTERMINATED) return { shell, end: UNTERMINATED }
       }
       shell += '\n'
+      isWordStart = true
       index = bodyEnd
       continue
     }
@@ -99,6 +102,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       const close = char === "'" ? source.indexOf("'", index + 1) : closingDoubleQuoteFrom(source, index + 1, nesting)
       if (close === UNTERMINATED) return { shell: `${shell}${QUOTED_MARK}`, end: UNTERMINATED }
       shell += plainWordOrMark(source.slice(index + 1, close))
+      isWordStart = false
       index = close + 1
       continue
     }
@@ -106,6 +110,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       const inner = scanShell(source, index + 2, nesting + 1)
       if (inner.end === UNTERMINATED) return { shell: `${shell}$(${inner.shell}`, end: UNTERMINATED }
       shell += `$(${inner.shell})`
+      isWordStart = false
       index = inner.end
       continue
     }
@@ -128,13 +133,14 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       continue
     }
     shell += char
+    isWordStart = COMMENT_MAY_FOLLOW.test(char ?? '')
     index++
   }
   return { shell, end: isSubstitution ? UNTERMINATED : index }
 }
 
 export const shellWithoutQuotedText = (command: string): string | null => {
-  const scan = scanShell(command.replace(LINE_CONTINUATION, ' '), 0, 0)
+  const scan = scanShell(command, 0, 0)
   return scan.end === UNTERMINATED ? null : scan.shell
 }
 
