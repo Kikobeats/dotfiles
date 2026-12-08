@@ -40,6 +40,18 @@ const remoteListing = ({ origin, upstream }: Host): string =>
     .join('\n')
 
 const CREATED_AT = 'a'.repeat(40)
+const RECORDED_AT = 1_000
+const TIMED_ENTRY = /^(\w+)@(\d+) (.*)$/
+
+const reflogLines = (entries: string[]): string =>
+  entries
+    .map((entry, index) => {
+      const [, commit, time, subject] = entry.match(TIMED_ENTRY) ?? []
+      if (commit) return `${commit} fix-login@{${time}} ${subject}`
+      const split = entry.indexOf(' ')
+      return `${entry.slice(0, split)} fix-login@{${RECORDED_AT + entries.length - 1 - index}} ${entry.slice(split + 1)}`
+    })
+    .join('\n')
 const BRANCHED_FROM = 'b'.repeat(40)
 
 const replyTo = (host: Host, argv: string[], hasCommandRun: boolean): Reply => {
@@ -60,7 +72,7 @@ const replyTo = (host: Host, argv: string[], hasCommandRun: boolean): Reply => {
     return { exitCode: isRecordMerged || isBaseBeforeRecord ? 0 : 1 }
   }
   if (cmd === 'git' && argv[1] === 'merge-base') return { stdout: `${host.baseWithDefault ?? BRANCHED_FROM}\n` }
-  if (cmd === 'git' && argv[1] === 'reflog') return { stdout: `${(host.reflog ?? [`${CREATED_AT} commit: work`]).join('\n')}\n` }
+  if (cmd === 'git' && argv[1] === 'reflog') return { stdout: `${reflogLines(host.reflog ?? [`${CREATED_AT} commit: work`])}\n` }
   if (cmd === 'git') {
     return host.origin === undefined
       ? { exitCode: 128, stderr: 'fatal: not a git repository (or any of the parent directories): .git' }
@@ -343,6 +355,25 @@ describe('/open-pr falls back to the pull request recorded when it was created',
     expect(browsed(ran())).toEqual([])
   })
 
+  test('a recorded entry that git expired since never opens, even when the tip came back', async ($, on) => {
+    const use = stubHost(on)
+    await createOn($, use, offline, 'gh pr create --fill', GITHUB)
+    const ran = use({
+      ...offline,
+      reflog: [`${CREATED_AT}@1002 merge origin/fix-login: Fast-forward`, `${BRANCHED_FROM}@1001 reset: moving to HEAD~1`]
+    })
+    expect(await openPr($)).toBe(why)
+    expect(browsed(ran())).toEqual([])
+  })
+
+  test('a pull request created on a branch whose tip entry is its creation opens', async ($, on) => {
+    const use = stubHost(on)
+    const created = { ...offline, reflog: [`${CREATED_AT} branch: Created from origin/feat`] }
+    await createOn($, use, created, 'gh pr create --fill', GITHUB)
+    use({ ...created, reflog: [`${'c'.repeat(40)} commit: more`, `${CREATED_AT} branch: Created from origin/feat`] })
+    expect(await openPr($)).toBe(fallback(GITHUB))
+  })
+
   test('a command that only mentions a create in quoted text leaves the records alone', async ($, on) => {
     const use = stubHost(on)
     await createOn($, use, offline, 'gh pr create --fill', GITHUB)
@@ -359,7 +390,7 @@ describe('/open-pr falls back to the pull request recorded when it was created',
     for (const reset of ['branch: Reset to main', 'reset: moving to origin/main', 'branch: Created from main']) {
       for (const reflog of [
         [`${'e'.repeat(40)} ${reset}`, `${CREATED_AT} commit: work`],
-        [`${'e'.repeat(40)} commit: new work`, `${CREATED_AT} ${reset}`]
+        [`${'e'.repeat(40)}@2001 commit: new work`, `${CREATED_AT}@2000 ${reset}`]
       ]) {
         const ran = use({ ...offline, reflog })
         expect(await openPr($)).toBe(why)

@@ -11,8 +11,9 @@ const LONGEST_COMMAND = 64 * 1024
 const CREATE_CALL =
   /(?:^|[;&|(\n])[ \t]*(?:(?:command|env)[ \t]+)?(?:\w+=\S*[ \t]+)*(gh[ \t]+pr|glab[ \t]+mr)[ \t]+(?:create|new)\b([^;&|\n)]*)/gm
 const ELSEWHERE =
-  /(?:^|[\s;&|(])(?:cd|pushd)\s|\bgit(?:[ \t]+(?:-c[ \t]+\S+|-[^C\s]\S*))*[ \t]+-C(?:\s|=)|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
-const SWITCHES_BRANCH = /\b(?:git(?:[ \t]+(?:-c[ \t]+\S+|-\S+))*[ \t]+(?:checkout|switch|worktree)|gh[ \t]+pr[ \t]+checkout|glab[ \t]+mr[ \t]+checkout)\b/
+  /(?:^|[\s;&|(])(?:cd|pushd)\s|\bgit(?:[ \t]+(?:-c[ \t]+\S+|-c\S+|-[^cC\s]\S*))*[ \t]+-C(?:\s|=)|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
+const SWITCHES_BRANCH =
+  /\b(?:git(?:[ \t]+(?:-c[ \t]+\S+|-c\S+|-[^c\s]\S*))*[ \t]+(?:checkout|switch|worktree)|gh[ \t]+pr[ \t]+checkout|glab[ \t]+mr[ \t]+checkout)\b/
 const GH_HEAD_FLAG = /(?:^|\s)(?:--head|-[A-Za-z]*H)(?:\s+|=)(\S+)/g
 const GLAB_HEAD_FLAG = /(?:^|\s)(?:--source-branch|-[A-Za-z]*s)(?:\s+|=)(\S+)/g
 const SUBSTITUTION = /[$<>]\(|`/
@@ -21,7 +22,7 @@ const GLAB_ATTACHED_HEAD = /(?:^|\s)-[A-Za-z]*s[^\s=]/
 const MAX_RECORDS = 100
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 
-export type Creation = { host: string; path: string; branch: string; commit: string; reflogLength: number; url: string }
+export type Creation = { host: string; path: string; branch: string; commit: string; recordedAt: number; url: string }
 
 export type CreateCall = { head: string | null }
 
@@ -88,8 +89,8 @@ export const asCreations = (stored: unknown): Creation[] =>
           typeof record?.branch === 'string' &&
           typeof record?.commit === 'string' &&
           COMMIT.test(record.commit) &&
-          Number.isInteger(record?.reflogLength) &&
-          record.reflogLength > 0 &&
+          Number.isInteger(record?.recordedAt) &&
+          record.recordedAt > 0 &&
           typeof record?.url === 'string' &&
           isPullRequestUrl(record.url)
       )

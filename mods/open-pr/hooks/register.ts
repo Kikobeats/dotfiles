@@ -108,37 +108,25 @@ const readCreations = async ($: EngineInterface) => {
   }
 }
 
-const commitOf = async ($: EngineInterface, ref: string): Promise<string> => {
-  const commit = await runArgv($, ['git', 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`])
-  return commit.exitCode === 0 ? commit.stdout.trim() : ''
-}
-
 const BRANCH_RESET = /^(?:branch: Created from|branch: Reset to|reset: moving to)/
-const REFLOG_FIELDS = ' '
+const REFLOG_ENTRY = /^([0-9a-f]+) \S*@\{(\d+)\} (.*)$/
 
-type ReflogEntry = { commit: string; subject: string }
+type ReflogEntry = { commit: string; time: number; subject: string }
 
 const reflogOf = async ($: EngineInterface, branch: string): Promise<ReflogEntry[] | null> => {
-  const reflog = await runArgv($, ['git', 'reflog', 'show', '--format=%H %gs', `refs/heads/${branch}`, '--'])
+  const reflog = await runArgv($, ['git', 'reflog', 'show', '--date=unix', '--format=%H %gd %gs', `refs/heads/${branch}`, '--'])
   if (reflog.exitCode !== 0) return null
-  return reflog.stdout
-    .split('\n')
-    .filter(Boolean)
-    .map(line => {
-      const split = line.indexOf(REFLOG_FIELDS)
-      return { commit: line.slice(0, split), subject: line.slice(split + 1) }
-    })
+  return reflog.stdout.split('\n').flatMap(line => {
+    const [, commit, time, subject] = line.match(REFLOG_ENTRY) ?? []
+    return commit && time && subject !== undefined ? [{ commit, time: Number(time), subject }] : []
+  })
 }
 
 const isStillBranchTip = async ($: EngineInterface, branch: string, record: Creation): Promise<boolean> => {
   const entries = await reflogOf($, branch)
   if (!entries) return false
-  const recorded = entries.length - record.reflogLength
-  return (
-    recorded >= 0 &&
-    entries[recorded]?.commit === record.commit &&
-    !entries.slice(0, recorded + 1).some(entry => BRANCH_RESET.test(entry.subject))
-  )
+  const recorded = entries.findLastIndex(entry => entry.commit === record.commit && entry.time === record.recordedAt)
+  return recorded !== -1 && !entries.slice(0, recorded).some(entry => BRANCH_RESET.test(entry.subject))
 }
 
 const DEFAULT_BRANCH_REF = /^refs\/remotes\/[^/]+\/(?:HEAD|main|master)$/
@@ -192,10 +180,9 @@ const recordCreation = async ($: EngineInterface, call: CreateCall, before: stri
   const link = onlyPullRequestIn(output)
   if (!link) return
   const branch = await branchOfCreation($, call, before)
-  const commit = branch ? await commitOf($, `refs/heads/${branch}`) : ''
-  const reflog = branch ? await reflogOf($, branch) : null
-  if (!branch || !commit || !reflog) return
-  const creation = { host: link.host, path: link.path, branch, commit, reflogLength: reflog.length, url: link.url }
+  const tip = branch ? (await reflogOf($, branch))?.[0] : undefined
+  if (!branch || !tip) return
+  const creation = { host: link.host, path: link.path, branch, commit: tip.commit, recordedAt: tip.time, url: link.url }
   await updateCreations($, records => withCreation(records, creation))
 }
 

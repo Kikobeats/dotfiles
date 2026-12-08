@@ -200,11 +200,12 @@ they outlast the session; it keeps the last 100, one per repository and branch.
 A record opens only when:
 
 - the current branch is the recorded one, so a detached HEAD matches nothing;
-- the branch's reflog entry from the moment of recording (found by the
-  reflog's length then) still holds the recorded tip, and neither it nor any
-  later entry resets the branch (`branch: Created from`, `branch: Reset to`,
-  `reset: moving to`). So a branch created again at the old tip after a
-  fast-forward merge, or reset away and moved back, counts as reset too.
+- the branch's reflog still holds the entry that was its tip at recording,
+  found by that entry's commit and time, and no later entry resets the branch
+  (`branch: Created from`, `branch: Reset to`, `reset: moving to`). So a
+  branch reset away and moved back counts as reset; a branch deleted and
+  created again starts a new reflog without that entry; and once git expires
+  the entry, the record stops opening.
   Commits and amends keep the record; `git branch -D` and a new branch of the
   same name, `git switch -C`, `git checkout -B` or `git reset --hard <ref>`
   to another commit drop it;
@@ -247,7 +248,7 @@ main checkout: after an edit there, run `/reload-plugins`, and a branch checked
 out there without `mods/` leaves `/open-pr` missing. The install also removes
 the old `~/.claude/skills/open-pr` link. Mods are Claude Code's alone, so grok
 and Codex no longer have `/open-pr`. Run `claude plugin test mods/open-pr`,
-`node --test mods/open-pr/opener.spec.mjs` and
+`node --test mods/open-pr/opener.spec.mjs mods/open-pr/created.spec.mjs` and
 `cd skills && node --test mods.test.mjs linked-skills.test.mjs pstack.test.mjs`
 to verify.
 
