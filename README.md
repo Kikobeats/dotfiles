@@ -190,8 +190,8 @@ pull request URL in its output, it keeps that URL for the branch.
   on another branch, so `git checkout -b x && … && gh pr create && git
   checkout -` records nothing. The record keeps the branch's tip after the
   command.
-- A command that may run in another folder or repository (`cd`, `pushd`, `-C`,
-  `-R`/`--repo`, `GH_REPO=`, `GITLAB_REPO=`, `GIT_DIR=`, `GIT_WORK_TREE=`), one
+- A command that may run in another folder or repository (`cd`, `pushd`,
+  `git -C`, `--git-dir`, `--work-tree`, `-R`/`--repo`, `GH_REPO=`, `GITLAB_REPO=`, `GIT_DIR=`, `GIT_WORK_TREE=`), one
   whose create call holds a `$(…)`, `<(…)` or backtick, one longer than 64 KiB, or one a
   subagent runs (its folder may be another worktree) is not recorded.
 
@@ -200,10 +200,11 @@ they outlast the session; it keeps the last 100, one per repository and branch.
 A record opens only when:
 
 - the current branch is the recorded one, so a detached HEAD matches nothing;
-- the branch's reflog still holds the tip recorded with it, and neither the
-  newest entry at that tip nor any later one resets the branch (`branch:
-  Created from`, `branch: Reset to`, `reset: moving to`), so a branch created
-  again at the old tip after a fast-forward merge counts as reset too.
+- the branch's reflog entry from the moment of recording (found by the
+  reflog's length then) still holds the recorded tip, and neither it nor any
+  later entry resets the branch (`branch: Created from`, `branch: Reset to`,
+  `reset: moving to`). So a branch created again at the old tip after a
+  fast-forward merge, or reset away and moved back, counts as reset too.
   Commits and amends keep the record; `git branch -D` and a new branch of the
   same name, `git switch -C`, `git checkout -B` or `git reset --hard <ref>`
   to another commit drop it;

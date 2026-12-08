@@ -322,10 +322,34 @@ describe('/open-pr falls back to the pull request recorded when it was created',
       reflog: [
         `${'c'.repeat(40)} rebase (finish): refs/heads/fix-login onto ${'d'.repeat(40)}`,
         `${'b'.repeat(40)} commit (amend): work`,
-        `${CREATED_AT} commit: work`,
-        `${BRANCHED_FROM} branch: Created from HEAD`
+        `${CREATED_AT} commit: work`
       ]
     })
+    expect(await openPr($)).toBe(fallback(GITHUB))
+  })
+
+  test('a branch reset away from the recorded tip and moved back to it never opens the old record', async ($, on) => {
+    const use = stubHost(on)
+    await createOn($, use, offline, 'gh pr create --fill', GITHUB)
+    const ran = use({
+      ...offline,
+      reflog: [
+        `${CREATED_AT} merge origin/fix-login: Fast-forward`,
+        `${BRANCHED_FROM} reset: moving to HEAD~1`,
+        `${CREATED_AT} commit: work`
+      ]
+    })
+    expect(await openPr($)).toBe(why)
+    expect(browsed(ran())).toEqual([])
+  })
+
+  test('a command that only mentions a create in quoted text leaves the records alone', async ($, on) => {
+    const use = stubHost(on)
+    await createOn($, use, offline, 'gh pr create --fill', GITHUB)
+    await createOn($, use, offline, 'git commit -m "create the pr" && gh pr view --json url', GITHUB)
+    use({ ...offline, bash: { stdout: GITHUB } })
+    await bash($, 'echo "gh pr new" && gh pr view', 'agent-1')
+    use(offline)
     expect(await openPr($)).toBe(fallback(GITHUB))
   })
 
@@ -358,6 +382,9 @@ describe('/open-pr falls back to the pull request recorded when it was created',
     expect(createCallOf('glab mr create --fill -s a; glab mr create --fill -s b')).toBe(null)
     expect(createCallOf('gh pr create --body-file <(echo x) --head feat --fill')).toBe(null)
     expect(createCallOf('GIT_DIR=../x/.git gh pr create --fill')).toBe(null)
+    expect(createCallOf('git commit -C HEAD --amend && gh pr create --fill')).toEqual({ head: null })
+    expect(createCallOf('git -C ../other push && gh pr create --fill')).toBe(null)
+    expect(createCallOf('git --git-dir ../x/.git push && gh pr create --fill')).toBe(null)
     expect(createCallOf('git --no-pager checkout x && gh pr create --fill && git --no-pager checkout -')).toBe(null)
     expect(createCallOf('git -C . -c core.pager=cat switch x && gh pr create --fill')).toBe(null)
   })

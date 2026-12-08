@@ -6,7 +6,7 @@ import {
   asCreations,
   createCallOf,
   createdFor,
-  mightCreate,
+  hasCreateCall,
   withCreation,
   withoutBranches,
   withoutRepo
@@ -116,15 +116,29 @@ const commitOf = async ($: EngineInterface, ref: string): Promise<string> => {
 const BRANCH_RESET = /^(?:branch: Created from|branch: Reset to|reset: moving to)/
 const REFLOG_FIELDS = ' '
 
-const isStillBranchTip = async ($: EngineInterface, branch: string, commit: string): Promise<boolean> => {
+type ReflogEntry = { commit: string; subject: string }
+
+const reflogOf = async ($: EngineInterface, branch: string): Promise<ReflogEntry[] | null> => {
   const reflog = await runArgv($, ['git', 'reflog', 'show', '--format=%H %gs', `refs/heads/${branch}`, '--'])
-  if (reflog.exitCode !== 0) return false
-  const entries = reflog.stdout.split('\n').map(line => {
-    const split = line.indexOf(REFLOG_FIELDS)
-    return { commit: line.slice(0, split), subject: line.slice(split + 1) }
-  })
-  const recorded = entries.findIndex(entry => entry.commit === commit)
-  return recorded !== -1 && !entries.slice(0, recorded + 1).some(entry => BRANCH_RESET.test(entry.subject))
+  if (reflog.exitCode !== 0) return null
+  return reflog.stdout
+    .split('\n')
+    .filter(Boolean)
+    .map(line => {
+      const split = line.indexOf(REFLOG_FIELDS)
+      return { commit: line.slice(0, split), subject: line.slice(split + 1) }
+    })
+}
+
+const isStillBranchTip = async ($: EngineInterface, branch: string, record: Creation): Promise<boolean> => {
+  const entries = await reflogOf($, branch)
+  if (!entries) return false
+  const recorded = entries.length - record.reflogLength
+  return (
+    recorded >= 0 &&
+    entries[recorded]?.commit === record.commit &&
+    !entries.slice(0, recorded + 1).some(entry => BRANCH_RESET.test(entry.subject))
+  )
 }
 
 const DEFAULT_BRANCH_REF = /^refs\/remotes\/[^/]+\/(?:HEAD|main|master)$/
@@ -156,7 +170,7 @@ const isSupersededByDefaultBranch = async ($: EngineInterface, commit: string): 
 const createdInSession = async ($: EngineInterface, remotes: RemoteRepo[], why: string): Promise<Resolved | null> => {
   const branch = await currentBranch($)
   const record = createdFor(await readCreations($), branch, remotes)
-  if (!record || !(await isStillBranchTip($, branch, record.commit))) return null
+  if (!record || !(await isStillBranchTip($, branch, record))) return null
   if (await isSupersededByDefaultBranch($, record.commit)) return null
   return { ok: true, url: record.url, fallbackReason: why }
 }
@@ -179,8 +193,10 @@ const recordCreation = async ($: EngineInterface, call: CreateCall, before: stri
   if (!link) return
   const branch = await branchOfCreation($, call, before)
   const commit = branch ? await commitOf($, `refs/heads/${branch}`) : ''
-  if (!branch || !commit) return
-  await updateCreations($, records => withCreation(records, { host: link.host, path: link.path, branch, commit, url: link.url }))
+  const reflog = branch ? await reflogOf($, branch) : null
+  if (!branch || !commit || !reflog) return
+  const creation = { host: link.host, path: link.path, branch, commit, reflogLength: reflog.length, url: link.url }
+  await updateCreations($, records => withCreation(records, creation))
 }
 
 const forgetUnattributedCreation = async ($: EngineInterface, before: string, output: string): Promise<void> => {
@@ -241,7 +257,7 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
-    if (!mightCreate(e.command)) return next(e)
+    if (!hasCreateCall(e.command)) return next(e)
     if (e.agentId !== undefined) {
       const ran = await next(e)
       if (ran.deny === undefined && !ran.isError) await forgetRepoOfSubagentCreation($, outputOf(ran.result))

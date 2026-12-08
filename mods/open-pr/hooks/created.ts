@@ -10,7 +10,8 @@ const NAMES_CREATE = /\b(?:create|new)\b/
 const LONGEST_COMMAND = 64 * 1024
 const CREATE_CALL =
   /(?:^|[;&|(\n])[ \t]*(?:(?:command|env)[ \t]+)?(?:\w+=\S*[ \t]+)*(gh[ \t]+pr|glab[ \t]+mr)[ \t]+(?:create|new)\b([^;&|\n)]*)/gm
-const ELSEWHERE = /(?:^|[\s;&|(])(?:cd|pushd)\s|\s(?:-C|-R|--repo)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
+const ELSEWHERE =
+  /(?:^|[\s;&|(])(?:cd|pushd)\s|\bgit(?:[ \t]+(?:-c[ \t]+\S+|-[^C\s]\S*))*[ \t]+-C(?:\s|=)|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
 const SWITCHES_BRANCH = /\b(?:git(?:[ \t]+(?:-c[ \t]+\S+|-\S+))*[ \t]+(?:checkout|switch|worktree)|gh[ \t]+pr[ \t]+checkout|glab[ \t]+mr[ \t]+checkout)\b/
 const GH_HEAD_FLAG = /(?:^|\s)(?:--head|-[A-Za-z]*H)(?:\s+|=)(\S+)/g
 const GLAB_HEAD_FLAG = /(?:^|\s)(?:--source-branch|-[A-Za-z]*s)(?:\s+|=)(\S+)/g
@@ -20,7 +21,7 @@ const GLAB_ATTACHED_HEAD = /(?:^|\s)-[A-Za-z]*s[^\s=]/
 const MAX_RECORDS = 100
 const COMMIT = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/
 
-export type Creation = { host: string; path: string; branch: string; commit: string; url: string }
+export type Creation = { host: string; path: string; branch: string; commit: string; reflogLength: number; url: string }
 
 export type CreateCall = { head: string | null }
 
@@ -37,10 +38,16 @@ const branchOfHead = (head: string): string => head.slice(head.lastIndexOf(':') 
 export const mightCreate = (command: string): boolean =>
   command.length <= LONGEST_COMMAND && NAMES_FORGE_CLI.test(command) && NAMES_CREATE.test(command)
 
-export const createCallOf = (command: string): CreateCall | null => {
-  if (!mightCreate(command)) return null
+const createCallsIn = (command: string) => {
+  if (!mightCreate(command)) return { shell: '', calls: [] }
   const shell = withoutQuotedText(command)
-  const calls = [...shell.matchAll(CREATE_CALL)]
+  return { shell, calls: [...shell.matchAll(CREATE_CALL)] }
+}
+
+export const hasCreateCall = (command: string): boolean => createCallsIn(command).calls.length > 0
+
+export const createCallOf = (command: string): CreateCall | null => {
+  const { shell, calls } = createCallsIn(command)
   const [call] = calls
   if (!call || calls.length > 1 || ELSEWHERE.test(shell) || SUBSTITUTION.test(call[2] ?? '')) return null
   const isGh = call[1]?.startsWith('gh')
@@ -81,6 +88,8 @@ export const asCreations = (stored: unknown): Creation[] =>
           typeof record?.branch === 'string' &&
           typeof record?.commit === 'string' &&
           COMMIT.test(record.commit) &&
+          Number.isInteger(record?.reflogLength) &&
+          record.reflogLength > 0 &&
           typeof record?.url === 'string' &&
           isPullRequestUrl(record.url)
       )
