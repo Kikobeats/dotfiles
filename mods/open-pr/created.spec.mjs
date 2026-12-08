@@ -16,7 +16,7 @@ registerHooks({
   }
 })
 
-const { createCallOf } = await import('./hooks/created.ts')
+const { createCallOf, hasCreateCall } = await import('./hooks/created.ts')
 
 const STALL_BUDGET_MS = 200
 const OPTION_PAIR = ' -c -c.foo=bar'
@@ -73,6 +73,21 @@ test('a heredoc inside a quoted command substitution keeps its body masked, quot
   assert.deepEqual(createCallOf(`gh pr create --head feat --body "$(cat <<'EOF'\n${body}\n)"`), { head: 'feat' })
   assert.equal(createCallOf(`gh pr create --body "$(cat <<'EOF'\n${body}\n)" && cd ../x`), null)
   assert.deepEqual(createCallOf('url=$(gh pr create --fill) && echo "$url"'), { head: null })
+})
+
+test('a command the scan cannot read to its end is never attributed, but still counts as a create', () => {
+  const deep = `gh pr create --fill ${'$('.repeat(40)}x${')'.repeat(40)} --head other`
+  const unterminated = 'gh pr create --fill --body "$(echo "x) && git checkout other'
+  for (const command of [deep, unterminated]) {
+    assert.equal(createCallOf(command), null)
+    assert.equal(hasCreateCall(command), true)
+  }
+})
+
+test('backslash escapes outside quotes are read as plain characters', () => {
+  assert.deepEqual(createCallOf("gh pr create --title it\\'s --head feat --fill"), { head: 'feat' })
+  assert.deepEqual(createCallOf('echo \\" && gh pr create --fill --head feat'), { head: 'feat' })
+  assert.deepEqual(createCallOf('x=$(echo \\)) && gh pr create --fill --head feat'), { head: 'feat' })
 })
 
 test('git global options still reveal a branch switch or another folder', () => {

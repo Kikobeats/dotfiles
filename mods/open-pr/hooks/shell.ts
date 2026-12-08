@@ -63,6 +63,11 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
   let index = start
   while (index < source.length) {
     const char = source[index]
+    if (char === '\\') {
+      shell += source.slice(index, index + 2)
+      index += 2
+      continue
+    }
     if (char === '\n' && pendingHeredocs.length > 0) {
       let bodyEnd = index
       for (const heredoc of pendingHeredocs.splice(0)) {
@@ -111,8 +116,10 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
   return { shell, end: isSubstitution ? UNTERMINATED : index }
 }
 
-export const shellWithoutQuotedText = (command: string): string =>
-  scanShell(command.replace(LINE_CONTINUATION, ' '), 0, 0).shell
+export const shellWithoutQuotedText = (command: string): string | null => {
+  const scan = scanShell(command.replace(LINE_CONTINUATION, ' '), 0, 0)
+  return scan.end === UNTERMINATED ? null : scan.shell
+}
 
 export const gitInvocationsIn = (shell: string): GitInvocation[] => {
   const words = shell.split(WORD_SEPARATORS).filter(Boolean)

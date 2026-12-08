@@ -33,16 +33,23 @@ const branchOfHead = (head: string): string => head.slice(head.lastIndexOf(':') 
 export const mightCreate = (command: string): boolean =>
   command.length <= LONGEST_COMMAND && NAMES_FORGE_CLI.test(command) && NAMES_CREATE.test(command)
 
-const createCallsIn = (command: string) => {
+type CreateCalls = { shell: string; calls: RegExpExecArray[] } | 'unreadable'
+
+const createCallsIn = (command: string): CreateCalls => {
   if (!mightCreate(command)) return { shell: '', calls: [] }
   const shell = shellWithoutQuotedText(command)
-  return { shell, calls: [...shell.matchAll(CREATE_CALL)] }
+  return shell === null ? 'unreadable' : { shell, calls: [...shell.matchAll(CREATE_CALL)] }
 }
 
-export const hasCreateCall = (command: string): boolean => createCallsIn(command).calls.length > 0
+export const hasCreateCall = (command: string): boolean => {
+  const found = createCallsIn(command)
+  return found === 'unreadable' || found.calls.length > 0
+}
 
 export const createCallOf = (command: string): CreateCall | null => {
-  const { shell, calls } = createCallsIn(command)
+  const found = createCallsIn(command)
+  if (found === 'unreadable') return null
+  const { shell, calls } = found
   const [call] = calls
   if (!call || calls.length > 1 || ELSEWHERE.test(shell) || SUBSTITUTION.test(call[2] ?? '')) return null
   const gitInvocations = gitInvocationsIn(shell)
