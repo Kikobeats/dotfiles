@@ -36,6 +36,34 @@ test('long runs of git options never stall the watcher', () => {
   }
 })
 
+const COMMAND_SIZE = 56_000
+const ADVERSARIAL_COMMANDS = {
+  'repeated git starts': 'git -c ',
+  'repeated bare git': 'git ',
+  'unclosed escaped quotes': '"\\',
+  'unterminated heredocs': '<<A ',
+  'distinct unterminated heredocs': '<<A1 <<A2 ',
+  'repeated env prefixes': ';a=b ',
+  'repeated head flags': ' -H'
+}
+
+test('adversarial commands near the size cap are scanned in linear time', () => {
+  for (const [label, unit] of Object.entries(ADVERSARIAL_COMMANDS)) {
+    const command = `${unit.repeat(Math.floor(COMMAND_SIZE / unit.length))} status && gh pr create --fill`
+    const started = Date.now()
+    createCallOf(command)
+    const elapsed = Date.now() - started
+    assert.ok(elapsed < STALL_BUDGET_MS, `${label}: took ${elapsed}ms`)
+  }
+})
+
+test('a heredoc body is masked, while the rest of its header line still counts', () => {
+  assert.deepEqual(createCallOf("gh pr create --fill --body-file - <<'EOF'\ncd skills && git checkout x\nEOF"), { head: null })
+  assert.equal(createCallOf('cat <<EOF > body.md && cd ../other\nnotes\nEOF\ngh pr create --fill'), null)
+  assert.deepEqual(createCallOf('cat <<-EOF > body.md\n\tcd x\n\tEOF\ngh pr create --fill'), { head: null })
+  assert.deepEqual(createCallOf('gh pr create --fill <<< "cd x"'), { head: null })
+})
+
 test('git global options still reveal a branch switch or another folder', () => {
   assert.equal(createCallOf('git --no-pager checkout x && gh pr create --fill'), null)
   assert.equal(createCallOf('git -c a=b switch x && gh pr create --fill'), null)

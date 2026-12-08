@@ -1,19 +1,16 @@
 import { type RemoteRepo, belongsTo, isPullRequestUrl } from './pull-request'
+import { type GitInvocation, gitInvocationsIn, isPlainWord, shellWithoutQuotedText } from './shell'
 
-const HEREDOC = /<<-?[ \t]*(['"]?)(\w+)\1[\s\S]*?\n[ \t]*\2(?=[\s)]|$)/g
-const QUOTED = /'([^']*)'|"((?:\\.|[^"\\])*)"/g
-const QUOTED_MARK = '""'
-const PLAIN_WORD = /^[\w./@:+-]+$/
-const LINE_CONTINUATION = /\\\r?\n/g
 const NAMES_FORGE_CLI = /\b(?:gh|glab)\b/
 const NAMES_CREATE = /\b(?:create|new)\b/
 const LONGEST_COMMAND = 64 * 1024
 const CREATE_CALL =
   /(?:^|[;&|(\n])[ \t]*(?:(?:command|env)[ \t]+)?(?:\w+=\S*[ \t]+)*(gh[ \t]+pr|glab[ \t]+mr)[ \t]+(?:create|new)\b([^;&|\n)]*)/gm
 const ELSEWHERE =
-  /(?:^|[\s;&|(])(?:cd|pushd)\s|\bgit(?:[ \t]+(?:-c[ \t]+\S+|-c\S+|-[^cC\s]\S*))*[ \t]+-C(?:\s|=)|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
-const SWITCHES_BRANCH =
-  /\b(?:git(?:[ \t]+(?:-c[ \t]+\S+|-c\S+|-[^c\s]\S*))*[ \t]+(?:checkout|switch|worktree)|gh[ \t]+pr[ \t]+checkout|glab[ \t]+mr[ \t]+checkout)\b/
+  /(?:^|[\s;&|(])(?:cd|pushd)\s|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
+const FORGE_CHECKOUT = /\b(?:gh[ \t]+pr|glab[ \t]+mr)[ \t]+checkout\b/
+const GIT_OPTIONS_FOR_ANOTHER_REPO = new Set(['-C', '--git-dir', '--work-tree'])
+const GIT_SUBCOMMANDS_SWITCHING_BRANCH = new Set(['checkout', 'switch', 'worktree'])
 const GH_HEAD_FLAG = /(?:^|\s)(?:--head|-[A-Za-z]*H)(?:\s+|=)(\S+)/g
 const GLAB_HEAD_FLAG = /(?:^|\s)(?:--source-branch|-[A-Za-z]*s)(?:\s+|=)(\S+)/g
 const SUBSTITUTION = /[$<>]\(|`/
@@ -26,13 +23,10 @@ export type Creation = { host: string; path: string; branch: string; commit: str
 
 export type CreateCall = { head: string | null }
 
-const plainWordOrMark = (_: string, single?: string, double?: string): string => {
-  const text = single ?? double ?? ''
-  return PLAIN_WORD.test(text) ? text : QUOTED_MARK
-}
+const runsInAnotherRepo = ({ options }: GitInvocation): boolean =>
+  options.some(option => GIT_OPTIONS_FOR_ANOTHER_REPO.has(option.split('=')[0] ?? ''))
 
-const withoutQuotedText = (command: string): string =>
-  command.replace(LINE_CONTINUATION, ' ').replace(HEREDOC, '').replace(QUOTED, plainWordOrMark)
+const switchesBranch = ({ subcommand }: GitInvocation): boolean => GIT_SUBCOMMANDS_SWITCHING_BRANCH.has(subcommand ?? '')
 
 const branchOfHead = (head: string): string => head.slice(head.lastIndexOf(':') + 1)
 
@@ -41,7 +35,7 @@ export const mightCreate = (command: string): boolean =>
 
 const createCallsIn = (command: string) => {
   if (!mightCreate(command)) return { shell: '', calls: [] }
-  const shell = withoutQuotedText(command)
+  const shell = shellWithoutQuotedText(command)
   return { shell, calls: [...shell.matchAll(CREATE_CALL)] }
 }
 
@@ -51,13 +45,17 @@ export const createCallOf = (command: string): CreateCall | null => {
   const { shell, calls } = createCallsIn(command)
   const [call] = calls
   if (!call || calls.length > 1 || ELSEWHERE.test(shell) || SUBSTITUTION.test(call[2] ?? '')) return null
+  const gitInvocations = gitInvocationsIn(shell)
+  if (gitInvocations.some(runsInAnotherRepo)) return null
   const isGh = call[1]?.startsWith('gh')
   if ((isGh ? GH_ATTACHED_HEAD : GLAB_ATTACHED_HEAD).test(call[2] ?? '')) return null
   const headFlag = isGh ? GH_HEAD_FLAG : GLAB_HEAD_FLAG
   const head = [...(call[2] ?? '').matchAll(headFlag)].at(-1)?.[1]
-  if (head === undefined) return SWITCHES_BRANCH.test(shell) ? null : { head: null }
+  if (head === undefined) {
+    return gitInvocations.some(switchesBranch) || FORGE_CHECKOUT.test(shell) ? null : { head: null }
+  }
   const branch = branchOfHead(head)
-  return PLAIN_WORD.test(branch) ? { head: branch } : null
+  return isPlainWord(branch) ? { head: branch } : null
 }
 
 const sameBranchOfRepo = (a: Creation, b: Creation): boolean =>
