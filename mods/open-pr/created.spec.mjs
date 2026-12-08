@@ -109,6 +109,13 @@ test('an escaped separator stays inside its word', () => {
   assert.deepEqual(createCallOf('gh pr create --title x\\| --head other --fill'), { head: 'other' })
 })
 
+test('an escaped character a branch name cannot hold makes the head unreadable', () => {
+  for (const head of ['feat\\!x', 'feat\\ x', 'feat\\']) {
+    assert.equal(createCallOf(`gh pr create --fill --head ${head}`), null)
+  }
+  assert.deepEqual(createCallOf('gh pr create --fill --head feat\\-x'), { head: 'feat-x' })
+})
+
 test('a create inside a double-quoted substitution counts, but is never attributed', () => {
   const command = 'url="$(gh pr create --fill)"; printf \'%s\\n\' "$url"'
   assert.equal(hasCreateCall(command), true)

@@ -20,7 +20,6 @@ const MAX_NESTING = 32
 
 const COMMENT_MAY_FOLLOW = /[\s;&|(]/
 const ESCAPED_WORD_CHAR = /[\w./@:+-]/
-const ESCAPED_OTHER_CHAR = '_'
 
 const closingEscapedFrom = (source: string, start: number, mark: string): number => {
   for (let index = start; index < source.length; index++) {
@@ -75,7 +74,7 @@ const scanShell = (source: string, start: number, nesting: number, quotedSubstit
     if (char === '\\') {
       const isLineContinuation = source[index + 1] === '\n'
       const escaped = source[index + 1] ?? ''
-      if (!isLineContinuation) shell += ESCAPED_WORD_CHAR.test(escaped) ? escaped : ESCAPED_OTHER_CHAR
+      if (!isLineContinuation) shell += ESCAPED_WORD_CHAR.test(escaped) ? escaped : QUOTED_MARK
       isWordStart &&= isLineContinuation
       index += 2
       continue
