@@ -13,10 +13,14 @@ const plainWordOrMark = (text: string): string => (isPlainWord(text) ? text : QU
 
 type Scan = { shell: string; end: number }
 
+export type ReadShell = { shell: string; quotedSubstitutions: string[] }
+
 const UNTERMINATED = -1
 const MAX_NESTING = 32
 
 const COMMENT_MAY_FOLLOW = /[\s;&|(]/
+const ESCAPED_WORD_CHAR = /[\w./@:+-]/
+const ESCAPED_OTHER_CHAR = '_'
 
 const closingEscapedFrom = (source: string, start: number, mark: string): number => {
   for (let index = start; index < source.length; index++) {
@@ -28,7 +32,7 @@ const closingEscapedFrom = (source: string, start: number, mark: string): number
 
 
 
-const closingDoubleQuoteFrom = (source: string, start: number, nesting: number): number => {
+const closingDoubleQuoteFrom = (source: string, start: number, nesting: number, quotedSubstitutions: string[]): number => {
   for (let index = start; index < source.length; index++) {
     const char = source[index]
     if (char === '\\') index++
@@ -37,8 +41,9 @@ const closingDoubleQuoteFrom = (source: string, start: number, nesting: number):
       index = closingEscapedFrom(source, index + 1, '`')
       if (index === UNTERMINATED) return UNTERMINATED
     } else if (char === '$' && source[index + 1] === '(') {
-      const inner = scanShell(source, index + 2, nesting + 1)
+      const inner = scanShell(source, index + 2, nesting + 1, quotedSubstitutions)
       if (inner.end === UNTERMINATED) return UNTERMINATED
+      quotedSubstitutions.push(inner.shell)
       index = inner.end - 1
     }
   }
@@ -50,14 +55,14 @@ const endOfHeredocBody = (source: string, lineEnd: number, word: string, allowsT
     const nextNewline = source.indexOf('\n', lineStart)
     const lineStop = nextNewline === -1 ? source.length : nextNewline
     const line = source.slice(lineStart, lineStop)
-    if ((allowsTabs ? line.replace(/^\t+/, '') : line).trimEnd() === word) return lineStop
+    if ((allowsTabs ? line.replace(/^\t+/, '') : line) === word) return lineStop
     if (nextNewline === -1) return UNTERMINATED
     lineStart = nextNewline + 1
   }
   return UNTERMINATED
 }
 
-const scanShell = (source: string, start: number, nesting: number): Scan => {
+const scanShell = (source: string, start: number, nesting: number, quotedSubstitutions: string[]): Scan => {
   const isSubstitution = nesting > 0
   if (nesting > MAX_NESTING) return { shell: '', end: UNTERMINATED }
   const pendingHeredocs: { word: string; allowsTabs: boolean }[] = []
@@ -69,7 +74,8 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
     const char = source[index]
     if (char === '\\') {
       const isLineContinuation = source[index + 1] === '\n'
-      if (!isLineContinuation) shell += source.slice(index, index + 2)
+      const escaped = source[index + 1] ?? ''
+      if (!isLineContinuation) shell += ESCAPED_WORD_CHAR.test(escaped) ? escaped : ESCAPED_OTHER_CHAR
       isWordStart &&= isLineContinuation
       index += 2
       continue
@@ -99,7 +105,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       continue
     }
     if (char === "'" || char === '"') {
-      const close = char === "'" ? source.indexOf("'", index + 1) : closingDoubleQuoteFrom(source, index + 1, nesting)
+      const close = char === "'" ? source.indexOf("'", index + 1) : closingDoubleQuoteFrom(source, index + 1, nesting, quotedSubstitutions)
       if (close === UNTERMINATED) return { shell: `${shell}${QUOTED_MARK}`, end: UNTERMINATED }
       shell += plainWordOrMark(source.slice(index + 1, close))
       isWordStart = false
@@ -107,7 +113,7 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
       continue
     }
     if (char === '$' && source[index + 1] === '(') {
-      const inner = scanShell(source, index + 2, nesting + 1)
+      const inner = scanShell(source, index + 2, nesting + 1, quotedSubstitutions)
       if (inner.end === UNTERMINATED) return { shell: `${shell}$(${inner.shell}`, end: UNTERMINATED }
       shell += `$(${inner.shell})`
       isWordStart = false
@@ -139,9 +145,10 @@ const scanShell = (source: string, start: number, nesting: number): Scan => {
   return { shell, end: isSubstitution ? UNTERMINATED : index }
 }
 
-export const shellWithoutQuotedText = (command: string): string | null => {
-  const scan = scanShell(command, 0, 0)
-  return scan.end === UNTERMINATED ? null : scan.shell
+export const readShell = (command: string): ReadShell | null => {
+  const quotedSubstitutions: string[] = []
+  const scan = scanShell(command, 0, 0, quotedSubstitutions)
+  return scan.end === UNTERMINATED ? null : { shell: scan.shell, quotedSubstitutions }
 }
 
 export const gitInvocationsIn = (shell: string): GitInvocation[] => {

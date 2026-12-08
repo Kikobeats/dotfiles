@@ -100,6 +100,22 @@ test('a # starts a comment only at an unescaped word start, and a comment never 
   assert.deepEqual(createCallOf('gh pr create \\\n  --head feat --fill # opened by Claude'), { head: 'feat' })
 })
 
+test('a heredoc ends only at a line that is exactly its word', () => {
+  assert.deepEqual(createCallOf('gh pr create --fill --head feat --body-file - <<EOF\nEOF \ncd elsewhere\nEOF'), { head: 'feat' })
+})
+
+test('an escaped separator stays inside its word', () => {
+  assert.deepEqual(createCallOf('gh pr create --title x\\; --head other --fill'), { head: 'other' })
+  assert.deepEqual(createCallOf('gh pr create --title x\\| --head other --fill'), { head: 'other' })
+})
+
+test('a create inside a double-quoted substitution counts, but is never attributed', () => {
+  const command = 'url="$(gh pr create --fill)"; printf \'%s\\n\' "$url"'
+  assert.equal(hasCreateCall(command), true)
+  assert.equal(createCallOf(command), null)
+  assert.equal(hasCreateCall('echo "$(gh pr view --json url)"'), false)
+})
+
 test('backslash escapes outside quotes are read as plain characters', () => {
   assert.deepEqual(createCallOf("gh pr create --title it\\'s --head feat --fill"), { head: 'feat' })
   assert.deepEqual(createCallOf('echo \\" && gh pr create --fill --head feat'), { head: 'feat' })

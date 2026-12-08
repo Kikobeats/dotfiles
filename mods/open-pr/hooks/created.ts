@@ -1,5 +1,5 @@
 import { type RemoteRepo, belongsTo, isPullRequestUrl } from './pull-request'
-import { type GitInvocation, gitInvocationsIn, isPlainWord, shellWithoutQuotedText } from './shell'
+import { type GitInvocation, gitInvocationsIn, isPlainWord, readShell } from './shell'
 
 const NAMES_FORGE_CLI = /\b(?:gh|glab)\b/
 const NAMES_CREATE = /\b(?:create|new)\b/
@@ -33,22 +33,25 @@ const branchOfHead = (head: string): string => head.slice(head.lastIndexOf(':') 
 export const mightCreate = (command: string): boolean =>
   command.length <= LONGEST_COMMAND && NAMES_FORGE_CLI.test(command) && NAMES_CREATE.test(command)
 
-type CreateCalls = { shell: string; calls: RegExpExecArray[] } | 'unreadable'
+type CreateCalls = { shell: string; calls: RegExpExecArray[] } | 'unattributable'
+
+const createCallsOf = (shell: string): RegExpExecArray[] => [...shell.matchAll(CREATE_CALL)]
 
 const createCallsIn = (command: string): CreateCalls => {
   if (!mightCreate(command)) return { shell: '', calls: [] }
-  const shell = shellWithoutQuotedText(command)
-  return shell === null ? 'unreadable' : { shell, calls: [...shell.matchAll(CREATE_CALL)] }
+  const read = readShell(command)
+  if (read === null || read.quotedSubstitutions.some(inner => createCallsOf(inner).length > 0)) return 'unattributable'
+  return { shell: read.shell, calls: createCallsOf(read.shell) }
 }
 
 export const hasCreateCall = (command: string): boolean => {
   const found = createCallsIn(command)
-  return found === 'unreadable' || found.calls.length > 0
+  return found === 'unattributable' || found.calls.length > 0
 }
 
 export const createCallOf = (command: string): CreateCall | null => {
   const found = createCallsIn(command)
-  if (found === 'unreadable') return null
+  if (found === 'unattributable') return null
   const { shell, calls } = found
   const [call] = calls
   if (!call || calls.length > 1 || ELSEWHERE.test(shell) || SUBSTITUTION.test(call[2] ?? '')) return null
