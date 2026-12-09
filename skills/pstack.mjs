@@ -1,9 +1,9 @@
 import $ from 'tinyspawn'
+import { ensureMarketplace, isMissingBinary } from './plugin-cli.mjs'
 
 const MARKETPLACE_SOURCE = 'michael-denyer/pstack-claude'
 const MARKETPLACE = 'pstack-claude'
 const PLUGIN = `pstack@${MARKETPLACE}`
-const BINARY_NOT_FOUND = 'ENOENT'
 
 export const HARNESSES = [
   {
@@ -35,20 +35,9 @@ export const HARNESSES = [
   }
 ]
 
-const isMissingBinary = error => error.code === BINARY_NOT_FOUND
-
-const ensureMarketplace = async ({ harness, run }) => {
-  try {
-    await run(harness.binary, harness.refreshMarketplace)
-  } catch (error) {
-    if (isMissingBinary(error)) throw error
-    await run(harness.binary, harness.addMarketplace)
-  }
-}
-
 export const installOn = async ({ harness, run }) => {
   try {
-    await ensureMarketplace({ harness, run })
+    await ensureMarketplace({ run, binary: harness.binary, refresh: harness.refreshMarketplace, add: harness.addMarketplace })
     for (const args of harness.installPlugin) await run(harness.binary, args)
     return { name: harness.name, status: 'installed' }
   } catch (error) {

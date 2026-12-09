@@ -12,11 +12,10 @@ export const SKILLS = [
   { name: 'autopilot', source: join(HOME, '.cursor', 'skills-cursor', 'autopilot') },
   { name: 'review-claude', source: join(import.meta.dirname, 'review', 'claude') },
   { name: 'review-grok', source: join(import.meta.dirname, 'review', 'grok') },
-  { name: 'fork-tab', source: join(import.meta.dirname, 'fork-tab') },
-  { name: 'open-pr', source: join(import.meta.dirname, 'open-pr') }
+  { name: 'fork-tab', source: join(import.meta.dirname, 'fork-tab') }
 ]
 
-export const RETIRED = ['review']
+export const RETIRED = ['review', 'open-pr']
 
 const homePath = path => path.replace(HOME, '~')
 

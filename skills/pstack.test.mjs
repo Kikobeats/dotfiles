@@ -72,7 +72,7 @@ test('a marketplace that can be neither refreshed nor added is a failure', async
   const result = await installOn({ harness: harnessNamed('Claude Code'), run })
 
   assert.equal(result.status, 'failed')
-  assert.equal(result.error.message, 'no network')
+  assert.equal(result.error.message, 'refresh failed: no network; add failed: no network')
   assert.deepEqual(calls, [
     'claude plugin marketplace update pstack-claude',
     'claude plugin marketplace add michael-denyer/pstack-claude'

@@ -71,7 +71,7 @@ and replaces them.
 grok also reads `~/.claude/skills`. It lists links to the same `SKILL.md` once, so it
 needs no links of its own. Run `grok inspect` to see the names it found.
 
-`/review-claude`, `/review-grok`, `/fork-tab`, `/open-pr` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
+`/review-claude`, `/review-grok`, `/fork-tab` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
 comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
 The install skips `/autopilot` when the folder is missing, as on a new Mac without
 Cursor.
@@ -101,7 +101,7 @@ that tab:
 line of output. Each command is a folder in `skills/review` (`claude`, `grok`)
 whose `start.mjs` calls it with that agent. The model writes the argument to a
 file and passes its path with `--target-file`. `skills/review/target-file.mjs`
-reads that file and deletes it. `/open-pr` uses the same reader. The argument
+reads that file and deletes it. The argument
 never goes through a shell, so `?` and `&` in a URL arrive as typed. It reads the pull request with `gh` or `glab`.
 
 Each pull request is reviewed in a checkout on its own branch, so reviews of
@@ -141,24 +141,115 @@ node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/rev
 /open-pr <pr url>               # a pull request by URL, from any folder
 ```
 
-A URL opens as given, without calling `gh` or `glab`. It must be `https` and end
-in `/pull/<n>` or `/-/merge_requests/<n>`, on any host. Without a URL, it reads
-the pull request with `gh` (`github.com` origin) or `glab` (`gitlab.com` origin)
-and opens the URL they give, whatever the pull request's state. A number is
-not pinned to origin: `gh pr view 2097` and `glab mr view 2097` pick the
-repository. In a fork with an `upstream` remote, both pick upstream, where a
-fork's pull requests live, unless another repository is named: `GH_REPO` or
-`gh repo set-default` on GitHub, `GITLAB_REPO` on GitLab. Any other argument
-is refused before it reaches the browser. It stops with one line saying why when
-it is outside a git checkout with an origin, the origin is on another host, or
-the branch has no pull request.
+It costs no tokens. `/open-pr` is a Claude Code mod (`mods/open-pr`), not a
+skill: its `command.run` hook answers the command itself, the model never runs,
+and the answer is marked for you alone (`isTextDisplayOnly`), so it never enters
+a request either. A failure ends a headless run (`claude -p "/open-pr"`) with
+exit code 1.
 
-The model writes the argument to a file and passes its path to
-`skills/open-pr/start.mjs`, which deletes the file after reading it. The
-argument never goes through a shell, so `?` and `&` in a URL reach the browser
-as typed. `skills/open-pr/open-pr.mjs` does the work and the model only repeats
-its one line of output. `node skills/index.mjs` links it into `~/.claude/skills/open-pr`.
-Run `cd skills && node --test open-pr/open-pr.test.mjs`
+It runs `git`, `gh` and `glab` by argument list, with no shell. It opens the
+browser with `sh -c '<script>' sh <url>` (`mods/open-pr/hooks/opener.ts`): the
+URL is `$1`, data the shell never parses, so `?` and `&` reach the browser as
+typed. On macOS the script runs `open` and reports its error. Elsewhere it runs
+`xdg-open` with its output detached and waits up to 2 seconds: if `xdg-open`
+exits in that time, its failure is reported (`xdg-open failed with exit code
+3`), and if it is still running, a browser it started in the foreground
+counts as opened. Without `xdg-open` it fails with `xdg-open not found`.
+Commands run in the session's working folder.
+
+A URL opens as given, without calling `gh` or `glab`. It must be `https` with
+`/pull/<n>` or `/-/merge_requests/<n>` in its path, optionally followed by
+`/files`, `?…` or `#…`, on any host. Without a URL, it reads the pull request
+with `gh` (`github.com` origin) or `glab` (`gitlab.com` origin) and opens the
+URL they give, whatever the pull request's state. A number is not pinned to
+origin: `gh pr view 2097` and `glab mr view 2097` pick the repository. In a
+fork with an `upstream` remote, both pick upstream, where a fork's pull
+requests live, unless another repository is named: `GH_REPO` or
+`gh repo set-default` on GitHub, `GITLAB_REPO` on GitLab. Any other argument
+is refused before any command runs.
+
+With no argument, when `gh` or `glab` cannot answer (no sign-in, no network, a
+missing binary, or an origin on another host such as an SSH alias), it opens
+the pull request created for the current branch instead, and says so after the
+URL with the reason. The mod records that pull request when it is created:
+it watches every Bash command Claude runs, never changing or blocking one, and
+when one runs `gh pr create` or `glab mr create` and succeeds with a single
+pull request URL in its output, it keeps that URL for the branch.
+
+- The call counts at the start of the command or after `;`, `&&`, `|` or `(`,
+  also behind `command`, `env` or `NAME=value` prefixes. Quoted text and
+  heredocs (a PR body) are ignored, so a `grep` for the text does not count,
+  and a body that mentions `cd` changes nothing.
+- The branch is the call's own head: `--head`/`-H` for `gh` (without an
+  `<owner>:` prefix), `--source-branch`/`-s` for `glab` (whose `-H` names a
+  repository), quoted or not, on a `\`-continued line or not; the last one
+  wins, as in `gh`. A head that is
+  not a plain branch name, such as `"$BRANCH"`, records nothing. Without one, it is the branch checked out before the command
+  ran, recorded only if the command neither switches branch (`git checkout`,
+  `git switch`, `git worktree`, `gh pr checkout`, `glab mr checkout`) nor ends
+  on another branch, so `git checkout -b x && … && gh pr create && git
+  checkout -` records nothing. The record keeps the branch's tip after the
+  command.
+- A command that may run in another folder or repository (`cd`, `pushd`,
+  `git -C`, `--git-dir`, `--work-tree`, `-R`/`--repo`, `GH_REPO=`, `GITLAB_REPO=`, `GIT_DIR=`, `GIT_WORK_TREE=`), one
+  whose create call holds a `$(…)`, `<(…)` or backtick, one longer than 64 KiB, or one a
+  subagent runs (its folder may be another worktree) is not recorded.
+
+Records live in the mod's store under the Claude Code configuration folder, so
+they outlast the session; it keeps the last 100, one per repository and branch.
+A record opens only when:
+
+- the current branch is the recorded one, so a detached HEAD matches nothing;
+- the branch's reflog still holds the entry that was its tip at recording,
+  found by that entry's commit and time, and no later entry resets the branch
+  (`branch: Created from`, `branch: Reset to`, `reset: moving to`). So a
+  branch reset away and moved back counts as reset; a branch deleted and
+  created again starts a new reflog without that entry; and once git expires
+  the entry, the record stops opening.
+  Commits and amends keep the record; `git branch -D` and a new branch of the
+  same name, `git switch -C`, `git checkout -B` or `git reset --hard <ref>`
+  to another commit drop it;
+- against every remote `HEAD`, `main` or `master`, the recorded tip is not
+  merged into it, and the branch has taken in none of its commits since: their
+  merge base must be an ancestor of the recorded tip. So once the pull request
+  merged, by merge commit, squash or rebase, a branch reused by fast-forwarding
+  it (as the branching setup does), a `git pull` or a rebase onto the newer
+  default branch never opens it again. A rebase onto a newer default branch
+  mid-review drops the record too, which only costs the fallback;
+- the checkout has a remote on the URL's host and repository, so a fork's pull
+  request on upstream matches. An SSH host alias without a dot, such as
+  `github-work`, matches `github.com` or `gitlab.com` by owner and name.
+
+Records are also dropped as creates happen. A successful command whose create
+the watcher cannot attribute (two creates, another branch, an unreadable
+`--head`) and that prints one pull request URL drops that repository's records
+for the branch checked out before and after it. A subagent's successful create
+drops every record of its repository, since its folder and branch are unknown.
+`gh pr new` and `glab mr new` count as creates.
+
+What the mod cannot see, it cannot drop: a pull request opened from the web or
+another terminal, after the recorded one was closed or merged without merging
+the default branch back into the branch, leaves the old record in place. The
+fallback names itself in its output for that reason. This matters most for an
+origin on an SSH alias, where the forge is never asked.
+
+There is no fallback for a number, outside a checkout, without an `origin`
+remote, or when the forge answers (the branch has no pull request, or the
+number does not exist): that answer stands and it opens nothing. It stops
+with one line saying why.
+
+`node skills/index.mjs` adds the `mods/` folder of the repository's main
+checkout as the `kikobeats-mods` marketplace, also when it runs from a
+worktree, and installs `open-pr` from it. A worktree gets deleted, so when only
+a worktree has `mods/` the install skips with a warning: merge first, then
+run it again. Adding again points the marketplace at that folder. The
+marketplace lists the mod by relative path, so Claude Code reads it from the
+main checkout: after an edit there, run `/reload-plugins`, and a branch checked
+out there without `mods/` leaves `/open-pr` missing. The install also removes
+the old `~/.claude/skills/open-pr` link. Mods are Claude Code's alone, so grok
+and Codex no longer have `/open-pr`. Run `claude plugin test mods/open-pr`,
+`node --test mods/open-pr/opener.spec.mjs mods/open-pr/created.spec.mjs` and
+`cd skills && node --test mods.test.mjs linked-skills.test.mjs pstack.test.mjs`
 to verify.
 
 ## Contribution stats
