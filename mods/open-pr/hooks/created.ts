@@ -7,7 +7,7 @@ const LONGEST_COMMAND = 64 * 1024
 const CREATE_CALL =
   /(?:^|[;&|(\n])[ \t]*(?:(?:command|env)[ \t]+)?(?:\w+=\S*[ \t]+)*(gh[ \t]+pr|glab[ \t]+mr)[ \t]+(?:create|new)\b([^;&|\n)]*)/gm
 const ELSEWHERE =
-  /(?:^|[\s;&|(])(?:cd|pushd)\s|\s(?:-R|--repo|--git-dir|--work-tree)(?:\s|=)|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
+  /(?:^|[\s;&|(])(?:cd|pushd)\s|\s(?:-R|(?:--repo|--git-dir|--work-tree)(?:\s|=))|\b(?:GH_REPO|GITLAB_REPO|GIT_DIR|GIT_WORK_TREE)=/
 const FORGE_CHECKOUT = /\b(?:gh[ \t]+pr|glab[ \t]+mr)[ \t]+checkout\b/
 const GIT_OPTIONS_FOR_ANOTHER_REPO = new Set(['-C', '--git-dir', '--work-tree'])
 const GIT_SUBCOMMANDS_SWITCHING_BRANCH = new Set(['checkout', 'switch', 'worktree'])

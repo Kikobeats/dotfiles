@@ -100,6 +100,13 @@ test('a # starts a comment only at an unescaped word start, and a comment never 
   assert.deepEqual(createCallOf('gh pr create \\\n  --head feat --fill # opened by Claude'), { head: 'feat' })
 })
 
+test('a create for another repository is never attributed, in any -R form', () => {
+  for (const command of ['gh pr create -Rother/project --head feat --fill', 'gh pr create -R other/project --head feat --fill', 'glab mr create -Rgroup/project --source-branch feat --fill']) {
+    assert.equal(createCallOf(command), null)
+  }
+  assert.deepEqual(createCallOf('gh pr create --head feat --fill'), { head: 'feat' })
+})
+
 test('a heredoc ends only at a line that is exactly its word', () => {
   assert.deepEqual(createCallOf('gh pr create --fill --head feat --body-file - <<EOF\nEOF \ncd elsewhere\nEOF'), { head: 'feat' })
 })
