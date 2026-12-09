@@ -9,13 +9,10 @@ const CLAUDE_SKILLS_DIR = join(HOME, '.claude', 'skills')
 // skills that ship with Cursor and have no Claude Code equivalent, and
 // skills that live in this repo.
 export const SKILLS = [
-  { name: 'autopilot', source: join(HOME, '.cursor', 'skills-cursor', 'autopilot') },
-  { name: 'review-claude', source: join(import.meta.dirname, 'review', 'claude') },
-  { name: 'review-grok', source: join(import.meta.dirname, 'review', 'grok') },
-  { name: 'fork-tab', source: join(import.meta.dirname, 'fork-tab') }
+  { name: 'autopilot', source: join(HOME, '.cursor', 'skills-cursor', 'autopilot') }
 ]
 
-export const RETIRED = ['review', 'open-pr']
+export const RETIRED = ['review', 'open-pr', 'review-claude', 'review-grok', 'fork-tab']
 
 const homePath = path => path.replace(HOME, '~')
 

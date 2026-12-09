@@ -7,6 +7,10 @@
     {
       "name": "open-pr",
       "source": "./open-pr"
+    },
+    {
+      "name": "orca-tabs",
+      "source": "./orca-tabs"
     }
   ],
   "metadata": {

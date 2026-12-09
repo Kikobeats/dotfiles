@@ -25,10 +25,11 @@ const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 
 test('the marketplace is added from this checkout every time, so it never keeps a stale path', async () => {
   const { calls, run } = recorder()
-  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr from /repo/mods' })
+  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr, orca-tabs from /repo/mods' })
   assert.deepEqual(calls, [
     'claude plugin marketplace add /repo/mods',
-    `claude plugin install open-pr@${MARKETPLACE}`
+    `claude plugin install open-pr@${MARKETPLACE}`,
+    `claude plugin install orca-tabs@${MARKETPLACE}`
   ])
 })
 
@@ -57,9 +58,11 @@ test('the marketplace lists each mod from a relative folder, so edits load witho
   }
 })
 
-test('/open-pr is a mod now: the skill link is retired so the two never share the name', () => {
-  assert.equal(SKILLS.some(skill => skill.name === 'open-pr'), false)
-  assert.ok(RETIRED.includes('open-pr'))
+test('commands that became mods retire their skill links, so a mod and a skill never share a name', () => {
+  for (const name of ['open-pr', 'fork-tab', 'review-claude', 'review-grok']) {
+    assert.equal(SKILLS.some(skill => skill.name === name), false, name)
+    assert.ok(RETIRED.includes(name), name)
+  }
 })
 
 const git = (cwd, ...args) => {

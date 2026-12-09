@@ -1,0 +1,67 @@
+import type { Register } from 'claude-code'
+
+type OrcaCommand = {
+  name: string
+  description: string
+  argumentHint: string
+  script: string
+  options: (args: string, sessionId: () => Promise<string>) => Promise<string[]>
+}
+
+type Answer = { ok: boolean; text: string }
+
+const SCRIPT_TIMEOUT_MS = 300_000
+const FAILED_EXIT_CODE = 1
+
+const reviewIn = (agent: string): OrcaCommand => ({
+  name: `review-${agent}`,
+  description: `Start /microlink-loop-review for this branch's pull request, or a given one, in a ${agent} tab in Orca`,
+  argumentHint: '[pr url or number]',
+  script: `scripts/review/${agent}/start.mjs`,
+  options: async args => [`--target=${args}`]
+})
+
+export const COMMANDS: readonly OrcaCommand[] = [
+  {
+    name: 'fork-tab',
+    description: 'Fork this conversation into a new Orca tab, keeping the full history, optionally with a first prompt',
+    argumentHint: '[first prompt]',
+    script: 'scripts/fork-tab/start.mjs',
+    options: async (args, sessionId) => ['--session', await sessionId(), `--prompt=${args}`]
+  },
+  reviewIn('claude'),
+  reviewIn('grok')
+]
+
+const lastLine = (text: string): string | undefined =>
+  text
+    .split('\n')
+    .map(line => line.trim())
+    .filter(Boolean)
+    .at(-1)
+
+export const answerOf = ({ exitCode, stdout, stderr }: { exitCode: number; stdout: string; stderr: string }, name: string): Answer => ({
+  ok: exitCode === 0,
+  text: lastLine(stdout) ?? lastLine(stderr) ?? `${name}: exited with code ${exitCode} and said nothing`
+})
+
+const commandResult = ({ ok, text }: Answer) => ({
+  text,
+  isTextDisplayOnly: true as const,
+  ...(ok ? {} : { exitCode: FAILED_EXIT_CODE })
+})
+
+export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await Promise.allSettled(COMMANDS.map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
+    return next(e)
+  })
+
+  for (const command of COMMANDS) {
+    on('command.run', { command: command.name }, async ($, e) => {
+      const options = await command.options(e.args.trim(), () => $.session.id())
+      const ran = await $.process.run(['node', `${$.plugin.root}/${command.script}`, ...options], { timeoutMs: SCRIPT_TIMEOUT_MS })
+      return commandResult(answerOf(ran, command.name))
+    }).catch(($, e, next) => commandResult({ ok: false, text: `${command.name}: could not run: ${next.error.message ?? next.error.kind}` }))
+  }
+}

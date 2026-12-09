@@ -5,7 +5,7 @@ import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, rea
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
-import { reviewPrompt } from './review/lib.mjs'
+import { reviewPrompt } from '../mods/orca-tabs/scripts/review/lib.mjs'
 import { groupByPrefix, groupSkills, prefixOf, prefixedName, removeSkillGroups } from './skill-groups.mjs'
 
 const OPENSEO = 'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-coach'

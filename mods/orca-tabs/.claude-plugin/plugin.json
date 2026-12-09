@@ -1,0 +1,8 @@
+{
+  "name": "orca-tabs",
+  "version": "0.1.0",
+  "description": "/fork-tab, /review-claude and /review-grok open an Orca tab without calling the model.",
+  "author": {
+    "name": "Kiko Beats"
+  }
+}

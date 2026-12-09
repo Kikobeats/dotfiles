@@ -1,0 +1,101 @@
+import type { On } from 'claude-code'
+import type { Engine } from 'claude-code/testing'
+import { describe, expect, test } from 'claude-code/testing'
+
+import { COMMANDS } from './hooks/register'
+
+type Reply = { exitCode?: number; stdout?: string; stderr?: string }
+
+const TYPED = { origin: { kind: 'composer' }, presentation: { isFullscreen: false, columns: 120 } } as const
+const HOSTILE = `don't touch "src"; $(printf PROBE) \`id\` $HOME & --web`
+const SESSION = '11111111-2222-4333-8444-555555555555'
+const PR_URL = 'https://github.com/a/b/pull/1?tab=files&x=$(id)'
+
+const run = ($: Engine, command: string, args = '') => $.command.run({ command, args, ...TYPED })
+
+const stubNode = (on: On, reply: Reply | 'missing' = {}) => {
+  const ran: string[][] = []
+  on('session.id', () => ({ value: SESSION }))
+  on('process.run', (_, e) => {
+    ran.push([...e.argv])
+    if (reply === 'missing') return { deny: 'spawn node ENOENT' }
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false, ...reply } }
+  })
+  return ran
+}
+
+const scriptOf = (argv: string[]) => argv[1]?.replace(/^.*\/scripts\//, 'scripts/')
+
+describe('orca tabs', () => {
+  test('a name taken by another command keeps the other commands registered', async ($, on) => {
+    const registered: string[] = []
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('command.register', (_, e) => {
+      if (e.name === 'fork-tab') return { deny: "it is the user's /fork-tab" }
+      registered.push(e.name)
+      return { value: { command: e.name } }
+    })
+    await $.session.start({ cwd: '/repo', surface: null, isInteractive: false })
+    expect(registered.sort()).toEqual(['review-claude', 'review-grok'])
+  })
+
+  test('each command answers for the person alone, so the model never runs', async ($, on) => {
+    stubNode(on, { stdout: 'Started.\n' })
+    for (const { name } of COMMANDS) {
+      const answer = await run($, name)
+      expect(answer.isTextDisplayOnly).toBe(true)
+      expect(answer.context ?? []).toEqual([])
+      expect(answer.text).toBe('Started.')
+    }
+  })
+
+  test('/fork-tab hands the session id and the prompt to its script as plain arguments', async ($, on) => {
+    const ran = stubNode(on, { stdout: 'Forked.\n' })
+    await run($, 'fork-tab', `  ${HOSTILE}  `)
+    await run($, 'fork-tab')
+    expect(ran.map(argv => argv[0])).toEqual(['node', 'node'])
+    expect(ran.map(scriptOf)).toEqual(['scripts/fork-tab/start.mjs', 'scripts/fork-tab/start.mjs'])
+    expect(ran.map(argv => argv.slice(2))).toEqual([
+      ['--session', SESSION, `--prompt=${HOSTILE}`],
+      ['--session', SESSION, '--prompt=']
+    ])
+  })
+
+  test('/review-claude and /review-grok hand the target to their own agent script as typed', async ($, on) => {
+    const ran = stubNode(on, { stdout: 'Started.\n' })
+    await run($, 'review-claude', PR_URL)
+    await run($, 'review-grok', '2097')
+    await run($, 'review-claude')
+    expect(ran.map(argv => [scriptOf(argv), ...argv.slice(2)])).toEqual([
+      ['scripts/review/claude/start.mjs', `--target=${PR_URL}`],
+      ['scripts/review/grok/start.mjs', '--target=2097'],
+      ['scripts/review/claude/start.mjs', '--target=']
+    ])
+  })
+
+  test('a script that fails shows its own last line and fails the command', async ($, on) => {
+    stubNode(on, { exitCode: 1, stdout: 'review: cannot read the pull request: no pull requests found\n' })
+    const answer = await run($, 'review-grok')
+    expect(answer.text).toBe('review: cannot read the pull request: no pull requests found')
+    expect(answer.exitCode).toBe(1)
+  })
+
+  test('a script that dies silently or on stderr still says why', async ($, on) => {
+    stubNode(on, { exitCode: 1, stderr: 'node:internal/modules\nError: Cannot find module x\n' })
+    expect((await run($, 'fork-tab')).text).toBe('Error: Cannot find module x')
+  })
+
+  test('a script that says nothing names the command and its exit code', async ($, on) => {
+    stubNode(on, { exitCode: 3 })
+    const answer = await run($, 'review-claude')
+    expect(answer.text).toBe('review-claude: exited with code 3 and said nothing')
+    expect(answer.exitCode).toBe(1)
+  })
+
+  test('node that cannot start fails on one line', async ($, on) => {
+    stubNode(on, 'missing')
+    const answer = await run($, 'review-claude')
+    expect(answer.text).toMatch(/^review-claude: could not run: /)
+    expect(answer.exitCode).toBe(1)
+  })
+})

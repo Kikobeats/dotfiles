@@ -6,7 +6,6 @@ import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { createArgs, forkCommand, isSessionId, optionsOf, quoteFor } from './lib.mjs'
-import { SKILLS } from '../linked-skills.mjs'
 
 const SESSION = '11111111-2222-4333-8444-555555555555'
 const HOSTILE_PROMPT = `don't touch "src", C:\\tmp \\\\server; $(printf PROBE) \`id\` $HOME`
@@ -53,19 +52,6 @@ const withStubOrca = (reply, run) => {
   }
 }
 
-test('/fork-tab is linked from this repo and never puts the arguments in a shell command', () => {
-  const skill = SKILLS.find(({ name }) => name === 'fork-tab')
-  assert.equal(skill.source, import.meta.dirname)
-  const body = readFileSync(join(skill.source, 'SKILL.md'), 'utf8')
-  assert.match(body, /^name: fork-tab$/m)
-  assert.match(body, /^disable-model-invocation: true$/m)
-  assert.doesNotMatch(body, /!`/, 'no preprocessed shell command')
-  const commands = [...body.matchAll(/`([^`\n]*)`/g)].map(([, code]) => code)
-  assert.ok(commands.some(code => code.startsWith('node ')))
-  for (const code of commands) assert.doesNotMatch(code, /\$ARGUMENTS/, code)
-  assert.match(body, /<fork-tab-prompt>\n\$ARGUMENTS\n<\/fork-tab-prompt>/)
-})
-
 test('only a uuid counts as a session id, so an unfilled placeholder is refused', () => {
   assert.equal(isSessionId(SESSION), true)
   assert.equal(isSessionId(''), false)
@@ -74,9 +60,10 @@ test('only a uuid counts as a session id, so an unfilled placeholder is refused'
 })
 
 test('options are read by name and unknown ones are refused', () => {
-  assert.deepEqual(optionsOf(['--session', SESSION, '--prompt-file', '/tmp/p.txt']), { session: SESSION, promptFile: '/tmp/p.txt' })
-  assert.deepEqual(optionsOf([]), { session: '', promptFile: null })
-  assert.throws(() => optionsOf(['--prompt', 'hi']))
+  assert.deepEqual(optionsOf(['--session', SESSION, '--prompt=  hi there\n']), { session: SESSION, prompt: 'hi there' })
+  assert.deepEqual(optionsOf(['--prompt=--not-an-option']), { session: '', prompt: '--not-an-option' })
+  assert.deepEqual(optionsOf([]), { session: '', prompt: '' })
+  assert.throws(() => optionsOf(['--prompt-file', '/tmp/p.txt']))
 })
 
 test('the tab resumes a fork of the session, with no prompt when none is given', () => {
@@ -95,41 +82,24 @@ test('the terminal opens focused in the same workspace, titled fork', () => {
   ])
 })
 
-test('start.mjs reads the prompt from its file, hands it to orca unexpanded, and removes the file', () => {
-  withStubOrca({ ok: true }, ({ dir, start, sentCommand }) => {
-    const promptFile = join(dir, 'prompt.txt')
-    writeFileSync(promptFile, `${HOSTILE_PROMPT}\n`)
-    assert.match(start(['--session', SESSION, '--prompt-file', promptFile]), new RegExp(`^Forked session ${SESSION} into a new Orca tab`))
+test('start.mjs hands the prompt to orca unexpanded', () => {
+  withStubOrca({ ok: true }, ({ start, sentCommand }) => {
+    assert.match(start(['--session', SESSION, `--prompt=${HOSTILE_PROMPT}\n`]), new RegExp(`^Forked session ${SESSION} into a new Orca tab`))
     assert.equal(sentCommand(), forkCommand({ sessionId: SESSION, prompt: HOSTILE_PROMPT, shell: userInfo().shell }))
-    assert.equal(existsSync(promptFile), false)
   })
 })
 
-test('start.mjs without a prompt file forks with no prompt', () => {
+test('start.mjs without a prompt forks with no prompt', () => {
   withStubOrca({ ok: true }, ({ start, sentCommand }) => {
     start(['--session', SESSION])
     assert.equal(sentCommand(), `claude --resume ${SESSION} --fork-session`)
   })
 })
 
-test('start.mjs refuses to guess when the session id is missing, and still removes the prompt file', () => {
-  withStubOrca({ ok: true }, ({ dir, start, sentCommand }) => {
-    const promptFile = join(dir, 'prompt.txt')
-    writeFileSync(promptFile, 'hi')
-    assert.match(start(['--session', '${CLAUDE_SESSION_ID}', '--prompt-file', promptFile]), /^fork-tab: this session has no id to fork/)
+test('start.mjs refuses to guess when the session id is missing', () => {
+  withStubOrca({ ok: true }, ({ start, sentCommand }) => {
+    assert.match(start(['--session', 'not-a-session', '--prompt=hi']), /^fork-tab: this session has no id to fork/)
     assert.equal(sentCommand(), null)
-    assert.equal(existsSync(promptFile), false)
-  })
-})
-
-test('start.mjs removes a prompt file it cannot read', () => {
-  withStubOrca({ ok: true }, ({ dir, start, sentCommand }) => {
-    const promptFile = join(dir, 'prompt.txt')
-    writeFileSync(promptFile, 'secret')
-    chmodSync(promptFile, 0o000)
-    assert.match(start(['--session', SESSION, '--prompt-file', promptFile]), /^fork-tab: cannot read the prompt file/)
-    assert.equal(sentCommand(), null)
-    assert.equal(existsSync(promptFile), false)
   })
 })
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -42,14 +42,8 @@ const sandbox = t => {
     git(tree, 'remote', 'add', 'origin', remote)
     return tree
   }
-  let targetFiles = 0
   const runAs = (agent, cwd, target) => {
-    const args = [entry(agent)]
-    if (target !== undefined) {
-      const file = join(dir, `target-${targetFiles++}.txt`)
-      writeFileSync(file, target)
-      args.push('--target-file', file)
-    }
+    const args = [entry(agent), ...(target === undefined ? [] : [`--target=${target}`])]
     return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
@@ -182,14 +176,9 @@ test('a grok review that cannot trust its folder stops before launching', t => {
   assert.doesNotMatch(readFileSync(log, 'utf8'), /agent launch/)
 })
 
-test('each entry runs from its real path and through the linked skill directory', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-link-'))
-  const files = ['claude', 'grok'].flatMap(agent => {
-    const link = join(dir, `review-${agent}`)
-    symlinkSync(join(import.meta.dirname, agent), link)
-    return [entry(agent), join(link, 'start.mjs')]
-  })
-  for (const file of files) {
+test('each entry runs from its own path, outside any checkout', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-entry-'))
+  for (const file of ['claude', 'grok'].map(entry)) {
     const result = spawnSync(process.execPath, [file], {
       encoding: 'utf8',
       cwd: dir,
