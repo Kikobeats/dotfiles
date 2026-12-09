@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync, rmSync } from 'node:fs'
 import { userInfo } from 'node:os'
 
 import { createArgs, forkCommand, isSessionId, optionsOf } from './lib.mjs'
@@ -25,22 +24,6 @@ const orcaReply = args => {
   }
 }
 
-const readPrompt = path => {
-  try {
-    return { prompt: readFileSync(path, 'utf8').trim() }
-  } catch (error) {
-    return { error }
-  }
-}
-
-const takePrompt = path => {
-  if (!path) return ''
-  const { prompt, error } = readPrompt(path)
-  rmSync(path, { force: true })
-  if (error) fail(`cannot read the prompt file: ${error.message}`)
-  return prompt
-}
-
 let options
 try {
   options = optionsOf(process.argv.slice(2))
@@ -48,11 +31,10 @@ try {
   fail(error.message)
 }
 
-const prompt = takePrompt(options.promptFile)
 if (!isSessionId(options.session)) fail('this session has no id to fork; run claude --resume <id> --fork-session by hand')
 
 const cwd = process.cwd()
-const command = forkCommand({ sessionId: options.session, prompt, shell: userInfo().shell })
+const command = forkCommand({ sessionId: options.session, prompt: options.prompt, shell: userInfo().shell })
 const reply = orcaReply(createArgs({ command, cwd }))
 if (!reply?.ok) fail(`orca terminal create failed: ${reply?.error?.message ?? 'unexpected reply'}`)
 

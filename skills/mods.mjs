@@ -4,7 +4,7 @@ import { dirname, join } from 'path'
 import { isMissingBinary, reasonOf } from './plugin-cli.mjs'
 
 export const MARKETPLACE = 'kikobeats-mods'
-export const MODS = ['open-pr']
+export const MODS = ['open-pr', 'orca-tabs']
 
 const REPO_DIR = join(import.meta.dirname, '..')
 const MARKETPLACE_FILE = join('.claude-plugin', 'marketplace.json')

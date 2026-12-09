@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 
 import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
-import { targetFileOf } from './target-file.mjs'
+import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -225,7 +225,7 @@ const trustFolder = spec => {
 
 export const main = agent => {
   if (!AGENTS.includes(agent)) fail(`unknown agent ${agent}, use ${AGENTS.join(' or ')}`)
-  const parsed = targetFileOf(process.argv)
+  const parsed = targetOf(process.argv)
   if (!parsed.ok) fail(parsed.message)
   const { target } = parsed
   const tree = attempt(() => run('git', ['rev-parse', '--show-toplevel']), 'not in a git checkout')

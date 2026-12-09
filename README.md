@@ -71,7 +71,7 @@ and replaces them.
 grok also reads `~/.claude/skills`. It lists links to the same `SKILL.md` once, so it
 needs no links of its own. Run `grok inspect` to see the names it found.
 
-`/review-claude`, `/review-grok`, `/fork-tab` and `/autopilot` are linked, not installed, and have no prefix. `/autopilot`
+`/autopilot` is linked, not installed, and has no prefix. It
 comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that folder.
 The install skips `/autopilot` when the folder is missing, as on a new Mac without
 Cursor.
@@ -97,12 +97,19 @@ that tab:
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
-`skills/review/review.mjs` does the work and the model only repeats its one
-line of output. Each command is a folder in `skills/review` (`claude`, `grok`)
-whose `start.mjs` calls it with that agent. The model writes the argument to a
-file and passes its path with `--target-file`. `skills/review/target-file.mjs`
-reads that file and deletes it. The argument
-never goes through a shell, so `?` and `&` in a URL arrive as typed. It reads the pull request with `gh` or `glab`.
+They cost no tokens. Both commands, and `/fork-tab`, come from the
+`orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
+script with `node` and shows the script's last line as the answer, marked for
+you alone (`isTextDisplayOnly`), so the model never runs. A failing script
+fails the command, and a headless run (`claude -p "/review-grok"`) exits with
+code 1.
+
+`mods/orca-tabs/scripts/review/review.mjs` does the work. Each command is a
+folder in `scripts/review` (`claude`, `grok`) whose `start.mjs` calls it with
+that agent. The mod passes the argument as one `--target=<text>` argument, with
+no shell, so `?` and `&` in a URL arrive as typed. `scripts/review/target.mjs`
+accepts one pull request URL or number, or nothing. It reads the pull request
+with `gh` or `glab`.
 
 Each pull request is reviewed in a checkout on its own branch, so reviews of
 several pull requests run side by side without sharing a working tree. That is
@@ -127,9 +134,27 @@ checkout open in Orca, else any of them.
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
-`node skills/index.mjs` links them into `~/.claude/skills/review-claude` and
-`~/.claude/skills/review-grok`, and removes the old `~/.claude/skills/review` link. Run `cd skills &&
-node --test hooks.test.mjs linked-skills.test.mjs review/lib.test.mjs review/review.test.mjs review/target-file.test.mjs` to verify.
+## Fork tab command
+
+`/fork-tab` forks this conversation into a new Orca terminal tab, with the
+full history, and switches to it. Text after the command becomes the first
+prompt of the fork:
+
+```
+/fork-tab                       # the fork waits for you
+/fork-tab try the other approach # the fork starts on this prompt
+```
+
+The mod passes the session id and the prompt to
+`mods/orca-tabs/scripts/fork-tab/start.mjs` as arguments, with no shell. The
+script quotes the prompt for your login shell (`fish`, `zsh` or `bash`) and
+runs `orca terminal create` with `claude --resume <id> --fork-session`.
+
+`node skills/index.mjs` installs the mod and removes the old
+`~/.claude/skills/review-claude`, `review-grok` and `fork-tab` links, so a
+skill and the mod never share a name. Restart Claude Code after the install.
+Run `node --test mods/orca-tabs/scripts` and
+`claude plugin test mods/orca-tabs` to verify.
 
 ## Open pull request command
 

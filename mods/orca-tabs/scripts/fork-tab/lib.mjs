@@ -8,10 +8,10 @@ export const isSessionId = value => SESSION_ID.test(value ?? '')
 export const optionsOf = args => {
   const { values } = parseArgs({
     args,
-    options: { session: { type: 'string' }, 'prompt-file': { type: 'string' } },
+    options: { session: { type: 'string' }, prompt: { type: 'string' } },
     strict: true
   })
-  return { session: values.session ?? '', promptFile: values['prompt-file'] ?? null }
+  return { session: values.session ?? '', prompt: (values.prompt ?? '').trim() }
 }
 
 const posixQuote = text => `'${text.replace(/'/g, `'"'"'`)}'`
