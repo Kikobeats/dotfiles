@@ -91,9 +91,12 @@ vitest4_worker="$(orphan node --conditions node --require "$sandbox/node_modules
 
 chrome_dir="$sandbox/.cache/puppeteer/chrome/Google Chrome for Testing.app/Contents/MacOS"
 mkdir -p "$chrome_dir"
-cp "$(command -v node)" "$chrome_dir/Google Chrome for Testing"
+ln -s "$(command -v node)" "$chrome_dir/Google Chrome for Testing"
 chrome="$(orphan "$chrome_dir/Google Chrome for Testing" -e 'setInterval(() => {}, 1000)' -- --remote-debugging-port=0)"
 opened_chrome="$(orphan "$chrome_dir/Google Chrome for Testing" -e 'setInterval(() => {}, 1000)' -- --user-data-dir="$sandbox/profile")"
+
+idle_script "$sandbox/My Projects/node_modules/ava/lib/worker/base.js"
+spaced_worker="$(orphan node "$sandbox/My Projects/node_modules/ava/lib/worker/base.js")"
 
 stubborn_script="$sandbox/stubborn/node_modules/ava/lib/worker/base.js"
 mkdir -p "$(dirname "$stubborn_script")"
@@ -136,6 +139,7 @@ check "an orphaned jest worker is killed" dead "$jest_worker"
 check "an orphaned jest 30 worker (build/processChild.js) is killed" dead "$jest30_worker"
 check "an orphaned vitest 3 (tinypool) worker is killed" dead "$vitest_worker"
 check "an orphaned vitest 4 worker started with --conditions and --require values is killed" dead "$vitest4_worker"
+check "an orphaned worker whose path has a space is killed" dead "$spaced_worker"
 check "an orphaned puppeteer Chrome for Testing is killed" dead "$chrome"
 check "a Chrome for Testing without remote debugging (opened by hand) is kept" alive "$opened_chrome"
 check "a worker that ignores SIGTERM is killed with SIGKILL" dead "$stubborn"
@@ -166,9 +170,21 @@ cat <<'LIST'
     0   111     1 01-00:00:00 node $sandbox/j/node_modules/ava/lib/worker/base.js
   $me   112     1 01-00:00:00 /opt/homebrew/bin/node --enable-source-maps $sandbox/k/node_modules/ava/lib/worker/base.js
   $me   113     1 01-00:00:00 node $sandbox/l/server.js $sandbox/l/node_modules/ava/lib/worker/base.js
+  $me   114     1 01-00:00:00 node --redirect-warnings=$sandbox/m/node_modules/ava/lib/worker/base.js $sandbox/m/server.js
+  $me   115     1 01-00:00:00 node --require $sandbox/n/setup.js $sandbox/n/node_modules/ava/lib/worker/base.js
+  $me   116     1 01-00:00:00 node --enable-source-maps $sandbox/o/server.js $sandbox/o/node_modules/ava/lib/worker/base.js
+  $me   117     1 01-00:00:00 node --inspect $sandbox/p/app.js --test-isolation=process
+  $me   118     1 01-00:00:00 node $sandbox/My Projects/node_modules/ava/lib/worker/base.js
+  $me   119     1 01-00:00:00 node $sandbox/Gone Dir/node_modules/ava/lib/worker/base.js
+  $me   120     1 01-00:00:00 node -e 1 $sandbox/q/node_modules/ava/lib/worker/base.js
+  $me   121     1 01-00:00:00 $sandbox/My Tools/node $sandbox/r/node_modules/ava/lib/worker/base.js
+  $me   122     1 01-00:00:00 node --test-isolation process $sandbox/s.test.js
+  $me   123     1 01-00:00:00 node --enable-source-maps $sandbox/t/node_modules/ava/lib/worker/base.js --test-isolation=process
 LIST
 EOF
 chmod +x "$sandbox/fakebin/ps"
+mkdir -p "$sandbox/My Tools"
+ln -s "$(command -v node)" "$sandbox/My Tools/node"
 PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
 check "an age of days-hh:mm:ss is read" output_has "would kill pid 101 after 26h03m"
 check "an age of hh:mm:ss is read" output_has "would kill pid 102 after 2h03m"
@@ -183,12 +199,54 @@ check "a dot in a worker path is matched literally" eval '! output_has "pid 110 
 check "another user's process is kept" eval '! output_has "pid 111 "'
 check "a node binary by full path with flags is matched" output_has "would kill pid 112 "
 check "a worker path that is not node's script is kept" eval '! output_has "pid 113 "'
+check "a worker path inside an option value is not the script" eval '! output_has "pid 114 "'
+check "an option with a separate value is skipped before the script" output_has "would kill pid 115 "
+check "a boolean option does not swallow the script" eval '! output_has "pid 116 "'
+check "--test-isolation=process after the script is a script argument" eval '! output_has "pid 117 "'
+check "a worker path with a space that exists is matched" output_has "would kill pid 118 "
+check "a worker path with a space that does not exist is kept" eval '! output_has "pid 119 "'
+check "node -e has no script" eval '! output_has "pid 120 "'
+check "a node executable path with a space that exists is matched" output_has "would kill pid 121 "
+check "--test-isolation with a separate value is a node --test worker" output_has "would kill pid 122 "
+check "a worker script with trailing arguments is matched" output_has "would kill pid 123 "
 
 PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run --older-than 030 >"$sandbox/output"
 check "an age with a leading zero is decimal, not octal" eval 'output_has "pid 103 " && ! output_has "pid 104 "'
 status=0
 PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run --older-than 08 >/dev/null 2>&1 || status=$?
 check "an age of 08 is accepted" [ "$status" -eq 0 ]
+
+idle_script "$sandbox/reuse/node_modules/ava/lib/worker/base.js"
+reused="$(orphan node "$sandbox/reuse/node_modules/ava/lib/worker/base.js")"
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" -axo "*) echo "  $me $reused 1 01-00:00:00 node $sandbox/reuse/node_modules/ava/lib/worker/base.js" ;;
+  *) exec /bin/ps "\$@" ;;
+esac
+EOF
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" >"$sandbox/output"
+check "a pid whose process is younger than when listed is not signalled" alive "$reused"
+check "a pid whose process is younger than when listed is not logged" eval '! output_has "pid $reused "'
+kill "$reused"
+
+idle_script "$sandbox/nolog/node_modules/ava/lib/worker/base.js"
+mkdir -p "$sandbox/nolog-stubborn/node_modules/ava/lib/worker"
+echo "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)" >"$sandbox/nolog-stubborn/node_modules/ava/lib/worker/base.js"
+nolog_stubborn="$(orphan node "$sandbox/nolog-stubborn/node_modules/ava/lib/worker/base.js")"
+nolog_worker="$(orphan node "$sandbox/nolog/node_modules/ava/lib/worker/base.js")"
+status=0
+REAP_ORPHAN_TESTS_LOG=/dev/null/reap.log /bin/bash "$reap" --older-than 0 >/dev/null 2>"$sandbox/stderr" || status=$?
+check "an unwritable log still escalates to SIGKILL" dead "$nolog_stubborn"
+check "an unwritable log still reaps later candidates" dead "$nolog_worker"
+check "an unwritable log is reported" grep -qF "cannot write /dev/null/reap.log" "$sandbox/stderr"
+check "an unwritable log does not fail the run" [ "$status" -eq 0 ]
+
+listed_options="$(sed -n '/^NODE_VALUE_OPTIONS=/,/)"$/p' "$reap" | tr ' \\' '\n\n' | grep -E '^-' | sed 's/)"$//' | sort -u)"
+help_options="$(node --help | awk '/^  -/ && /=\.\.\./ { line=$0; sub(/=\.\.\..*/, "", line); n=split(line, parts, /, */); for (i=1;i<=n;i++) { gsub(/^ +| +$/, "", parts[i]); if (parts[i] ~ /^-[^[]*$/) print parts[i] } }' | sort -u)"
+missing_options="$(comm -13 <(echo "$listed_options") <(echo "$help_options"))"
+check "every node option that takes a value is listed (node $(node --version))" [ -z "$missing_options" ]
+[ -z "$missing_options" ] || echo "  missing: $missing_options"
 
 seq 1 6000 >"$REAP_ORPHAN_TESTS_LOG"
 idle_script "$sandbox/trim/node_modules/ava/lib/worker/base.js"

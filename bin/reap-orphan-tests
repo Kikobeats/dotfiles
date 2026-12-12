@@ -7,11 +7,44 @@ SECONDS_PER_MINUTE=60
 LOG_MAX_LINES=5000
 LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
 
-NODE_WITH_FLAGS='^([^ ]*/)?node( -[^ ]+( [^ -][^ ]*)?)*'
-WORKER_SCRIPT='[^ ]*/(ava/lib/worker/base\.js|jest-worker/build/(workers/)?processChild\.js|tinypool/dist/entry/process\.js|vitest/dist/workers/forks\.js)'
+NODE_VALUE_OPTIONS=" $(printf '%s ' \
+  --allow-fs-read --allow-fs-write --bench-isolation --bench-name-pattern \
+  --bench-reporter --bench-reporter-destination --bench-samples \
+  --bench-warmup --build-sea --build-snapshot-config --conditions \
+  --config-file --cpu-prof-dir --cpu-prof-interval --cpu-prof-name \
+  --diagnostic-dir --disable-proto --disable-warning --dns-result-order \
+  --env-file --env-file-if-exists --eval --experimental-config-file \
+  --experimental-default-config-file --experimental-loader \
+  --experimental-package-map --experimental-sea-config \
+  --experimental-test-isolation --experimental-test-tag-filter \
+  --heap-prof-dir --heap-prof-interval --heap-prof-name \
+  --heapsnapshot-near-heap-limit --heapsnapshot-signal --icu-data-dir \
+  --import --input-type --inspect-publish-uid --loader --localstorage-file \
+  --max-http-header-size --max-old-space-size-percentage \
+  --network-family-autoselection-attempt-timeout --openssl-config \
+  --process-timeout --redirect-warnings --report-dir --report-directory \
+  --report-filename --report-signal --require --run --secure-heap \
+  --secure-heap-min --snapshot-blob --test-concurrency \
+  --test-coverage-branches --test-coverage-exclude --test-coverage-functions \
+  --test-coverage-include --test-coverage-lines --test-global-setup \
+  --test-isolation --test-name-pattern --test-random-seed --test-reporter \
+  --test-reporter-destination --test-rerun-failures --test-shard \
+  --test-skip-pattern --test-timeout --title --tls-cipher-list --tls-keylog \
+  --trace-event-categories --trace-event-file-pattern --trace-require-module \
+  --unhandled-rejections --use-largepages --v8-pool-size --vfs-load \
+  --watch-kill-signal --watch-path -C -e -r)"
+NODE_EXECUTABLE='(^|/)node$'
+WORKER_SCRIPT='/(ava/lib/worker/base|jest-worker/build/(workers/)?processChild|tinypool/dist/entry/process|vitest/dist/workers/forks)\.js$'
 PUPPETEER_CHROME='^/.*/Google Chrome for Testing\.app/Contents/MacOS/Google Chrome for Testing -.*--remote-debugging-(port|pipe)'
+AWK_SECONDS='
+  function seconds(etime,    days, parts, n) {
+    days = 0
+    if (index(etime, "-")) { split(etime, parts, "-"); days = parts[1]; etime = parts[2] }
+    n = split(etime, parts, ":")
+    if (n == 3) return days * 86400 + parts[1] * 3600 + parts[2] * 60 + parts[3]
+    return days * 86400 + parts[1] * 60 + parts[2]
+  }'
 
-export REAP_TEST_PROCESS="$NODE_WITH_FLAGS --test-isolation=process( |\$)|$NODE_WITH_FLAGS $WORKER_SCRIPT( |\$)|$PUPPETEER_CHROME"
 export REAP_SCOPE="${REAP_ORPHAN_TESTS_SCOPE:-}"
 REAP_UID="$(id -u)"
 export REAP_UID
@@ -28,8 +61,9 @@ loop then burns a full core until reboot.
 A process is reaped only when all of these hold:
   - it belongs to you and its parent is launchd (pid 1), so no runner waits on it
   - it has run for at least --older-than minutes (default $DEFAULT_OLDER_THAN_MINUTES)
-  - node runs it as a node --test worker or as an ava, jest or vitest worker,
-    or it is a Chrome for Testing started with remote debugging (puppeteer)
+  - node runs it as a node --test worker, or its script is an ava, jest or
+    vitest worker, or it is a Chrome for Testing started with remote
+    debugging (puppeteer)
 
 It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. Each kill is appended to
 $LOG
@@ -40,29 +74,79 @@ $LOG
 EOF
 }
 
-orphaned_test_processes() {
-  ps -axo uid=,pid=,ppid=,etime=,command= | awk -v min_age="$1" '
-    function seconds(etime,    days, parts, n) {
-      days = 0
-      if (index(etime, "-")) { split(etime, parts, "-"); days = parts[1]; etime = parts[2] }
-      n = split(etime, parts, ":")
-      if (n == 3) return days * 86400 + parts[1] * 3600 + parts[2] * 60 + parts[3]
-      return days * 86400 + parts[1] * 60 + parts[2]
-    }
+orphans() {
+  ps -axo uid=,pid=,ppid=,etime=,command= | awk -v min_age="$1" "$AWK_SECONDS"'
     $1 == ENVIRON["REAP_UID"] && $3 == 1 {
       command = $0
       sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", command)
       age = seconds($4)
       scope = ENVIRON["REAP_SCOPE"]
-      if (age >= min_age && command ~ ENVIRON["REAP_TEST_PROCESS"] && (scope == "" || index(command, scope)))
+      if (age >= min_age && command ~ /node|Google Chrome for Testing/ && (scope == "" || index(command, scope)))
         printf "%s\t%s\t%s\n", $2, age, command
     }'
 }
 
+is_path_of() {
+  local candidate="$1" pattern="$2" word_count="$3"
+  [[ $candidate =~ $pattern ]] || return 1
+  [ "$word_count" -eq 1 ] && return 0
+  [[ $candidate == /* ]] && [ -e "$candidate" ]
+}
+
+takes_separate_value() {
+  [[ $1 != *=* && $NODE_VALUE_OPTIONS == *" $1 "* ]]
+}
+
+is_test_process() {
+  local command="$1"
+  [[ $command =~ $PUPPETEER_CHROME ]] && return 0
+
+  local -a words
+  read -ra words <<<"$command"
+  local count=${#words[@]} i=0 word_count=0 executable="" is_node=false
+  while [ "$i" -lt "$count" ]; do
+    executable="${executable:+$executable }${words[$i]}"
+    i=$((i + 1))
+    word_count=$((word_count + 1))
+    if is_path_of "$executable" "$NODE_EXECUTABLE" "$word_count"; then is_node=true; break; fi
+  done
+  $is_node || return 1
+
+  local word test_isolation=false
+  while [ "$i" -lt "$count" ]; do
+    word="${words[$i]}"
+    case "$word" in
+      --) i=$((i + 1)); break ;;
+      - | -e | -p | --eval | --print | -e=* | -p=* | --eval=* | --print=*) return 1 ;;
+      --test-isolation=process) test_isolation=true ;;
+      --test-isolation) [ "${words[$((i + 1))]:-}" = process ] && test_isolation=true ;;
+      -*) ;;
+      *) break ;;
+    esac
+    if takes_separate_value "$word"; then i=$((i + 2)); else i=$((i + 1)); fi
+  done
+  [ "$i" -lt "$count" ] || return 1
+  $test_isolation && return 0
+
+  local script=""
+  word_count=0
+  while [ "$i" -lt "$count" ]; do
+    script="${script:+$script }${words[$i]}"
+    i=$((i + 1))
+    word_count=$((word_count + 1))
+    if [[ $script =~ $WORKER_SCRIPT ]]; then
+      is_path_of "$script" "$WORKER_SCRIPT" "$word_count"
+      return
+    fi
+  done
+  return 1
+}
+
 is_same_orphan() {
-  ps -o ppid=,command= -p "$1" 2>/dev/null | REAP_EXPECTED_COMMAND="$2" awk '
-    { ppid = $1; command = $0; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command) }
-    END { exit !(ppid == 1 && command == ENVIRON["REAP_EXPECTED_COMMAND"]) }'
+  ps -o ppid=,etime=,command= -p "$1" 2>/dev/null |
+    REAP_EXPECTED_COMMAND="$2" awk -v min_age="$3" "$AWK_SECONDS"'
+      { ppid = $1; age = seconds($2); command = $0; sub(/^[[:space:]]*[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", command) }
+      END { exit !(ppid == 1 && age >= min_age && command == ENVIRON["REAP_EXPECTED_COMMAND"]) }'
 }
 
 human_age() {
@@ -78,14 +162,15 @@ log_kill() {
   local line
   line="$(date '+%Y-%m-%dT%H:%M:%S%z') killed pid $1 after $(human_age "$2"): ${3:0:200}"
   echo "$line"
-  mkdir -p "$(dirname "$LOG")"
-  echo "$line" >>"$LOG"
+  { mkdir -p "$(dirname "$LOG")" && echo "$line" >>"$LOG"; } 2>/dev/null ||
+    echo "reap-orphan-tests: cannot write $LOG" >&2
 }
 
 trim_log() {
   [ -f "$LOG" ] || return 0
   [ "$(wc -l <"$LOG")" -gt "$LOG_MAX_LINES" ] || return 0
-  tail -n "$LOG_MAX_LINES" "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  { tail -n "$LOG_MAX_LINES" "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"; } 2>/dev/null ||
+    echo "reap-orphan-tests: cannot trim $LOG" >&2
 }
 
 main() {
@@ -105,18 +190,22 @@ main() {
   done
 
   local found pid age command
-  found="$(orphaned_test_processes $((10#$older_than * SECONDS_PER_MINUTE)))"
+  found="$(orphans $((10#$older_than * SECONDS_PER_MINUTE)))"
   [ -n "$found" ] || return 0
 
-  local -a pids=() commands=()
+  local -a pids=() ages=() commands=()
   while IFS=$'\t' read -r pid age command; do
+    is_test_process "$command" || continue
     if $dry_run; then
       echo "would kill pid $pid after $(human_age "$age"): ${command:0:200}"
-    elif kill -TERM "$pid" 2>/dev/null; then
-      log_kill "$pid" "$age" "$command"
-      pids+=("$pid")
-      commands+=("$command")
+      continue
     fi
+    is_same_orphan "$pid" "$command" "$age" || continue
+    kill -TERM "$pid" 2>/dev/null || continue
+    pids+=("$pid")
+    ages+=("$age")
+    commands+=("$command")
+    log_kill "$pid" "$age" "$command"
   done <<<"$found"
 
   [ "${#pids[@]}" -gt 0 ] || return 0
@@ -125,13 +214,13 @@ main() {
   local waited=0 i alive
   while [ "$waited" -lt "$GRACE_SECONDS" ]; do
     alive=0
-    for i in "${!pids[@]}"; do is_same_orphan "${pids[$i]}" "${commands[$i]}" && alive=1; done
+    for i in "${!pids[@]}"; do is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" && alive=1; done
     [ "$alive" -eq 0 ] && return 0
     sleep 1
     waited=$((waited + 1))
   done
   for i in "${!pids[@]}"; do
-    is_same_orphan "${pids[$i]}" "${commands[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
+    is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
   done
 }
 
