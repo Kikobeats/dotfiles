@@ -86,7 +86,8 @@ idle_script "$sandbox/node_modules/tinypool/dist/entry/process.js"
 vitest_worker="$(orphan node "$sandbox/node_modules/tinypool/dist/entry/process.js")"
 
 idle_script "$sandbox/node_modules/vitest/dist/workers/forks.js"
-vitest4_worker="$(orphan node "$sandbox/node_modules/vitest/dist/workers/forks.js")"
+: >"$sandbox/node_modules/vitest/suppress-warnings.cjs"
+vitest4_worker="$(orphan node --conditions node --require "$sandbox/node_modules/vitest/suppress-warnings.cjs" "$sandbox/node_modules/vitest/dist/workers/forks.js")"
 
 chrome_dir="$sandbox/.cache/puppeteer/chrome/Google Chrome for Testing.app/Contents/MacOS"
 mkdir -p "$chrome_dir"
@@ -134,7 +135,7 @@ check "an orphaned ava worker is killed" dead "$ava_worker"
 check "an orphaned jest worker is killed" dead "$jest_worker"
 check "an orphaned jest 30 worker (build/processChild.js) is killed" dead "$jest30_worker"
 check "an orphaned vitest 3 (tinypool) worker is killed" dead "$vitest_worker"
-check "an orphaned vitest 4 (dist/workers/forks.js) worker is killed" dead "$vitest4_worker"
+check "an orphaned vitest 4 worker started with --conditions and --require values is killed" dead "$vitest4_worker"
 check "an orphaned puppeteer Chrome for Testing is killed" dead "$chrome"
 check "a Chrome for Testing without remote debugging (opened by hand) is kept" alive "$opened_chrome"
 check "a worker that ignores SIGTERM is killed with SIGKILL" dead "$stubborn"
@@ -182,6 +183,12 @@ check "a dot in a worker path is matched literally" eval '! output_has "pid 110 
 check "another user's process is kept" eval '! output_has "pid 111 "'
 check "a node binary by full path with flags is matched" output_has "would kill pid 112 "
 check "a worker path that is not node's script is kept" eval '! output_has "pid 113 "'
+
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run --older-than 030 >"$sandbox/output"
+check "an age with a leading zero is decimal, not octal" eval 'output_has "pid 103 " && ! output_has "pid 104 "'
+status=0
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run --older-than 08 >/dev/null 2>&1 || status=$?
+check "an age of 08 is accepted" [ "$status" -eq 0 ]
 
 seq 1 6000 >"$REAP_ORPHAN_TESTS_LOG"
 idle_script "$sandbox/trim/node_modules/ava/lib/worker/base.js"

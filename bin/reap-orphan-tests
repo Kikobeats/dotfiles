@@ -7,7 +7,7 @@ SECONDS_PER_MINUTE=60
 LOG_MAX_LINES=5000
 LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
 
-NODE_WITH_FLAGS='^([^ ]*/)?node( -[^ ]+)*'
+NODE_WITH_FLAGS='^([^ ]*/)?node( -[^ ]+( [^ -][^ ]*)?)*'
 WORKER_SCRIPT='[^ ]*/(ava/lib/worker/base\.js|jest-worker/build/(workers/)?processChild\.js|tinypool/dist/entry/process\.js|vitest/dist/workers/forks\.js)'
 PUPPETEER_CHROME='^/.*/Google Chrome for Testing\.app/Contents/MacOS/Google Chrome for Testing -.*--remote-debugging-(port|pipe)'
 
@@ -105,7 +105,7 @@ main() {
   done
 
   local found pid age command
-  found="$(orphaned_test_processes $((older_than * SECONDS_PER_MINUTE)))"
+  found="$(orphaned_test_processes $((10#$older_than * SECONDS_PER_MINUTE)))"
   [ -n "$found" ] || return 0
 
   local -a pids=() commands=()
