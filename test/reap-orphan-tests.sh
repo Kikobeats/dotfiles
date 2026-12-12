@@ -180,6 +180,7 @@ cat <<'LIST'
   $me   121     1 01-00:00:00 $sandbox/My Tools/node $sandbox/r/node_modules/ava/lib/worker/base.js
   $me   122     1 01-00:00:00 node --test-isolation process $sandbox/s.test.js
   $me   123     1 01-00:00:00 node --enable-source-maps $sandbox/t/node_modules/ava/lib/worker/base.js --test-isolation=process
+  $me   124     1 01-00:00:00 node --inspect-port 0 $sandbox/u/node_modules/ava/lib/worker/base.js
 LIST
 EOF
 chmod +x "$sandbox/fakebin/ps"
@@ -209,6 +210,7 @@ check "node -e has no script" eval '! output_has "pid 120 "'
 check "a node executable path with a space that exists is matched" output_has "would kill pid 121 "
 check "--test-isolation with a separate value is a node --test worker" output_has "would kill pid 122 "
 check "a worker script with trailing arguments is matched" output_has "would kill pid 123 "
+check "an option whose value is documented as =[host:]port skips its value" output_has "would kill pid 124 "
 
 PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run --older-than 030 >"$sandbox/output"
 check "an age with a leading zero is decimal, not octal" eval 'output_has "pid 103 " && ! output_has "pid 104 "'
@@ -243,7 +245,7 @@ check "an unwritable log is reported" grep -qF "cannot write /dev/null/reap.log"
 check "an unwritable log does not fail the run" [ "$status" -eq 0 ]
 
 listed_options="$(sed -n '/^NODE_VALUE_OPTIONS=/,/)"$/p' "$reap" | tr ' \\' '\n\n' | grep -E '^-' | sed 's/)"$//' | sort -u)"
-help_options="$(node --help | awk '/^  -/ && /=\.\.\./ { line=$0; sub(/=\.\.\..*/, "", line); n=split(line, parts, /, */); for (i=1;i<=n;i++) { gsub(/^ +| +$/, "", parts[i]); if (parts[i] ~ /^-[^[]*$/) print parts[i] } }' | sort -u)"
+help_options="$(node --help | awk '/^  -/ { spec = $0; sub(/^ +/, "", spec); split(spec, columns, /  +/); spec = columns[1]; if (spec !~ /[^[]=/) next; sub(/=.*/, "", spec); n = split(spec, parts, /, */); for (i = 1; i <= n; i++) if (parts[i] ~ /^-/) print parts[i] }' | sort -u)"
 missing_options="$(comm -13 <(echo "$listed_options") <(echo "$help_options"))"
 check "every node option that takes a value is listed (node $(node --version))" [ -z "$missing_options" ]
 [ -z "$missing_options" ] || echo "  missing: $missing_options"

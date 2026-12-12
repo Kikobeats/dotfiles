@@ -9,6 +9,7 @@ LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
 
 NODE_VALUE_OPTIONS=" $(printf '%s ' \
   --allow-fs-read --allow-fs-write --bench-isolation --bench-name-pattern \
+  --debug-port --inspect-port \
   --bench-reporter --bench-reporter-destination --bench-samples \
   --bench-warmup --build-sea --build-snapshot-config --conditions \
   --config-file --cpu-prof-dir --cpu-prof-interval --cpu-prof-name \
