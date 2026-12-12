@@ -45,6 +45,29 @@ the tree, since removing it loses nothing. Cached
 clones (`_clone`) are kept for the next review. Run
 `./test/loop-review-prune.sh` to verify.
 
+## Orphaned test cleanup
+
+When a test runner dies before its workers (an agent's 2-minute command
+timeout, a closed terminal, a `SIGKILL`), the workers are reparented to
+launchd and run until reboot. One stuck in a busy loop burns a full core for
+hours. `node --test` sets no timeout by default, so nothing stops it.
+
+A launch agent runs `reap-orphan-tests` every 5 minutes. It kills a process
+only when its parent is launchd, it has run for 30 minutes or more, and it is
+a `node --test` worker, an ava, jest or vitest (tinypool) worker, or a Chrome
+for Testing left by puppeteer. Daemons and test runs whose runner is still
+alive are left alone. Each kill gets `SIGTERM`, then `SIGKILL` after 5
+seconds, and a line in `~/Library/Logs/reap-orphan-tests.log`.
+
+```bash
+reap-orphan-tests --dry-run                  # list what would be killed now
+reap-orphan-tests --older-than 10            # kill orphans older than 10 minutes
+tail -f ~/Library/Logs/reap-orphan-tests.log # what the agent killed
+```
+
+`./sync.sh` loads the agent (`Library/LaunchAgents/com.kikobeats.reap-orphan-tests.plist`).
+Run `./test/reap-orphan-tests.sh` to verify.
+
 ## Skill prefixes
 
 `node skills/index.mjs` adds a prefix to each skill it installs, so Claude Code and

@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+DEFAULT_OLDER_THAN_MINUTES=30
+GRACE_SECONDS=5
+SECONDS_PER_MINUTE=60
+LOG_MAX_LINES=5000
+LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
+
+NODE_WITH_FLAGS='^([^ ]*/)?node( -[^ ]+)*'
+WORKER_SCRIPT='[^ ]*/(ava/lib/worker/base\.js|jest-worker/build/(workers/)?processChild\.js|tinypool/dist/entry/process\.js|vitest/dist/workers/forks\.js)'
+PUPPETEER_CHROME='^/.*/Google Chrome for Testing\.app/Contents/MacOS/Google Chrome for Testing -.*--remote-debugging-(port|pipe)'
+
+export REAP_TEST_PROCESS="$NODE_WITH_FLAGS --test-isolation=process( |\$)|$NODE_WITH_FLAGS $WORKER_SCRIPT( |\$)|$PUPPETEER_CHROME"
+export REAP_SCOPE="${REAP_ORPHAN_TESTS_SCOPE:-}"
+REAP_UID="$(id -u)"
+export REAP_UID
+
+usage() {
+  cat <<EOF
+Usage: reap-orphan-tests [--dry-run] [--older-than MINUTES]
+
+Kills test processes whose runner is gone. When a test runner dies before its
+workers (an agent's command timeout, a closed terminal, a SIGKILL), the workers
+are reparented to launchd and keep running forever. A worker stuck in a busy
+loop then burns a full core until reboot.
+
+A process is reaped only when all of these hold:
+  - it belongs to you and its parent is launchd (pid 1), so no runner waits on it
+  - it has run for at least --older-than minutes (default $DEFAULT_OLDER_THAN_MINUTES)
+  - node runs it as a node --test worker or as an ava, jest or vitest worker,
+    or it is a Chrome for Testing started with remote debugging (puppeteer)
+
+It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. Each kill is appended to
+$LOG
+
+  -n, --dry-run            print what would be killed, kill nothing
+  -o, --older-than MINUTES minimum age, default $DEFAULT_OLDER_THAN_MINUTES
+  -h, --help               show this help
+EOF
+}
+
+orphaned_test_processes() {
+  ps -axo uid=,pid=,ppid=,etime=,command= | awk -v min_age="$1" '
+    function seconds(etime,    days, parts, n) {
+      days = 0
+      if (index(etime, "-")) { split(etime, parts, "-"); days = parts[1]; etime = parts[2] }
+      n = split(etime, parts, ":")
+      if (n == 3) return days * 86400 + parts[1] * 3600 + parts[2] * 60 + parts[3]
+      return days * 86400 + parts[1] * 60 + parts[2]
+    }
+    $1 == ENVIRON["REAP_UID"] && $3 == 1 {
+      command = $0
+      sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", command)
+      age = seconds($4)
+      scope = ENVIRON["REAP_SCOPE"]
+      if (age >= min_age && command ~ ENVIRON["REAP_TEST_PROCESS"] && (scope == "" || index(command, scope)))
+        printf "%s\t%s\t%s\n", $2, age, command
+    }'
+}
+
+is_same_orphan() {
+  ps -o ppid=,command= -p "$1" 2>/dev/null | REAP_EXPECTED_COMMAND="$2" awk '
+    { ppid = $1; command = $0; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "", command) }
+    END { exit !(ppid == 1 && command == ENVIRON["REAP_EXPECTED_COMMAND"]) }'
+}
+
+human_age() {
+  local seconds="$1"
+  if [ "$seconds" -ge 3600 ]; then
+    printf '%dh%02dm' $((seconds / 3600)) $((seconds % 3600 / 60))
+  else
+    printf '%dm' $((seconds / 60))
+  fi
+}
+
+log_kill() {
+  local line
+  line="$(date '+%Y-%m-%dT%H:%M:%S%z') killed pid $1 after $(human_age "$2"): ${3:0:200}"
+  echo "$line"
+  mkdir -p "$(dirname "$LOG")"
+  echo "$line" >>"$LOG"
+}
+
+trim_log() {
+  [ -f "$LOG" ] || return 0
+  [ "$(wc -l <"$LOG")" -gt "$LOG_MAX_LINES" ] || return 0
+  tail -n "$LOG_MAX_LINES" "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+}
+
+main() {
+  local dry_run=false older_than="$DEFAULT_OLDER_THAN_MINUTES"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -n | --dry-run) dry_run=true ;;
+      -o | --older-than)
+        [[ "${2:-}" =~ ^[0-9]+$ ]] || { usage >&2; return 2; }
+        older_than="$2"
+        shift
+        ;;
+      -h | --help) usage; return 0 ;;
+      *) usage >&2; return 2 ;;
+    esac
+    shift
+  done
+
+  local found pid age command
+  found="$(orphaned_test_processes $((older_than * SECONDS_PER_MINUTE)))"
+  [ -n "$found" ] || return 0
+
+  local -a pids=() commands=()
+  while IFS=$'\t' read -r pid age command; do
+    if $dry_run; then
+      echo "would kill pid $pid after $(human_age "$age"): ${command:0:200}"
+    elif kill -TERM "$pid" 2>/dev/null; then
+      log_kill "$pid" "$age" "$command"
+      pids+=("$pid")
+      commands+=("$command")
+    fi
+  done <<<"$found"
+
+  [ "${#pids[@]}" -gt 0 ] || return 0
+  trim_log
+
+  local waited=0 i alive
+  while [ "$waited" -lt "$GRACE_SECONDS" ]; do
+    alive=0
+    for i in "${!pids[@]}"; do is_same_orphan "${pids[$i]}" "${commands[$i]}" && alive=1; done
+    [ "$alive" -eq 0 ] && return 0
+    sleep 1
+    waited=$((waited + 1))
+  done
+  for i in "${!pids[@]}"; do
+    is_same_orphan "${pids[$i]}" "${commands[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
+  done
+}
+
+main "$@"
