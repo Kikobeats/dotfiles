@@ -76,6 +76,14 @@ comes from `~/.cursor/skills-cursor`, and `loop-review` uses it, so keep that fo
 The install skips `/autopilot` when the folder is missing, as on a new Mac without
 Cursor.
 
+`/orca-cli` has no prefix either. `npx skills remove --all` deletes it, because
+`npx skills` does not track it, so the install puts it back afterwards with
+`orca skills install --skill orca-cli`. That command writes the copy your Orca build
+ships to `~/.agents/skills` and links it into each agent it detects, the same way
+Orca's settings do. Add more Orca skills to `ORCA_SKILLS` in
+`skills/orca.mjs`. Run `orca skills list` to see their names. The install skips this
+step when `orca` is not on `PATH`.
+
 Run `./sync.sh` and open a new shell before the first install, because the
 `caveman` fish function depends on these paths and names. Restart Claude
 Code, Codex and grok after each install.

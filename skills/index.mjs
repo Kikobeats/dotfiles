@@ -6,6 +6,7 @@ import { installLinkedSkills } from './linked-skills.mjs'
 import { installMods } from './mods.mjs'
 import { installHooks } from './hooks.mjs'
 import { installPstackPlugin } from './pstack.mjs'
+import { installOrcaSkills } from './orca.mjs'
 import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
 
 const SKILLS = [
@@ -55,6 +56,8 @@ await task('Removing all existing skills', async () => {
 })
 
 await task('Linking local skills', installLinkedSkills)
+
+await task('Installing Orca skills', installOrcaSkills)
 
 await task('Installing Claude Code mods', installMods)
 
