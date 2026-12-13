@@ -35,6 +35,14 @@ main() {
   if [ "$(cat /etc/paths.d/local 2>/dev/null)" != "$HOME/.local/bin" ]; then
     echo "$HOME/.local/bin" | sudo tee /etc/paths.d/local >/dev/null
   fi
+  reaper_label=com.kikobeats.reap-orphan-tests
+  reaper_domain="gui/$(id -u)"
+  launchctl bootout "$reaper_domain/$reaper_label" 2>/dev/null || true
+  for _ in $(seq 1 20); do
+    launchctl print "$reaper_domain/$reaper_label" >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  launchctl bootstrap "$reaper_domain" "$HOME/Library/LaunchAgents/$reaper_label.plist"
   fish
 }
 
