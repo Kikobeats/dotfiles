@@ -1,6 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { dropSection, renderBase, staleRules } from './claude-md.mjs'
+
+test('every rule file shipped in this package is listed, so install links it instead of pruning it', () => {
+  const shipped = readdirSync(join(import.meta.dirname, 'rules')).filter(name => name.endsWith('.md'))
+  assert.ok(shipped.includes('orca.md'))
+  assert.deepEqual(staleRules(shipped), [])
+})
 
 const upstream = [
   '# CLAUDE.md',

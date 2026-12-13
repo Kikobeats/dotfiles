@@ -25,6 +25,7 @@ const REPLACED_SECTIONS = ['## Branching']
 const RULES = [
   'branching.md',
   'clean-code.md',
+  'orca.md',
   'performance.md',
   'pr-review.md'
 ]
