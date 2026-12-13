@@ -37,6 +37,19 @@ test('events we do not hook are left alone', () => {
   assert.deepEqual(mergeHooks({ SessionStart: sessionStart }).SessionStart, sessionStart)
 })
 
+test('async true is dropped, so grok does not report a field it cannot run', () => {
+  const prompt = { hooks: [{ type: 'command', command: 'sh hook.sh', timeout: 10, async: true }] }
+  const saved = { hooks: [{ type: 'command', command: 'sh hook.sh', timeout: 10 }] }
+  const once = mergeHooks({ UserPromptSubmit: [prompt] })
+  assert.deepEqual(once.UserPromptSubmit, [saved])
+  assert.deepEqual(mergeHooks(once), once)
+})
+
+test('async false stays, because grok does not report a value that asks for nothing', () => {
+  const prompt = { hooks: [{ type: 'command', command: 'sh hook.sh', async: false }] }
+  assert.deepEqual(mergeHooks({ UserPromptSubmit: [prompt] }).UserPromptSubmit, [prompt])
+})
+
 test('every hook command points at a file in this repo, quoted so a space in the path survives the shell', () => {
   for (const command of Object.values(HOOKS).flatMap(commands)) {
     const file = scriptOf(command)
