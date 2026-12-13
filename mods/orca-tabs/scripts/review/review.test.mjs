@@ -719,6 +719,11 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
   })
   assert.equal(result.ok, true)
   assert.match(result.message, / It is not labeled rev: dotfiles#27: terminal_handle_stale\.$/)
+  const multiline = review({
+    renameTab: () => ({ ok: false, error: { message: 'first\nsecond' } })
+  })
+  assert.doesNotMatch(multiline.message, /\n/)
+  assert.match(multiline.message, /^Started .* It is not labeled rev: dotfiles#27: first second\.$/)
   const noHandle = review({ launch: () => ({ ok: true }) })
   assert.match(noHandle.message, /It is not labeled rev: dotfiles#27: Orca did not return the tab handle\.$/)
 })

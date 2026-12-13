@@ -150,7 +150,7 @@ const labelReview = ({ url, handle, tree, renameTab, nameWorkspace }) => {
     handle ? renameTab({ handle, title }) : { ok: false, error: { message: 'Orca did not return the tab handle' } },
     ...(tree ? [nameWorkspace({ tree, title })] : [])
   ].filter(reply => !reply.ok)
-  return failures.length ? ` It is not labeled ${title}: ${failures.map(orcaReason).join('; ')}.` : ''
+  return failures.length ? ` It is not labeled ${title}: ${failures.map(reply => oneLine(orcaReason(reply))).join('; ')}.` : ''
 }
 
 const gitOr = (args, cwd) => {
