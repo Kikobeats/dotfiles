@@ -11,6 +11,8 @@ import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview,
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const origin = 'git@github.com:Kikobeats/dotfiles.git'
+const LAUNCHED = { ok: true, result: { outcome: { handle: 'term_1' } } }
+const ORCA_OK = JSON.stringify(LAUNCHED)
 
 const review = (over = {}) =>
   startReview({
@@ -21,7 +23,7 @@ const review = (over = {}) =>
     worktree: () => ({ ok: true }),
     trees: () => [],
     create: () => assert.fail('created'),
-    launch: () => ({ ok: true }),
+    launch: () => LAUNCHED,
     ...over
   })
 
@@ -87,8 +89,8 @@ test('every orca failure stops with its reason on one line', t => {
     ['echo Starting...; echo "Orca is not running" >&2; exit 1', 'cannot reach Orca: Orca is not running'],
     [`echo '{"ok":false,"error":{"code":"selector_not_found","message":"selector_not_found"}}'; exit 1`, `${here} is not open in Orca`],
     ['echo null', 'cannot reach Orca: unexpected reply from orca'],
-    [`case "$1" in worktree) echo '{"ok":true}';; *) echo 'null';; esac`, 'orca agent launch failed: unexpected reply from orca'],
-    [`case "$1" in worktree) echo '{"ok":true}';; *) printf '%s' '{"ok":false,"error":{"message":"first\\nsecond"}}';; esac`, 'orca agent launch failed: first second']
+    [`case "$1" in worktree) echo '${ORCA_OK}';; *) echo 'null';; esac`, 'orca agent launch failed: unexpected reply from orca'],
+    [`case "$1" in worktree) echo '${ORCA_OK}';; *) printf '%s' '{"ok":false,"error":{"message":"first\\nsecond"}}';; esac`, 'orca agent launch failed: first second']
   ]
   for (const [body, line] of cases) {
     fake('orca', body)
@@ -128,7 +130,7 @@ test('a gitlab url of another repo is read inside its checkout, past a deleted o
   writeFileSync(list, JSON.stringify({ ok: true, result: { worktrees } }))
   const mr = { web_url: GITLAB, state: 'opened', source_branch: 'master', source_project_id: 1, target_project_id: 1 }
   fake('glab', `echo "glab in $PWD" >> '${log}'; echo '${JSON.stringify(mr)}'`)
-  fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
+  fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '${ORCA_OK}';; esac`)
   const result = run(here, GITLAB)
   assert.equal(result.stderr, '')
   assert.equal(result.stdout, `Started /microlink-loop-review ${GITLAB} in a claude tab in Orca, in ${api}.\n`)
@@ -150,7 +152,7 @@ for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed 
     result: { worktrees: [tree(here, 'master', true), tree(main, 'master', true), tree(feature, 'fix-login', false)] }
   }))
   fake('gh', `echo "gh in $PWD" >> '${log}'; echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'fix-login', isCrossRepository: false })}'`)
-  fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '{"ok":true}';; esac`)
+  fake('orca', `echo "orca $*" >> '${log}'; case "$1 $2" in "worktree list") cat '${list}';; *) echo '${ORCA_OK}';; esac`)
   fake('grok', `echo "grok $*" >> '${log}'`)
   const result = runAs(agent, here, `${GITHUB}/files`)
   assert.equal(result.stderr, '')
@@ -158,6 +160,8 @@ for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed 
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, new RegExp(`gh in ${main}\\n`))
   assert.match(calls, new RegExp(`orca agent launch --agent ${agent} --worktree path:${feature} `))
+  assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
+  assert.doesNotMatch(calls, /orca worktree set /)
   const trust = `grok --trust --cwd ${feature} models\n`
   if (agent === 'grok') assert.ok(calls.indexOf(trust) !== -1 && calls.indexOf(trust) < calls.indexOf('orca agent launch'), calls)
   else assert.doesNotMatch(calls, /^grok /m)
@@ -168,7 +172,7 @@ test('a grok review that cannot trust its folder stops before launching', t => {
   const here = checkout('dotfiles', origin)
   const log = join(dir, 'calls')
   fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
-  fake('orca', `echo "orca $*" >> '${log}'; echo '{"ok":true}'`)
+  fake('orca', `echo "orca $*" >> '${log}'; echo '${ORCA_OK}'`)
   fake('grok', 'echo "not signed in" >&2; exit 1')
   const result = runAs('grok', here, GITHUB)
   assert.equal(result.status, 1)
@@ -462,7 +466,7 @@ test('a worktree is created from the main tree on the branch, linked to its pull
       return { ok: true, result: { worktree } }
     }
   })
-  assert.deepEqual(result, { ok: true, path: '/trees/review-2097' })
+  assert.deepEqual(result, { ok: true, path: '/trees/review-2097', created: true })
   assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
   assert.deepEqual(calls.slice(-2), [
     ['/trees/review-2097', 'config', 'branch.fix.remote', 'upstream'],
@@ -622,8 +626,8 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
     'case "$1 $2" in',
     `"worktree list") echo '${list}';;`,
     `"worktree create") git -C '${repo}' worktree add -q '${made}' fix && echo '{"ok":true,"result":{"worktree":{"path":"${made}","branch":"refs/heads/fix"}}}';;`,
-    `"worktree show") case "$4" in *stale) echo '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1;; *) echo '{"ok":true}';; esac;;`,
-    `*) echo '{"ok":true}';;`,
+    `"worktree show") case "$4" in *stale) echo '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1;; *) echo '${ORCA_OK}';; esac;;`,
+    `*) echo '${ORCA_OK}';;`,
     'esac'
   ].join('\n'))
   const result = run(repo, GITHUB)
@@ -634,6 +638,8 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, /orca worktree create --repo path:\S+\/repo --name review-27 --no-parent --base-branch origin\/fix --branch fix --pr 27 --setup skip --json\n/)
   assert.match(calls, new RegExp(`orca agent launch --agent claude --worktree path:${made} `))
+  assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
+  assert.match(calls, new RegExp(`orca worktree set --worktree path:${made} --display-name rev: dotfiles#27 --json\n`))
 
   sh(made, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'unpushed')
   sh(repo, 'worktree', 'remove', '--force', made)
@@ -686,4 +692,41 @@ test('a branch checked out after the holder check is never moved under that work
   assert.deepEqual(result, { ok: false, message: 'cannot move local fix up to origin: it changed or was checked out meanwhile' })
   assert.equal(sh(other, 'rev-parse', 'HEAD'), before)
   assert.equal(sh(repo, 'rev-parse', 'refs/heads/fix'), before)
+})
+
+test('the review tab is titled rev: with the repo and number, and only a worktree made for it is renamed too', () => {
+  const renamed = []
+  const named = []
+  const renameTab = spec => renamed.push(spec) && { ok: true }
+  const nameWorkspace = spec => named.push(spec) && { ok: true }
+  review({ renameTab, nameWorkspace })
+  assert.deepEqual(renamed, [{ handle: 'term_1', title: 'rev: dotfiles#27' }])
+  assert.deepEqual(named, [])
+  review({
+    currentBranch: 'master',
+    pull: () => ({ url: GITHUB, open: true, branch: 'fix' }),
+    trees: () => [],
+    create: () => ({ ok: true, path: '/trees/review-27', created: true }),
+    renameTab,
+    nameWorkspace
+  })
+  assert.deepEqual(named, [{ tree: '/trees/review-27', title: 'rev: dotfiles#27' }])
+})
+
+test('a review that starts but cannot be labeled still succeeds and says why', () => {
+  const result = review({
+    renameTab: () => ({ ok: false, error: { message: 'terminal_handle_stale' } })
+  })
+  assert.equal(result.ok, true)
+  assert.match(result.message, / It is not labeled rev: dotfiles#27: terminal_handle_stale\.$/)
+  const multiline = review({
+    renameTab: () => ({ ok: false, error: { message: 'first\nsecond' } })
+  })
+  assert.doesNotMatch(multiline.message, /\n/)
+  assert.match(multiline.message, /^Started .* It is not labeled rev: dotfiles#27: first second\.$/)
+  const numeric = review({ renameTab: () => ({ ok: false, error: { message: 42 } }) })
+  assert.equal(numeric.ok, true)
+  assert.match(numeric.message, /It is not labeled rev: dotfiles#27: 42\.$/)
+  const noHandle = review({ launch: () => ({ ok: true }) })
+  assert.match(noHandle.message, /It is not labeled rev: dotfiles#27: Orca did not return the tab handle\.$/)
 })

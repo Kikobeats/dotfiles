@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 
-import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
@@ -111,7 +111,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch }) => {
+export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -140,7 +140,17 @@ export const startReview = ({ agent, target = null, tree, currentBranch = null, 
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
   const reply = launch({ agent, url, tree: reviewTree })
   if (!reply.ok) return { ok: false, message: `orca agent launch failed: ${orcaReason(reply)}` }
-  return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.` }
+  const unlabeled = labelReview({ url, handle: reply.result?.outcome?.handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
+  return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
+}
+
+const labelReview = ({ url, handle, tree, renameTab, nameWorkspace }) => {
+  const title = reviewTitle(url)
+  const failures = [
+    handle ? renameTab({ handle, title }) : { ok: false, error: { message: 'Orca did not return the tab handle' } },
+    ...(tree ? [nameWorkspace({ tree, title })] : [])
+  ].filter(reply => !reply.ok)
+  return failures.length ? ` It is not labeled ${title}: ${failures.map(reply => oneLine(String(orcaReason(reply)))).join('; ')}.` : ''
 }
 
 const gitOr = (args, cwd) => {
@@ -213,10 +223,18 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, git = 
   const tracking = [['remote', remote], ['merge', `refs/heads/${branch}`]]
   const tracks = tracking.every(([key, value]) => git(['config', `branch.${branch}.${key}`, value], created.path) !== null)
   if (!tracks) return { ok: false, message: `${created.path} is on ${branch} but cannot track ${remote}/${branch}` }
-  return { ok: true, path: created.path }
+  return { ok: true, path: created.path, created: true }
 }
 
 const orca = (failure, args) => attempt(() => readOrca(run, args), failure)
+
+const orcaOr = args => {
+  try {
+    return readOrca(run, args)
+  } catch (error) {
+    return { ok: false, error: { message: failureLine(error) } }
+  }
+}
 
 const trustFolder = spec => {
   const args = folderTrustArgs(spec)
@@ -255,7 +273,9 @@ export const main = agent => {
     launch: spec => {
       trustFolder(spec)
       return orca('orca agent launch failed', launchArgs(spec))
-    }
+    },
+    renameTab: spec => orcaOr(renameTabArgs(spec)),
+    nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))
   })
   if (!result.ok) fail(result.message)
   console.log(result.message)

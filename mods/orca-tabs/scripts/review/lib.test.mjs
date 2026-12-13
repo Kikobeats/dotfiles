@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, pullRequestRepo, remoteRepo, reviewPrompt } from './lib.mjs'
+import { folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
@@ -49,4 +49,12 @@ test('the review is the prompt typed by hand, in a focused terminal tab of the c
 test('only grok trusts the review folder before launch, without starting a session', () => {
   assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
   assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
+})
+
+test('a review is titled rev: with the repo name and pull request number, on github and gitlab', () => {
+  assert.equal(reviewTitle(GITHUB), 'rev: dotfiles#27')
+  assert.equal(reviewTitle(GITLAB), 'rev: api#2097')
+  assert.equal(reviewTitle('https://gitlab.com/group/sub/project/-/merge_requests/1'), 'rev: project#1')
+  assert.deepEqual(renameTabArgs({ handle: 'term_1', title: 'rev: api#2097' }), ['terminal', 'rename', '--terminal', 'term_1', '--title', 'rev: api#2097', '--json'])
+  assert.deepEqual(nameWorkspaceArgs({ tree: '/trees/review-2097', title: 'rev: api#2097' }), ['worktree', 'set', '--worktree', 'path:/trees/review-2097', '--display-name', 'rev: api#2097', '--json'])
 })

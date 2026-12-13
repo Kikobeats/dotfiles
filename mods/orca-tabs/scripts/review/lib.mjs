@@ -31,6 +31,12 @@ export const folderTrustArgs = ({ agent, tree }) => FOLDER_TRUST[agent]?.(tree) 
 
 export const reviewPrompt = url => `/microlink-loop-review ${url}`
 
+export const reviewTitle = url => `rev: ${pullRequestRepo(url)?.split('/').pop()}#${pullRequestNumber(url)}`
+
+export const renameTabArgs = ({ handle, title }) => ['terminal', 'rename', '--terminal', handle, '--title', title, '--json']
+
+export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
+
 export const launchArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
   '--agent', agent,
