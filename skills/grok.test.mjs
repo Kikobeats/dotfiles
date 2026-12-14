@@ -91,6 +91,19 @@ test('a multiline dotted value does not take the flag on its next line', () => {
   )
 })
 
+test('a triple quote after a closed string opens a multiline string', () => {
+  const basic = 'prefix = "ok" note = """\n[features]\ndock = false\n"""\n[ui]\nx = 1\n'
+  assert.equal(
+    enableCursorHookEntries(basic),
+    'prefix = "ok" note = """\n[features]\ndock = false\n"""\n[ui]\nx = 1\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  const literal = "prefix = 'ok' note = '''\n[features]\ndock = false\n'''\n[ui]\nx = 1\n"
+  assert.equal(
+    enableCursorHookEntries(literal),
+    "prefix = 'ok' note = '''\n[features]\ndock = false\n'''\n[ui]\nx = 1\n\n[features]\ncursor_hook_entries = true\n"
+  )
+})
+
 test('an escaped triple quote inside a dotted value is not where the flag goes', () => {
   const existing = 'features.dock = """\nsay \\"\\"\\"\n"""\n'
   assert.equal(
