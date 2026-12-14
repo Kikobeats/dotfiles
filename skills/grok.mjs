@@ -5,7 +5,7 @@ import { dirname, join } from 'path'
 const HOME = os.homedir()
 const CONFIG = join(HOME, '.grok', 'config.toml')
 const NAME = String.raw`features|"features"|'features'`
-const TABLE_HEADER = /^\s*\[[\s\[]*[^\]]+\]\]?\s*(?:#.*)?$/
+const TABLE_HEADER = /^\s*\[\[?\s*[A-Za-z_"'][^\]\n,]*\]\]?\s*(?:#.*)?$/
 const FEATURES_HEADER = new RegExp(String.raw`^\s*\[\s*(?:${NAME})\s*\]\s*(?:#.*)?$`)
 const KEY_LINE = /^(\s*)cursor_hook_entries\s*=\s*(\S+)/
 const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*cursor_hook_entries\s*=\s*(\S+)`)
@@ -18,6 +18,34 @@ const homePath = path => path.replace(HOME, '~')
 
 const withTrailingNewline = (lines, newline) => [...lines, ''].join(newline)
 
+const oddTriple = line => {
+  let index = 0
+  let quote = null
+  let opened = null
+  while (index < line.length) {
+    const character = line[index]
+    if (quote) {
+      if (character === '\\' && quote === '"') {
+        index += 2
+        continue
+      }
+      if (character === quote) quote = null
+      index += 1
+      continue
+    }
+    if (character === '#') break
+    const triple = line.slice(index, index + 3)
+    if (triple === '"""' || triple === "'''") {
+      opened = opened ? null : triple
+      index += 3
+      continue
+    }
+    if (character === '"' || character === "'") quote = character
+    index += 1
+  }
+  return opened
+}
+
 const withoutMultilineStrings = lines => {
   const visible = []
   let delimiter = null
@@ -27,9 +55,9 @@ const withoutMultilineStrings = lines => {
       if ((line.split(delimiter).length - 1) % 2 === 1) delimiter = null
       continue
     }
-    const opening = line.match(/'''|"""/)
-    if (opening && (line.split(opening[0]).length - 1) % 2 === 1) {
-      delimiter = opening[0]
+    const opened = oddTriple(line)
+    if (opened) {
+      delimiter = opened
       visible.push('')
       continue
     }
@@ -49,17 +77,20 @@ const insertInSection = (lines, start, end) => {
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
 
+const INLINE_KEY = /(?:cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries')\s*=\s*[^,\s}]+/
+
 const enableInline = (lines, index, match) => {
-  if (/\bcursor_hook_entries\s*=/.test(match[2])) {
-    if (!/cursor_hook_entries\s*=\s*true\b/.test(match[2])) {
-      lines[index] = lines[index].replace(
-        /cursor_hook_entries\s*=\s*[^,\s}]+/,
-        'cursor_hook_entries = true'
-      )
+  if (INLINE_KEY.test(match[2])) {
+    if (!/(?:cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries')\s*=\s*true\b/.test(match[2])) {
+      lines[index] = lines[index].replace(INLINE_KEY, 'cursor_hook_entries = true')
     }
     return
   }
-  lines[index] = lines[index].replace('{', '{ cursor_hook_entries = true,')
+  const body = match[2].trim()
+  lines[index] =
+    body === ''
+      ? lines[index].replace(/\{\s*\}/, '{ cursor_hook_entries = true }')
+      : lines[index].replace('{', '{ cursor_hook_entries = true,')
 }
 
 export const enableCursorHookEntries = text => {

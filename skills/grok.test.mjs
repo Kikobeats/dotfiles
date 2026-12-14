@@ -130,6 +130,31 @@ test('replaceFile keeps a symlink and the target mode', async () => {
   }
 })
 
+test('a triple quote in a comment does not hide the features table', () => {
+  const existing = '# note """\n[features]\ndock = false\n'
+  assert.equal(enableCursorHookEntries(existing), '# note """\n[features]\ndock = false\ncursor_hook_entries = true\n')
+})
+
+test('a nested array value does not end the features table', () => {
+  const existing = '[features]\ndock = false\nitems = [\n[[1, 2]]\n]\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    '[features]\ndock = false\nitems = [\n[[1, 2]]\n]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('an empty inline features table has no trailing comma', () => {
+  assert.equal(enableCursorHookEntries('features = {}\n'), 'features = { cursor_hook_entries = true }\n')
+  assert.equal(enableCursorHookEntries('features = { }\n'), 'features = { cursor_hook_entries = true }\n')
+})
+
+test('a quoted inline key is updated instead of duplicated', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { "cursor_hook_entries" = false }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+})
+
 test('a comment that mentions the key is not treated as the setting', () => {
   const existing = '[features]\n# cursor_hook_entries = false\n'
   assert.equal(
