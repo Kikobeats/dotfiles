@@ -59,6 +59,12 @@ const oddTriple = line => {
   return null
 }
 
+const untilMultiline = line => {
+  const opened = oddTriple(line)
+  if (!opened) return { text: line, delimiter: null }
+  return { text: line.slice(0, opened.at), delimiter: opened.delimiter }
+}
+
 const withoutMultilineStrings = lines => {
   const visible = []
   let delimiter = null
@@ -70,24 +76,14 @@ const withoutMultilineStrings = lines => {
         continue
       }
       const closed = delimiter
-      delimiter = null
-      const tail = line.slice(closeAt + closed.length)
-      const opened = oddTriple(tail)
-      if (opened) {
-        delimiter = opened.delimiter
-        visible.push(tail.slice(0, opened.at))
-        continue
-      }
-      visible.push(tail)
+      const shown = untilMultiline(line.slice(closeAt + closed.length))
+      delimiter = shown.delimiter
+      visible.push(shown.text)
       continue
     }
-    const opened = oddTriple(line)
-    if (opened) {
-      delimiter = opened.delimiter
-      visible.push(line.slice(0, opened.at))
-      continue
-    }
-    visible.push(line)
+    const shown = untilMultiline(line)
+    delimiter = shown.delimiter
+    visible.push(shown.text)
   }
   return visible
 }
