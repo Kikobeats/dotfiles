@@ -45,6 +45,11 @@ test('async true is dropped, so grok does not report a field it cannot run', () 
   assert.deepEqual(mergeHooks(once), once)
 })
 
+test('async true on another event stays, so Claude still runs that hook in the background', () => {
+  const edit = { hooks: [{ type: 'command', command: 'sh other.sh', async: true }] }
+  assert.deepEqual(mergeHooks({ PostToolUse: [edit] }).PostToolUse[0], edit)
+})
+
 test('async false stays, because grok does not report a value that asks for nothing', () => {
   const prompt = { hooks: [{ type: 'command', command: 'sh hook.sh', async: false }] }
   assert.deepEqual(mergeHooks({ UserPromptSubmit: [prompt] }).UserPromptSubmit, [prompt])

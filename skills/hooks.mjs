@@ -49,7 +49,8 @@ const forGrok = entries =>
 export const mergeHooks = (existing = {}, ours = HOOKS) => {
   const merged = {}
   for (const event of new Set([...Object.keys(existing), ...Object.keys(ours)])) {
-    const entries = forGrok([...withoutOurs(existing[event] ?? []), ...(ours[event] ?? [])])
+    const combined = [...withoutOurs(existing[event] ?? []), ...(ours[event] ?? [])]
+    const entries = event === 'UserPromptSubmit' ? forGrok(combined) : combined
     if (entries.length) merged[event] = entries
   }
   return merged
