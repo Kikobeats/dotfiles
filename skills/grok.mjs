@@ -167,7 +167,7 @@ const enableInline = (lines, index, match) => {
 export const enableCursorHookEntries = text => {
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
   const newline = source.includes('\r\n') ? '\r\n' : '\n'
-  const lines = source === '' ? [] : source.split(/\r?\n/)
+  const lines = source.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
   const visible = withoutMultilineStrings(lines)
 

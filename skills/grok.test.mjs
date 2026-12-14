@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { enableCursorHookEntries, installGrokConfig, replaceFile } from './grok.mjs'
 
@@ -372,6 +372,23 @@ test('a missing config file is created, and an unchanged one is not rewritten', 
   } finally {
     console.log = original
     await rm(dir, { recursive: true })
+  }
+})
+
+test('a config under the home directory is reported with a tilde', async () => {
+  const file = join(homedir(), '.grok', `loop-review-${process.pid}.toml`)
+  let title = ''
+  try {
+    await installGrokConfig({
+      path: file,
+      task: async (name, fn) => {
+        title = name
+        await fn({ setOutput() {} })
+      }
+    })
+    assert.match(title, /~\/\.grok\/loop-review-/)
+  } finally {
+    await rm(file, { force: true })
   }
 })
 
