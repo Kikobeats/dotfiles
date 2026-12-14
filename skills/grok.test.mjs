@@ -120,6 +120,79 @@ test('a dotted key opened from a string closer does not take the flag inside it'
   )
 })
 
+test('a quote inside a same-line multiline string does not move the flag', () => {
+  const basic = '[features]\ndock = false\nnote = """ " ] " """\n[ui]\nscreen = 1\n'
+  assert.equal(
+    enableCursorHookEntries(basic),
+    '[features]\ndock = false\nnote = """ " ] " """\ncursor_hook_entries = true\n[ui]\nscreen = 1\n'
+  )
+  const literal = "[features]\ndock = false\nnote = ''' ' ] ' '''\n[-ui]\nx = 1\n"
+  assert.equal(
+    enableCursorHookEntries(literal),
+    "[features]\ndock = false\nnote = ''' ' ] ' '''\ncursor_hook_entries = true\n[-ui]\nx = 1\n"
+  )
+})
+
+test('numeric, dashed, and comma-quoted headers end the features table', () => {
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n[123]\nx = 1\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n[123]\nx = 1\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n[-ui]\nx = 1\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n[-ui]\nx = 1\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n["ui,display"]\nx = 1\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n["ui,display"]\nx = 1\n'
+  )
+})
+
+test('a features name inside an array is not a table', () => {
+  assert.equal(
+    enableCursorHookEntries('items = [\n["features"]\n]\n'),
+    'items = [\n["features"]\n]\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('items = [\n[["features"]]\n]\n'),
+    'items = [\n[["features"]]\n]\n\n[features]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('an array of tables under features still gets the flag', () => {
+  assert.equal(
+    enableCursorHookEntries('[[features.rules]]\nname = "x"\n'),
+    '[[features.rules]]\nname = "x"\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.throws(() => enableCursorHookEntries('[[features]]\nname = "x"\n'), /array of tables/)
+})
+
+test('a dotted array value does not take the flag inside it', () => {
+  const existing = 'features.items = [\n"x"\n]\n'
+  const once = enableCursorHookEntries(existing)
+  assert.equal(once, 'features.items = [\n"x"\n]\nfeatures.cursor_hook_entries = true\n')
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries('features.items = [\n"x"\n'),
+    'features.cursor_hook_entries = true\nfeatures.items = [\n"x"\n'
+  )
+})
+
+test('an inline flag is only the key, not a longer name or a string', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { my_cursor_hook_entries = false }\n'),
+    'features = { cursor_hook_entries = true, my_cursor_hook_entries = false }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { note = "cursor_hook_entries = false" }\n'),
+    'features = { cursor_hook_entries = true, note = "cursor_hook_entries = false" }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { my_cursor_hook_entries = true, cursor_hook_entries = false }\n'),
+    'features = { my_cursor_hook_entries = true, cursor_hook_entries = true }\n'
+  )
+})
+
 test('an unclosed dotted value does not take the flag on its next line', () => {
   assert.equal(
     enableCursorHookEntries('features.dock = """\nstill open\n'),

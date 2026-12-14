@@ -6,7 +6,12 @@ const HOME = os.homedir()
 const CONFIG = join(HOME, '.grok', 'config.toml')
 const NAME = String.raw`features|"features"|'features'`
 const KEY = String.raw`cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries'`
-const TABLE_HEADER = /^\s*\[\[?\s*[A-Za-z_"'][^\]\n,]*\]\]?\s*(?:#.*)?$/
+const BARE_KEY = String.raw`[A-Za-z0-9_-]+`
+const QUOTED_KEY = String.raw`"(?:\\.|[^"\\\n])*"|'(?:[^'\n])*'`
+const TOML_KEY = String.raw`(?:${BARE_KEY}|${QUOTED_KEY})`
+const TABLE_HEADER = new RegExp(
+  String.raw`^\s*\[\[?\s*${TOML_KEY}(?:\s*\.\s*${TOML_KEY})*\s*\]\]?\s*(?:#.*)?$`
+)
 const FEATURES_HEADER = new RegExp(String.raw`^\s*\[\s*(?:${NAME})\s*\]\s*(?:#.*)?$`)
 const KEY_LINE = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*(\S+)`)
 const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=\s*(\S+)`)
@@ -15,7 +20,7 @@ const OPEN_KEY = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*$`)
 const DOTTED_FEATURE = new RegExp(String.raw`^\s*(?:${NAME})\s*\.`)
 const INLINE_FEATURE = new RegExp(String.raw`^(\s*)(?:${NAME})\s*=\s*\{(.*)\}\s*(?:#.*)?$`)
 const FEATURES_ASSIGN = new RegExp(String.raw`^\s*(?:${NAME})\s*=`)
-const ARRAY_FEATURES = new RegExp(String.raw`^\s*\[\[\s*(?:${NAME})(?:\s*\.|\s*\])`)
+const ARRAY_FEATURES = new RegExp(String.raw`^\s*\[\[\s*(?:${NAME})\s*\]\]\s*(?:#.*)?$`)
 
 const homePath = path => path.replace(HOME, '~')
 
@@ -112,11 +117,19 @@ const replaceOpenValue = (lines, opened, index, match, key) => {
   return true
 }
 
-const insertBesideDotted = (lines, opened, index) => {
+const insertBesideDotted = (lines, visible, opened, index) => {
   const delimiter = opened[index]
-  if (!delimiter) return index + 1
-  const end = closingLine(lines, index, delimiter)
-  return end === -1 ? index : end + 1
+  if (delimiter) {
+    const end = closingLine(lines, index, delimiter)
+    return end === -1 ? index : end + 1
+  }
+  let depth = bracketDelta(visible[index])
+  if (depth <= 0) return index + 1
+  for (let cursor = index + 1; cursor < visible.length; cursor++) {
+    depth += bracketDelta(visible[cursor])
+    if (depth <= 0) return cursor + 1
+  }
+  return index
 }
 
 const rejectOpenValue = () => {
@@ -153,6 +166,12 @@ const bracketDelta = line => {
       continue
     }
     if (character === '#') break
+    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
+      const delimiter = line.slice(index, index + 3)
+      const closeAt = closingAt(line, index + 3, delimiter)
+      index = closeAt === -1 ? line.length : closeAt + 3
+      continue
+    }
     if (character === '"' || character === "'") {
       quote = character
       index += 1
@@ -174,6 +193,15 @@ const tableFrom = (visible, from) => {
   return visible.length
 }
 
+const indexAtDepth = (visible, pattern) => {
+  let depth = 0
+  for (let index = 0; index < visible.length; index++) {
+    if (depth === 0 && pattern.test(visible[index])) return index
+    depth += bracketDelta(visible[index])
+  }
+  return -1
+}
+
 const setKey = (lines, index, match, key) => {
   if (match[2] === 'true') return
   lines[index] = `${match[1]}${key} = true`
@@ -185,13 +213,13 @@ const insertInSection = (lines, start, end) => {
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
 
-const INLINE_KEY = new RegExp(String.raw`(?:${KEY})\s*=\s*[^,\s}]+`)
-const INLINE_TRUE = new RegExp(String.raw`(?:${KEY})\s*=\s*true\b`)
+const INLINE_KEY = new RegExp(String.raw`([{,])(\s*)(?:${KEY})\s*=\s*[^,\s}]+`)
+const INLINE_TRUE = new RegExp(String.raw`([{,])(\s*)(?:${KEY})\s*=\s*true\b`)
 
 const enableInline = (lines, index, match) => {
-  if (INLINE_KEY.test(match[2])) {
-    if (!INLINE_TRUE.test(match[2])) {
-      lines[index] = lines[index].replace(INLINE_KEY, 'cursor_hook_entries = true')
+  if (INLINE_KEY.test(lines[index])) {
+    if (!INLINE_TRUE.test(lines[index])) {
+      lines[index] = lines[index].replace(INLINE_KEY, '$1$2cursor_hook_entries = true')
     }
     return
   }
@@ -209,7 +237,7 @@ export const enableCursorHookEntries = text => {
   if (lines.at(-1) === '') lines.pop()
   const { visible, opened } = withoutMultilineStrings(lines)
 
-  const start = visible.findIndex(line => FEATURES_HEADER.test(line))
+  const start = indexAtDepth(visible, FEATURES_HEADER)
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
     const keys = indexesMatching(visible, start + 1, end, line => KEY_LINE.test(line))
@@ -225,7 +253,7 @@ export const enableCursorHookEntries = text => {
     return withTrailingNewline(lines, newline)
   }
 
-  if (visible.some(line => ARRAY_FEATURES.test(line))) {
+  if (indexAtDepth(visible, ARRAY_FEATURES) !== -1) {
     throw new Error('config.toml defines features as an array of tables, so the flag was not written')
   }
   const rootEnd = tableFrom(visible, 0)
@@ -248,7 +276,11 @@ export const enableCursorHookEntries = text => {
     if (DOTTED_FEATURE.test(visible[index])) lastFeatureKey = index
   }
   if (lastFeatureKey !== -1) {
-    lines.splice(insertBesideDotted(lines, opened, lastFeatureKey), 0, 'features.cursor_hook_entries = true')
+    lines.splice(
+      insertBesideDotted(lines, visible, opened, lastFeatureKey),
+      0,
+      'features.cursor_hook_entries = true'
+    )
     return withTrailingNewline(lines, newline)
   }
 
