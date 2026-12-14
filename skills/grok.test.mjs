@@ -173,6 +173,10 @@ test('an unclosed or trailing multiline flag is rejected', () => {
     /cannot update safely/
   )
   assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries = """\nx\n'),
+    /cannot update safely/
+  )
+  assert.throws(
     () => enableCursorHookEntries('[features]\ncursor_hook_entries = """\nfalse\n'),
     /cannot update safely/
   )
