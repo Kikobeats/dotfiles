@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { enableCursorHookEntries } from './grok.mjs'
+import { mkdtemp, lstat, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { enableCursorHookEntries, replaceFile } from './grok.mjs'
 
 test('a missing config gains the features table', () => {
   assert.equal(enableCursorHookEntries(''), '[features]\ncursor_hook_entries = true\n')
@@ -68,6 +71,63 @@ test('another dotted features key gets the flag beside it', () => {
   const once = enableCursorHookEntries(existing)
   assert.equal(once, 'features.dock = false\nfeatures.cursor_hook_entries = true\n[models]\nid = "grok"\n')
   assert.equal(enableCursorHookEntries(once), once)
+})
+
+test('an array table ends the features section', () => {
+  const existing = '[features]\ndock = false\n[[models]]\nname = "x"\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    '[features]\ndock = false\ncursor_hook_entries = true\n[[models]]\nname = "x"\n'
+  )
+})
+
+test('spaced and quoted dotted keys are updated in place', () => {
+  assert.equal(
+    enableCursorHookEntries('features . cursor_hook_entries = false\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('"features".cursor_hook_entries = false\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+})
+
+test('a one-line inline features table is updated in place', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = false, dock = false }\n'),
+    'features = { cursor_hook_entries = true, dock = false }\n'
+  )
+  const added = enableCursorHookEntries('features = { dock = false }\n')
+  assert.match(added, /cursor_hook_entries = true/)
+  assert.doesNotMatch(added, /^\[features\]/m)
+})
+
+test('a header inside a multiline string is not edited', () => {
+  const existing = 'note = """\n[features]\n"""\n[models]\nid = "grok"\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'note = """\n[features]\n"""\n[models]\nid = "grok"\n\n[features]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('an array of features tables is refused instead of rewritten', () => {
+  assert.throws(() => enableCursorHookEntries('[[features]]\nname = "x"\n'), /array of tables/)
+})
+
+test('replaceFile keeps a symlink and the target mode', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  try {
+    const target = join(dir, 'real.toml')
+    const link = join(dir, 'config.toml')
+    await writeFile(target, 'old\n', { mode: 0o600 })
+    await symlink(target, link)
+    await replaceFile(link, 'new\n')
+    assert.equal(await readFile(target, 'utf8'), 'new\n')
+    assert.equal((await lstat(link)).isSymbolicLink(), true)
+    assert.equal((await stat(target)).mode & 0o777, 0o600)
+  } finally {
+    await rm(dir, { recursive: true })
+  }
 })
 
 test('a comment that mentions the key is not treated as the setting', () => {
