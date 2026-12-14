@@ -108,13 +108,6 @@ const bracketDelta = line => {
       continue
     }
     if (character === '#') break
-    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
-      const delimiter = line.slice(index, index + 3)
-      const closeAt = closingAt(line, index + 3, delimiter)
-      if (closeAt === -1) return depth
-      index = closeAt + 3
-      continue
-    }
     if (character === '"' || character === "'") {
       quote = character
       index += 1

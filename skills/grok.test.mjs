@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { enableCursorHookEntries, installGrokConfig, replaceFile } from './grok.mjs'
@@ -301,6 +301,59 @@ test('a features value that is not an inline table is refused', () => {
   assert.throws(() => enableCursorHookEntries("'features' = []\n"), /cannot update safely/)
 })
 
+test('a header inside a literal multiline string is not edited', () => {
+  const existing = "note = '''\n[features]\ndock = false\n'''\n[ui]\nx = 1\n"
+  assert.equal(
+    enableCursorHookEntries(existing),
+    "note = '''\n[features]\ndock = false\n'''\n[ui]\nx = 1\n\n[features]\ncursor_hook_entries = true\n"
+  )
+})
+
+test('a bracket inside a literal string does not open an array', () => {
+  const multiline = "[features]\nnote = '''['''\n['ui']\nscreen = 1\n"
+  assert.equal(
+    enableCursorHookEntries(multiline),
+    "[features]\nnote = '''['''\ncursor_hook_entries = true\n['ui']\nscreen = 1\n"
+  )
+  const quoted = "[features]\nnote = '['\n['ui']\nscreen = 1\n"
+  assert.equal(
+    enableCursorHookEntries(quoted),
+    "[features]\nnote = '['\ncursor_hook_entries = true\n['ui']\nscreen = 1\n"
+  )
+})
+
+test('a basic triple quote inside a literal string does not hide the next table', () => {
+  const existing = "note = 'say \"\"\" hello'\n[features]\ndock = false\n"
+  assert.equal(
+    enableCursorHookEntries(existing),
+    "note = 'say \"\"\" hello'\n[features]\ndock = false\ncursor_hook_entries = true\n"
+  )
+})
+
+test('a line inside a multiline string is not a later table', () => {
+  const existing = '[features]\nnote = """\nx [ui]\n"""\ndock = false\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    '[features]\nnote = """\nx [ui]\n"""\ndock = false\ncursor_hook_entries = true\n'
+  )
+})
+
+test('a string opened on the closer hides the next header', () => {
+  const existing = 'note = """\nend """ next = """\n[features]\ndock = false\n"""\n[ui]\nx = 1\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'note = """\nend """ next = """\n[features]\ndock = false\n"""\n[ui]\nx = 1\n\n[features]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('an escaped quote does not end a basic string', () => {
+  const existing = 'note = "foo \\" """\n[features]\ndock = false\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'note = "foo \\" """\n[features]\ndock = false\ncursor_hook_entries = true\n'
+  )
+})
+
 test('an escaped triple quote does not end a basic multiline string', () => {
   const line = 'path = \\"""'
   const existing = `note = """\n${line}\n[features]\ndock = false\n"""\n[ui]\nx = 1\n`
@@ -339,6 +392,18 @@ test('replaceFile creates a missing file', async () => {
     await replaceFile(file, 'new\n')
     assert.equal(await readFile(file, 'utf8'), 'new\n')
   } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('a failed write still reports the write error', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const locked = join(dir, 'locked')
+  await mkdir(locked, { mode: 0o500 })
+  try {
+    await assert.rejects(replaceFile(join(locked, 'config.toml'), 'new\n'), { code: 'EACCES' })
+  } finally {
+    await chmod(locked, 0o700)
     await rm(dir, { recursive: true })
   }
 })
