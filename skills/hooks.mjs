@@ -44,7 +44,9 @@ const dropReportedAsync = hook => {
 }
 
 const forGrok = entries =>
-  entries.map(entry => ({ ...entry, hooks: entry.hooks?.map(dropReportedAsync) }))
+  entries.map(entry =>
+    entry.hooks ? { ...entry, hooks: entry.hooks.map(dropReportedAsync) } : entry
+  )
 
 export const mergeHooks = (existing = {}, ours = HOOKS) => {
   const merged = {}

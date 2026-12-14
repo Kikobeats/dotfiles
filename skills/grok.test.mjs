@@ -189,6 +189,43 @@ test('a comment that mentions the key is not treated as the setting', () => {
   )
 })
 
+test('a quoted or spaced table header ends the features section', () => {
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n["ui"]\nscreen = 1\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n["ui"]\nscreen = 1\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("[features]\ndock = false\n['ui']\nscreen = 1\n"),
+    "[features]\ndock = false\ncursor_hook_entries = true\n['ui']\nscreen = 1\n"
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n[ ui ]\nscreen = 1\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n[ ui ]\nscreen = 1\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ndock = false\n[["ui"]]\nname = "x"\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n[["ui"]]\nname = "x"\n'
+  )
+})
+
+test('a bracket in a comment or a string does not open an array', () => {
+  const comment = '[features]\ndock = false # [\n["ui"]\nscreen = 1\n'
+  assert.equal(
+    enableCursorHookEntries(comment),
+    '[features]\ndock = false # [\ncursor_hook_entries = true\n["ui"]\nscreen = 1\n'
+  )
+  const quoted = '[features]\nnote = "["\n["ui"]\nscreen = 1\n'
+  assert.equal(
+    enableCursorHookEntries(quoted),
+    '[features]\nnote = "["\ncursor_hook_entries = true\n["ui"]\nscreen = 1\n'
+  )
+  const escaped = '[features]\nnote = "say \\" ["\n["ui"]\nscreen = 1\n'
+  assert.equal(
+    enableCursorHookEntries(escaped),
+    '[features]\nnote = "say \\" ["\ncursor_hook_entries = true\n["ui"]\nscreen = 1\n'
+  )
+})
+
 test('an array element on its own line does not end the features table', () => {
   const quoted = '[features]\ndock = false\nitems = [\n["red"]\n]\n[ui]\n'
   assert.equal(

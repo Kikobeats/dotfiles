@@ -55,6 +55,11 @@ test('async false stays, because grok does not report a value that asks for noth
   assert.deepEqual(mergeHooks({ UserPromptSubmit: [prompt] }).UserPromptSubmit, [prompt])
 })
 
+test('a prompt entry without hooks is left unchanged', () => {
+  const entry = { matcher: 'Prompt' }
+  assert.deepEqual(mergeHooks({ UserPromptSubmit: [entry] }).UserPromptSubmit, [entry])
+})
+
 test('every hook command points at a file in this repo, quoted so a space in the path survives the shell', () => {
   for (const command of Object.values(HOOKS).flatMap(commands)) {
     const file = scriptOf(command)

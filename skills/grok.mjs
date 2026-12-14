@@ -132,7 +132,6 @@ const tableFrom = (visible, from) => {
   for (let index = from; index < visible.length; index++) {
     if (depth === 0 && TABLE_HEADER.test(visible[index])) return index
     depth += bracketDelta(visible[index])
-    if (depth < 0) depth = 0
   }
   return visible.length
 }
