@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, lstat, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { enableCursorHookEntries, replaceFile } from './grok.mjs'
+import { enableCursorHookEntries, installGrokConfig, replaceFile } from './grok.mjs'
 
 test('a missing config gains the features table', () => {
   assert.equal(enableCursorHookEntries(''), '[features]\ncursor_hook_entries = true\n')
@@ -187,4 +187,181 @@ test('a comment that mentions the key is not treated as the setting', () => {
     enableCursorHookEntries(existing),
     '[features]\n# cursor_hook_entries = false\ncursor_hook_entries = true\n'
   )
+})
+
+test('an array element on its own line does not end the features table', () => {
+  const quoted = '[features]\ndock = false\nitems = [\n["red"]\n]\n[ui]\n'
+  assert.equal(
+    enableCursorHookEntries(quoted),
+    '[features]\ndock = false\nitems = [\n["red"]\n]\ncursor_hook_entries = true\n[ui]\n'
+  )
+  const literal = "[features]\nitems = [\n['red']\n]\n"
+  assert.equal(
+    enableCursorHookEntries(literal),
+    "[features]\nitems = [\n['red']\n]\ncursor_hook_entries = true\n"
+  )
+  const bare = '[features]\nitems = [\n[true]\n]\n'
+  assert.equal(enableCursorHookEntries(bare), '[features]\nitems = [\n[true]\n]\ncursor_hook_entries = true\n')
+})
+
+test('an array element is not the first table, so a later dotted key stays one table', () => {
+  const existing = 'items = [\n["red"]\n]\nfeatures.dock = false\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'items = [\n["red"]\n]\nfeatures.dock = false\nfeatures.cursor_hook_entries = true\n'
+  )
+})
+
+test('a quoted key is updated in place', () => {
+  assert.equal(
+    enableCursorHookEntries('[features]\n"cursor_hook_entries" = false\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("[features]\n'cursor_hook_entries' = false\n"),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features."cursor_hook_entries" = false\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("\"features\".'cursor_hook_entries' = false\n"),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("'features'.cursor_hook_entries = false\n"),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { 'cursor_hook_entries' = false }\n"),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  const inline = enableCursorHookEntries('"features" = { dock = false }\n')
+  assert.equal(inline, '"features" = { cursor_hook_entries = true, dock = false }\n')
+  assert.equal(enableCursorHookEntries(inline), inline)
+})
+
+test('a quoted features name beside another dotted key is the same table', () => {
+  const existing = '"features".dock = false\n'
+  const once = enableCursorHookEntries(existing)
+  assert.equal(once, '"features".dock = false\nfeatures.cursor_hook_entries = true\n')
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries("'features'.dock = false\n"),
+    "'features'.dock = false\nfeatures.cursor_hook_entries = true\n"
+  )
+})
+
+test('a quoted array of features tables is refused', () => {
+  assert.throws(() => enableCursorHookEntries('[["features"]]\nname = "x"\n'), /array of tables/)
+  assert.throws(() => enableCursorHookEntries("[['features']]\nname = 'x'\n"), /array of tables/)
+})
+
+test('a features value that is not an inline table is refused', () => {
+  assert.throws(() => enableCursorHookEntries('features = false\n'), /cannot update safely/)
+  assert.throws(() => enableCursorHookEntries('"features" = false\n'), /cannot update safely/)
+  assert.throws(() => enableCursorHookEntries("'features' = []\n"), /cannot update safely/)
+})
+
+test('an escaped triple quote does not end a basic multiline string', () => {
+  const line = 'path = \\"""'
+  const existing = `note = """\n${line}\n[features]\ndock = false\n"""\n[ui]\nx = 1\n`
+  assert.equal(
+    enableCursorHookEntries(existing),
+    `note = """\n${line}\n[features]\ndock = false\n"""\n[ui]\nx = 1\n\n[features]\ncursor_hook_entries = true\n`
+  )
+})
+
+test('a backslash does not keep a literal multiline string open', () => {
+  const existing = "note = '''\nsay \\'''\n[features]\ndock = false\n"
+  assert.equal(
+    enableCursorHookEntries(existing),
+    "note = '''\nsay \\'''\n[features]\ndock = false\ncursor_hook_entries = true\n"
+  )
+})
+
+test('a byte-order mark is removed and the features table is still the one edited', () => {
+  assert.equal(
+    enableCursorHookEntries('\uFEFF[features]\ndock = false\n'),
+    '[features]\ndock = false\ncursor_hook_entries = true\n'
+  )
+})
+
+test('windows newlines stay windows newlines', () => {
+  assert.equal(
+    enableCursorHookEntries('[features]\r\ndock = false\r\n'),
+    '[features]\r\ndock = false\r\ncursor_hook_entries = true\r\n'
+  )
+})
+
+test('replaceFile creates a missing file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  try {
+    const file = join(dir, 'fresh.toml')
+    await replaceFile(file, 'new\n')
+    assert.equal(await readFile(file, 'utf8'), 'new\n')
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('replaceFile leaves a broken symlink in place', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  try {
+    const link = join(dir, 'config.toml')
+    await symlink(join(dir, 'missing.toml'), link)
+    await assert.rejects(replaceFile(link, 'new\n'), { code: 'ENOENT' })
+    assert.equal((await lstat(link)).isSymbolicLink(), true)
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('a missing config file is created, and an unchanged one is not rewritten', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const file = join(dir, 'config.toml')
+  const logs = []
+  const original = console.log
+  console.log = (...args) => logs.push(args.join(' '))
+  try {
+    await installGrokConfig({ path: file })
+    assert.equal(await readFile(file, 'utf8'), '[features]\ncursor_hook_entries = true\n')
+    assert.ok(logs.some(line => line.includes('cursor_hook_entries = true')))
+    const past = new Date('2020-01-01T00:00:00Z')
+    await utimes(file, past, past)
+    await installGrokConfig({ path: file })
+    assert.equal((await stat(file)).mtimeMs, past.getTime())
+  } finally {
+    console.log = original
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('a caller-supplied task receives the step', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const file = join(dir, 'config.toml')
+  try {
+    let title = ''
+    await installGrokConfig({
+      path: file,
+      task: async (name, fn) => {
+        title = name
+        await fn({ setOutput() {} })
+      }
+    })
+    assert.match(title, /config\.toml/)
+    assert.equal(await readFile(file, 'utf8'), '[features]\ncursor_hook_entries = true\n')
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('a path that is not a missing file is not treated as an empty config', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  try {
+    await assert.rejects(installGrokConfig({ path: dir }), { code: 'EISDIR' })
+  } finally {
+    await rm(dir, { recursive: true })
+  }
 })

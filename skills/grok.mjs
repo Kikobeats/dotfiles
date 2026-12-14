@@ -5,10 +5,11 @@ import { dirname, join } from 'path'
 const HOME = os.homedir()
 const CONFIG = join(HOME, '.grok', 'config.toml')
 const NAME = String.raw`features|"features"|'features'`
+const KEY = String.raw`cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries'`
 const TABLE_HEADER = /^\s*\[\[?\s*[A-Za-z_"'][^\]\n,]*\]\]?\s*(?:#.*)?$/
 const FEATURES_HEADER = new RegExp(String.raw`^\s*\[\s*(?:${NAME})\s*\]\s*(?:#.*)?$`)
-const KEY_LINE = /^(\s*)cursor_hook_entries\s*=\s*(\S+)/
-const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*cursor_hook_entries\s*=\s*(\S+)`)
+const KEY_LINE = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*(\S+)`)
+const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=\s*(\S+)`)
 const DOTTED_FEATURE = new RegExp(String.raw`^\s*(?:${NAME})\s*\.`)
 const INLINE_FEATURE = new RegExp(String.raw`^(\s*)(?:${NAME})\s*=\s*\{(.*)\}\s*(?:#.*)?$`)
 const FEATURES_ASSIGN = new RegExp(String.raw`^\s*(?:${NAME})\s*=`)
@@ -48,7 +49,7 @@ const oddTriple = line => {
     if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
       const delimiter = line.slice(index, index + 3)
       const closeAt = closingAt(line, index + 3, delimiter)
-      if (closeAt === -1) return delimiter
+      if (closeAt === -1) return { delimiter, at: index }
       index = closeAt + 3
       continue
     }
@@ -63,19 +64,77 @@ const withoutMultilineStrings = lines => {
   let delimiter = null
   for (const line of lines) {
     if (delimiter) {
-      visible.push('')
-      if ((line.split(delimiter).length - 1) % 2 === 1) delimiter = null
+      const closeAt = closingAt(line, 0, delimiter)
+      if (closeAt === -1) {
+        visible.push('')
+        continue
+      }
+      const closed = delimiter
+      delimiter = null
+      const tail = line.slice(closeAt + closed.length)
+      const opened = oddTriple(tail)
+      if (opened) {
+        delimiter = opened.delimiter
+        visible.push(tail.slice(0, opened.at))
+        continue
+      }
+      visible.push(tail)
       continue
     }
     const opened = oddTriple(line)
     if (opened) {
-      delimiter = opened
-      visible.push('')
+      delimiter = opened.delimiter
+      visible.push(line.slice(0, opened.at))
       continue
     }
     visible.push(line)
   }
   return visible
+}
+
+const bracketDelta = line => {
+  let depth = 0
+  let index = 0
+  let quote = null
+  while (index < line.length) {
+    const character = line[index]
+    if (quote) {
+      if (character === '\\' && quote === '"') {
+        index += 2
+        continue
+      }
+      if (character === quote) quote = null
+      index += 1
+      continue
+    }
+    if (character === '#') break
+    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
+      const delimiter = line.slice(index, index + 3)
+      const closeAt = closingAt(line, index + 3, delimiter)
+      if (closeAt === -1) return depth
+      index = closeAt + 3
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      index += 1
+      continue
+    }
+    if (character === '[') depth += 1
+    else if (character === ']') depth -= 1
+    index += 1
+  }
+  return depth
+}
+
+const tableFrom = (visible, from) => {
+  let depth = 0
+  for (let index = from; index < visible.length; index++) {
+    if (depth === 0 && TABLE_HEADER.test(visible[index])) return index
+    depth += bracketDelta(visible[index])
+    if (depth < 0) depth = 0
+  }
+  return visible.length
 }
 
 const setKey = (lines, index, match, key) => {
@@ -89,11 +148,12 @@ const insertInSection = (lines, start, end) => {
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
 
-const INLINE_KEY = /(?:cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries')\s*=\s*[^,\s}]+/
+const INLINE_KEY = new RegExp(String.raw`(?:${KEY})\s*=\s*[^,\s}]+`)
+const INLINE_TRUE = new RegExp(String.raw`(?:${KEY})\s*=\s*true\b`)
 
 const enableInline = (lines, index, match) => {
   if (INLINE_KEY.test(match[2])) {
-    if (!/(?:cursor_hook_entries|"cursor_hook_entries"|'cursor_hook_entries')\s*=\s*true\b/.test(match[2])) {
+    if (!INLINE_TRUE.test(match[2])) {
       lines[index] = lines[index].replace(INLINE_KEY, 'cursor_hook_entries = true')
     }
     return
@@ -106,20 +166,15 @@ const enableInline = (lines, index, match) => {
 }
 
 export const enableCursorHookEntries = text => {
-  const newline = text.includes('\r\n') ? '\r\n' : '\n'
-  const lines = text === '' ? [] : text.split(/\r?\n/)
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  const newline = source.includes('\r\n') ? '\r\n' : '\n'
+  const lines = source === '' ? [] : source.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
   const visible = withoutMultilineStrings(lines)
 
   const start = visible.findIndex(line => FEATURES_HEADER.test(line))
   if (start !== -1) {
-    let end = lines.length
-    for (let index = start + 1; index < lines.length; index++) {
-      if (TABLE_HEADER.test(visible[index])) {
-        end = index
-        break
-      }
-    }
+    const end = tableFrom(visible, start + 1)
     const key = visible.slice(start + 1, end).findIndex(line => KEY_LINE.test(line))
     if (key === -1) insertInSection(lines, start, end)
     else setKey(lines, start + 1 + key, KEY_LINE.exec(visible[start + 1 + key]), 'cursor_hook_entries')
@@ -129,8 +184,7 @@ export const enableCursorHookEntries = text => {
   if (visible.some(line => ARRAY_FEATURES.test(line))) {
     throw new Error('config.toml defines features as an array of tables, so the flag was not written')
   }
-  const firstTable = visible.findIndex(line => TABLE_HEADER.test(line))
-  const rootEnd = firstTable === -1 ? lines.length : firstTable
+  const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
   const dotted = root.findIndex(line => DOTTED_KEY.test(line))
   if (dotted !== -1) {
@@ -160,9 +214,9 @@ export const enableCursorHookEntries = text => {
   return withTrailingNewline([...prefix, '[features]', 'cursor_hook_entries = true'], newline)
 }
 
-const readConfig = async () => {
+const readConfig = async path => {
   try {
-    return await fs.readFile(CONFIG, 'utf8')
+    return await fs.readFile(path, 'utf8')
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
     return ''
@@ -172,12 +226,16 @@ const readConfig = async () => {
 export const replaceFile = async (path, contents) => {
   let target = path
   let mode
+  let followed = false
   try {
     const stat = await fs.lstat(path)
-    if (stat.isSymbolicLink()) target = await fs.realpath(path)
+    if (stat.isSymbolicLink()) {
+      followed = true
+      target = await fs.realpath(path)
+    }
     mode = (await fs.stat(target)).mode & 0o777
   } catch (error) {
-    if (error?.code !== 'ENOENT') throw error
+    if (error?.code !== 'ENOENT' || followed) throw error
   }
   const temporary = `${target}.${process.pid}.tmp`
   try {
@@ -190,7 +248,7 @@ export const replaceFile = async (path, contents) => {
   }
 }
 
-export const installGrokConfig = async ({ task: nest } = {}) => {
+export const installGrokConfig = async ({ task: nest, path = CONFIG } = {}) => {
   const step = nest
     ? (title, fn) => nest(title, fn)
     : async (title, fn) => {
@@ -198,11 +256,11 @@ export const installGrokConfig = async ({ task: nest } = {}) => {
         await fn({ setOutput: message => console.log(`  → ${message}`) })
       }
 
-  await step(`Enable Cursor hooks in ${homePath(CONFIG)}`, async ({ setOutput }) => {
-    await fs.mkdir(dirname(CONFIG), { recursive: true })
-    const text = await readConfig()
+  await step(`Enable Cursor hooks in ${homePath(path)}`, async ({ setOutput }) => {
+    await fs.mkdir(dirname(path), { recursive: true })
+    const text = await readConfig(path)
     const next = enableCursorHookEntries(text)
-    if (next !== text) await replaceFile(CONFIG, next)
+    if (next !== text) await replaceFile(path, next)
     setOutput('cursor_hook_entries = true')
   })
 }
