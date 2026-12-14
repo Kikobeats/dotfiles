@@ -112,6 +112,10 @@ test('an unclosed dotted value does not take the flag on its next line', () => {
     enableCursorHookEntries('features.dock = """\nstill open\n'),
     'features.cursor_hook_entries = true\nfeatures.dock = """\nstill open\n'
   )
+  assert.equal(
+    enableCursorHookEntries('theme = "dark"\nfeatures.dock = """\nstill open\n'),
+    'theme = "dark"\nfeatures.cursor_hook_entries = true\nfeatures.dock = """\nstill open\n'
+  )
 })
 
 test('a multiline dotted flag is replaced instead of written inside the string', () => {

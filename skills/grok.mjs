@@ -100,14 +100,12 @@ const closingLine = (lines, index, delimiter) => {
 
 const closerStandsAlone = (line, delimiter) => {
   const closeAt = closingAt(line, 0, delimiter)
-  if (closeAt === -1) return false
   const tail = line.slice(closeAt + delimiter.length).trim()
   return tail === '' || tail.startsWith('#')
 }
 
 const replaceOpenValue = (lines, opened, index, match, key) => {
   const delimiter = opened[index]
-  if (!delimiter) return false
   const end = closingLine(lines, index, delimiter)
   if (end === -1 || !closerStandsAlone(lines[end], delimiter)) return false
   lines.splice(index, end - index + 1, `${match[1]}${key} = true`)
@@ -222,7 +220,7 @@ export const enableCursorHookEntries = text => {
       end,
       (line, index) => OPEN_KEY.test(line) && opened[index]
     )
-    if (openKeys.length) replaceEveryOpen(lines, visible, opened, openKeys, OPEN_KEY, 'cursor_hook_entries')
+    replaceEveryOpen(lines, visible, opened, openKeys, OPEN_KEY, 'cursor_hook_entries')
     if (keys.length === 0 && openKeys.length === 0) insertInSection(lines, start, end)
     return withTrailingNewline(lines, newline)
   }
@@ -242,9 +240,7 @@ export const enableCursorHookEntries = text => {
     rootEnd,
     (line, index) => OPEN_DOTTED_KEY.test(line) && opened[index]
   )
-  if (openDotted.length) {
-    replaceEveryOpen(lines, visible, opened, openDotted, OPEN_DOTTED_KEY, 'features.cursor_hook_entries')
-  }
+  replaceEveryOpen(lines, visible, opened, openDotted, OPEN_DOTTED_KEY, 'features.cursor_hook_entries')
   if (dotted.length || openDotted.length) return withTrailingNewline(lines, newline)
 
   let lastFeatureKey = -1
