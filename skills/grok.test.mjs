@@ -178,6 +178,17 @@ test('a dotted array value does not take the flag inside it', () => {
   )
 })
 
+test('a trailing comment does not count as the inline flag', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { dock = false } # { cursor_hook_entries = true\n'),
+    'features = { cursor_hook_entries = true, dock = false } # { cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = false } # leave this\n'),
+    'features = { cursor_hook_entries = true } # leave this\n'
+  )
+})
+
 test('an inline flag is only the key, not a longer name or a string', () => {
   assert.equal(
     enableCursorHookEntries('features = { my_cursor_hook_entries = false }\n'),

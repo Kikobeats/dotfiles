@@ -213,19 +213,21 @@ const insertInSection = (lines, start, end) => {
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
 
-const INLINE_KEY = new RegExp(String.raw`([{,])(\s*)(?:${KEY})\s*=\s*[^,\s}]+`)
-const INLINE_TRUE = new RegExp(String.raw`([{,])(\s*)(?:${KEY})\s*=\s*true\b`)
+const INLINE_KEY = new RegExp(String.raw`(^|,)(\s*)(?:${KEY})\s*=\s*[^,\s}]+`)
+const INLINE_TRUE = new RegExp(String.raw`(^|,)(\s*)(?:${KEY})\s*=\s*true\b`)
 
 const enableInline = (lines, index, match) => {
-  if (INLINE_KEY.test(lines[index])) {
-    if (!INLINE_TRUE.test(lines[index])) {
-      lines[index] = lines[index].replace(INLINE_KEY, '$1$2cursor_hook_entries = true')
+  const body = match[2]
+  if (INLINE_KEY.test(body)) {
+    if (!INLINE_TRUE.test(body)) {
+      const next = body.replace(INLINE_KEY, '$1$2cursor_hook_entries = true')
+      lines[index] = lines[index].replace(body, next)
     }
     return
   }
-  const body = match[2].trim()
+  const trimmed = body.trim()
   lines[index] =
-    body === ''
+    trimmed === ''
       ? lines[index].replace(/\{\s*\}/, '{ cursor_hook_entries = true }')
       : lines[index].replace('{', '{ cursor_hook_entries = true,')
 }
