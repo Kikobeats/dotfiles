@@ -125,6 +125,20 @@ const rejectOpenValue = () => {
   throw new Error('config.toml has a features value this editor cannot update safely')
 }
 
+const indexesMatching = (visible, from, to, test) => {
+  const indexes = []
+  for (let index = from; index < to; index++) {
+    if (test(visible[index], index)) indexes.push(index)
+  }
+  return indexes
+}
+
+const replaceEveryOpen = (lines, visible, opened, indexes, pattern, key) => {
+  for (const index of indexes.reverse()) {
+    if (!replaceOpenValue(lines, opened, index, pattern.exec(visible[index]), key)) rejectOpenValue()
+  }
+}
+
 const bracketDelta = line => {
   let depth = 0
   let index = 0
@@ -200,22 +214,16 @@ export const enableCursorHookEntries = text => {
   const start = visible.findIndex(line => FEATURES_HEADER.test(line))
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
-    const key = visible.slice(start + 1, end).findIndex(line => KEY_LINE.test(line))
-    if (key !== -1) {
-      setKey(lines, start + 1 + key, KEY_LINE.exec(visible[start + 1 + key]), 'cursor_hook_entries')
-      return withTrailingNewline(lines, newline)
-    }
-    const openKey = visible.slice(start + 1, end).findIndex((line, offset) => {
-      return OPEN_KEY.test(line) && opened[start + 1 + offset]
-    })
-    if (openKey !== -1) {
-      const at = start + 1 + openKey
-      if (!replaceOpenValue(lines, opened, at, OPEN_KEY.exec(visible[at]), 'cursor_hook_entries')) {
-        rejectOpenValue()
-      }
-      return withTrailingNewline(lines, newline)
-    }
-    insertInSection(lines, start, end)
+    const keys = indexesMatching(visible, start + 1, end, line => KEY_LINE.test(line))
+    for (const index of keys) setKey(lines, index, KEY_LINE.exec(visible[index]), 'cursor_hook_entries')
+    const openKeys = indexesMatching(
+      visible,
+      start + 1,
+      end,
+      (line, index) => OPEN_KEY.test(line) && opened[index]
+    )
+    if (openKeys.length) replaceEveryOpen(lines, visible, opened, openKeys, OPEN_KEY, 'cursor_hook_entries')
+    if (keys.length === 0 && openKeys.length === 0) insertInSection(lines, start, end)
     return withTrailingNewline(lines, newline)
   }
 
@@ -224,26 +232,20 @@ export const enableCursorHookEntries = text => {
   }
   const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
-  const dotted = root.findIndex(line => DOTTED_KEY.test(line))
-  if (dotted !== -1) {
-    setKey(lines, dotted, DOTTED_KEY.exec(visible[dotted]), 'features.cursor_hook_entries')
-    return withTrailingNewline(lines, newline)
+  const dotted = indexesMatching(visible, 0, rootEnd, line => DOTTED_KEY.test(line))
+  for (const index of dotted) {
+    setKey(lines, index, DOTTED_KEY.exec(visible[index]), 'features.cursor_hook_entries')
   }
-  const openDotted = root.findIndex((line, index) => OPEN_DOTTED_KEY.test(line) && opened[index])
-  if (openDotted !== -1) {
-    if (
-      !replaceOpenValue(
-        lines,
-        opened,
-        openDotted,
-        OPEN_DOTTED_KEY.exec(visible[openDotted]),
-        'features.cursor_hook_entries'
-      )
-    ) {
-      rejectOpenValue()
-    }
-    return withTrailingNewline(lines, newline)
+  const openDotted = indexesMatching(
+    visible,
+    0,
+    rootEnd,
+    (line, index) => OPEN_DOTTED_KEY.test(line) && opened[index]
+  )
+  if (openDotted.length) {
+    replaceEveryOpen(lines, visible, opened, openDotted, OPEN_DOTTED_KEY, 'features.cursor_hook_entries')
   }
+  if (dotted.length || openDotted.length) return withTrailingNewline(lines, newline)
 
   let lastFeatureKey = -1
   for (let index = 0; index < rootEnd; index++) {

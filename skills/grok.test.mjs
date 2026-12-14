@@ -144,6 +144,25 @@ test('a multiline flag in the features table is replaced instead of duplicated',
   )
 })
 
+test('every copy of a multiline flag is set', () => {
+  const dotted =
+    'features.cursor_hook_entries = """\nfalse\n"""\nfeatures.cursor_hook_entries = """\nalso\n"""\n'
+  assert.equal(
+    enableCursorHookEntries(dotted),
+    'features.cursor_hook_entries = true\nfeatures.cursor_hook_entries = true\n'
+  )
+  const mixed = 'features.cursor_hook_entries = false\nfeatures.cursor_hook_entries = """\nalso\n"""\n'
+  assert.equal(
+    enableCursorHookEntries(mixed),
+    'features.cursor_hook_entries = true\nfeatures.cursor_hook_entries = true\n'
+  )
+  const section = '[features]\ncursor_hook_entries = false\n"cursor_hook_entries" = """\nalso\n"""\n[ui]\nx = 1\n'
+  assert.equal(
+    enableCursorHookEntries(section),
+    '[features]\ncursor_hook_entries = true\ncursor_hook_entries = true\n[ui]\nx = 1\n'
+  )
+})
+
 test('an unclosed or trailing multiline flag is rejected', () => {
   assert.throws(
     () => enableCursorHookEntries('features.cursor_hook_entries = """\nfalse\n'),
