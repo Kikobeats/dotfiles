@@ -73,6 +73,92 @@ test('another dotted features key gets the flag beside it', () => {
   assert.equal(enableCursorHookEntries(once), once)
 })
 
+test('a multiline dotted value does not take the flag on its next line', () => {
+  const existing = 'features.dock = """\nred\n"""\n[models]\nid = "grok"\n'
+  const once = enableCursorHookEntries(existing)
+  assert.equal(
+    once,
+    'features.dock = """\nred\n"""\nfeatures.cursor_hook_entries = true\n[models]\nid = "grok"\n'
+  )
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries('"features".dock = """\nred\n"""\n'),
+    '"features".dock = """\nred\n"""\nfeatures.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("'features'.dock = '''\nred\n'''\n"),
+    "'features'.dock = '''\nred\n'''\nfeatures.cursor_hook_entries = true\n"
+  )
+})
+
+test('an escaped triple quote inside a dotted value is not where the flag goes', () => {
+  const existing = 'features.dock = """\nsay \\"\\"\\"\n"""\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'features.dock = """\nsay \\"\\"\\"\n"""\nfeatures.cursor_hook_entries = true\n'
+  )
+})
+
+test('a dotted key opened from a string closer does not take the flag inside it', () => {
+  const existing = 'note = """\nend """ features.dock = """\nred\n"""\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'note = """\nend """ features.dock = """\nred\n"""\nfeatures.cursor_hook_entries = true\n'
+  )
+})
+
+test('an unclosed dotted value does not take the flag on its next line', () => {
+  assert.equal(
+    enableCursorHookEntries('features.dock = """\nstill open\n'),
+    'features.cursor_hook_entries = true\nfeatures.dock = """\nstill open\n'
+  )
+})
+
+test('a multiline dotted flag is replaced instead of written inside the string', () => {
+  const existing = 'features.cursor_hook_entries = """\nfalse\n"""\n[models]\nid = "grok"\n'
+  const once = enableCursorHookEntries(existing)
+  assert.equal(once, 'features.cursor_hook_entries = true\n[models]\nid = "grok"\n')
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries('features.cursor_hook_entries = """\nfalse\n""" # was a string\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('"features"."cursor_hook_entries" = \'\'\'\nfalse\n\'\'\'\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("'features'.'cursor_hook_entries' = \"\"\"\nfalse\n\"\"\"\n"),
+    'features.cursor_hook_entries = true\n'
+  )
+})
+
+test('a multiline flag in the features table is replaced instead of duplicated', () => {
+  const existing = '[features]\n  cursor_hook_entries = """\nfalse\n"""\n[ui]\nscreen = 1\n'
+  const once = enableCursorHookEntries(existing)
+  assert.equal(once, '[features]\n  cursor_hook_entries = true\n[ui]\nscreen = 1\n')
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries('[features]\n"cursor_hook_entries" = \'\'\'\nfalse\n\'\'\'\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('an unclosed or trailing multiline flag is rejected', () => {
+  assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries = """\nfalse\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features]\ncursor_hook_entries = """\nfalse\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries = """\nfalse\n""" dock = 1\n'),
+    /cannot update safely/
+  )
+})
+
 test('an array table ends the features section', () => {
   const existing = '[features]\ndock = false\n[[models]]\nname = "x"\n'
   assert.equal(

@@ -10,6 +10,8 @@ const TABLE_HEADER = /^\s*\[\[?\s*[A-Za-z_"'][^\]\n,]*\]\]?\s*(?:#.*)?$/
 const FEATURES_HEADER = new RegExp(String.raw`^\s*\[\s*(?:${NAME})\s*\]\s*(?:#.*)?$`)
 const KEY_LINE = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*(\S+)`)
 const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=\s*(\S+)`)
+const OPEN_DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=\s*$`)
+const OPEN_KEY = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*$`)
 const DOTTED_FEATURE = new RegExp(String.raw`^\s*(?:${NAME})\s*\.`)
 const INLINE_FEATURE = new RegExp(String.raw`^(\s*)(?:${NAME})\s*=\s*\{(.*)\}\s*(?:#.*)?$`)
 const FEATURES_ASSIGN = new RegExp(String.raw`^\s*(?:${NAME})\s*=`)
@@ -67,25 +69,60 @@ const untilMultiline = line => {
 
 const withoutMultilineStrings = lines => {
   const visible = []
+  const opened = []
   let delimiter = null
   for (const line of lines) {
+    let shown
     if (delimiter) {
       const closeAt = closingAt(line, 0, delimiter)
       if (closeAt === -1) {
         visible.push('')
+        opened.push(null)
         continue
       }
-      const closed = delimiter
-      const shown = untilMultiline(line.slice(closeAt + closed.length))
-      delimiter = shown.delimiter
-      visible.push(shown.text)
-      continue
+      shown = untilMultiline(line.slice(closeAt + delimiter.length))
+    } else {
+      shown = untilMultiline(line)
     }
-    const shown = untilMultiline(line)
     delimiter = shown.delimiter
     visible.push(shown.text)
+    opened.push(shown.delimiter)
   }
-  return visible
+  return { visible, opened }
+}
+
+const closingLine = (lines, index, delimiter) => {
+  for (let cursor = index + 1; cursor < lines.length; cursor++) {
+    if (closingAt(lines[cursor], 0, delimiter) !== -1) return cursor
+  }
+  return -1
+}
+
+const closerStandsAlone = (line, delimiter) => {
+  const closeAt = closingAt(line, 0, delimiter)
+  if (closeAt === -1) return false
+  const tail = line.slice(closeAt + delimiter.length).trim()
+  return tail === '' || tail.startsWith('#')
+}
+
+const replaceOpenValue = (lines, opened, index, match, key) => {
+  const delimiter = opened[index]
+  if (!delimiter) return false
+  const end = closingLine(lines, index, delimiter)
+  if (end === -1 || !closerStandsAlone(lines[end], delimiter)) return false
+  lines.splice(index, end - index + 1, `${match[1]}${key} = true`)
+  return true
+}
+
+const insertBesideDotted = (lines, opened, index) => {
+  const delimiter = opened[index]
+  if (!delimiter) return index + 1
+  const end = closingLine(lines, index, delimiter)
+  return end === -1 ? index : end + 1
+}
+
+const rejectOpenValue = () => {
+  throw new Error('config.toml has a features value this editor cannot update safely')
 }
 
 const bracketDelta = line => {
@@ -158,14 +195,27 @@ export const enableCursorHookEntries = text => {
   const newline = source.includes('\r\n') ? '\r\n' : '\n'
   const lines = source.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
-  const visible = withoutMultilineStrings(lines)
+  const { visible, opened } = withoutMultilineStrings(lines)
 
   const start = visible.findIndex(line => FEATURES_HEADER.test(line))
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
     const key = visible.slice(start + 1, end).findIndex(line => KEY_LINE.test(line))
-    if (key === -1) insertInSection(lines, start, end)
-    else setKey(lines, start + 1 + key, KEY_LINE.exec(visible[start + 1 + key]), 'cursor_hook_entries')
+    if (key !== -1) {
+      setKey(lines, start + 1 + key, KEY_LINE.exec(visible[start + 1 + key]), 'cursor_hook_entries')
+      return withTrailingNewline(lines, newline)
+    }
+    const openKey = visible.slice(start + 1, end).findIndex((line, offset) => {
+      return OPEN_KEY.test(line) && opened[start + 1 + offset]
+    })
+    if (openKey !== -1) {
+      const at = start + 1 + openKey
+      if (!replaceOpenValue(lines, opened, at, OPEN_KEY.exec(visible[at]), 'cursor_hook_entries')) {
+        rejectOpenValue()
+      }
+      return withTrailingNewline(lines, newline)
+    }
+    insertInSection(lines, start, end)
     return withTrailingNewline(lines, newline)
   }
 
@@ -179,13 +229,28 @@ export const enableCursorHookEntries = text => {
     setKey(lines, dotted, DOTTED_KEY.exec(visible[dotted]), 'features.cursor_hook_entries')
     return withTrailingNewline(lines, newline)
   }
+  const openDotted = root.findIndex((line, index) => OPEN_DOTTED_KEY.test(line) && opened[index])
+  if (openDotted !== -1) {
+    if (
+      !replaceOpenValue(
+        lines,
+        opened,
+        openDotted,
+        OPEN_DOTTED_KEY.exec(visible[openDotted]),
+        'features.cursor_hook_entries'
+      )
+    ) {
+      rejectOpenValue()
+    }
+    return withTrailingNewline(lines, newline)
+  }
 
   let lastFeatureKey = -1
   for (let index = 0; index < rootEnd; index++) {
     if (DOTTED_FEATURE.test(visible[index])) lastFeatureKey = index
   }
   if (lastFeatureKey !== -1) {
-    lines.splice(lastFeatureKey + 1, 0, 'features.cursor_hook_entries = true')
+    lines.splice(insertBesideDotted(lines, opened, lastFeatureKey), 0, 'features.cursor_hook_entries = true')
     return withTrailingNewline(lines, newline)
   }
 
@@ -194,9 +259,7 @@ export const enableCursorHookEntries = text => {
     enableInline(lines, inline, INLINE_FEATURE.exec(visible[inline]))
     return withTrailingNewline(lines, newline)
   }
-  if (root.some(line => FEATURES_ASSIGN.test(line))) {
-    throw new Error('config.toml has a features value this editor cannot update safely')
-  }
+  if (root.some(line => FEATURES_ASSIGN.test(line))) rejectOpenValue()
 
   const prefix = lines.length ? [...lines, ''] : []
   return withTrailingNewline([...prefix, '[features]', 'cursor_hook_entries = true'], newline)
