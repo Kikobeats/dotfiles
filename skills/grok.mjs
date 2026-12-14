@@ -221,7 +221,7 @@ const enableInline = (lines, index, match) => {
   if (INLINE_KEY.test(body)) {
     if (!INLINE_TRUE.test(body)) {
       const next = body.replace(INLINE_KEY, '$1$2cursor_hook_entries = true')
-      lines[index] = lines[index].replace(body, next)
+      lines[index] = lines[index].replace(body, () => next)
     }
     return
   }

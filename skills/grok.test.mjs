@@ -178,6 +178,17 @@ test('a dotted array value does not take the flag inside it', () => {
   )
 })
 
+test('a dollar in another inline value stays a dollar', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = false, note = "$&" }\n'),
+    'features = { cursor_hook_entries = true, note = "$&" }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = false, note = "$$" }\n'),
+    'features = { cursor_hook_entries = true, note = "$$" }\n'
+  )
+})
+
 test('a trailing comment does not count as the inline flag', () => {
   assert.equal(
     enableCursorHookEntries('features = { dock = false } # { cursor_hook_entries = true\n'),
