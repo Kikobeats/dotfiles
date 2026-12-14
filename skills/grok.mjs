@@ -18,10 +18,21 @@ const homePath = path => path.replace(HOME, '~')
 
 const withTrailingNewline = (lines, newline) => [...lines, ''].join(newline)
 
+const closingAt = (line, index, delimiter) => {
+  while (index < line.length) {
+    if (delimiter === '"""' && line[index] === '\\') {
+      index += 2
+      continue
+    }
+    if (line.startsWith(delimiter, index)) return index
+    index += 1
+  }
+  return -1
+}
+
 const oddTriple = line => {
   let index = 0
   let quote = null
-  let opened = null
   while (index < line.length) {
     const character = line[index]
     if (quote) {
@@ -33,17 +44,18 @@ const oddTriple = line => {
       index += 1
       continue
     }
-    if (character === '#') break
-    const triple = line.slice(index, index + 3)
-    if (triple === '"""' || triple === "'''") {
-      opened = opened ? null : triple
-      index += 3
+    if (character === '#') return null
+    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
+      const delimiter = line.slice(index, index + 3)
+      const closeAt = closingAt(line, index + 3, delimiter)
+      if (closeAt === -1) return delimiter
+      index = closeAt + 3
       continue
     }
     if (character === '"' || character === "'") quote = character
     index += 1
   }
-  return opened
+  return null
 }
 
 const withoutMultilineStrings = lines => {

@@ -155,6 +155,32 @@ test('a quoted inline key is updated instead of duplicated', () => {
   )
 })
 
+test('an apostrophe in a one-line multiline string does not hide the next table', () => {
+  const existing = 'note = """it\'s"""\n[features]\ndock = false\n'
+  assert.equal(
+    enableCursorHookEntries(existing),
+    'note = """it\'s"""\n[features]\ndock = false\ncursor_hook_entries = true\n'
+  )
+})
+
+test('the other triple quote does not close a multiline string', () => {
+  const inside = 'note = """hello \'\'\'\n[features]\ndock = false\n"""\n[ui]\n'
+  assert.equal(
+    enableCursorHookEntries(inside),
+    'note = """hello \'\'\'\n[features]\ndock = false\n"""\n[ui]\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  const sameLine = 'note = """hello \'\'\' world"""\n[features]\ndock = false\n'
+  assert.equal(
+    enableCursorHookEntries(sameLine),
+    'note = """hello \'\'\' world"""\n[features]\ndock = false\ncursor_hook_entries = true\n'
+  )
+  const literal = "note = '''say \"\"\" hi'''\n[features]\ndock = false\n"
+  assert.equal(
+    enableCursorHookEntries(literal),
+    "note = '''say \"\"\" hi'''\n[features]\ndock = false\ncursor_hook_entries = true\n"
+  )
+})
+
 test('a comment that mentions the key is not treated as the setting', () => {
   const existing = '[features]\n# cursor_hook_entries = false\n'
   assert.equal(
