@@ -178,6 +178,118 @@ test('a dotted array value does not take the flag inside it', () => {
   )
 })
 
+test('an inline flag value is replaced through its end', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = "not enabled" }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { cursor_hook_entries = 'not enabled' }\n"),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = [1, 2], dock = false }\n'),
+    'features = { cursor_hook_entries = true, dock = false }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = { on = false }, dock = 1 }\n'),
+    'features = { cursor_hook_entries = true, dock = 1 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = """a}b""", dock = 1 }\n'),
+    'features = { cursor_hook_entries = true, dock = 1 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { cursor_hook_entries = '''a}b''', dock = 1 }\n"),
+    'features = { cursor_hook_entries = true, dock = 1 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = "say \\"x\\"" }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { "cursor_hook_entries" = "not enabled" }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { note = "a, cursor_hook_entries = false" }\n'),
+    'features = { cursor_hook_entries = true, note = "a, cursor_hook_entries = false" }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { dock = false, cursor_hook_entries = false }\n'),
+    'features = { dock = false, cursor_hook_entries = true }\n'
+  )
+  const quotedTrue = "features = { 'cursor_hook_entries' = true }\n"
+  assert.equal(enableCursorHookEntries(quotedTrue), quotedTrue)
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries = "not }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries = """not }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries("features = { cursor_hook_entries = '''not }\n"),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries = [1, 2 }\n'),
+    /cannot update safely/
+  )
+})
+
+test('a multiline array flag is replaced through its closing bracket', () => {
+  const section = '[features]\ncursor_hook_entries = [\nfalse\n]\n[ui]\nscreen = 1\n'
+  const once = enableCursorHookEntries(section)
+  assert.equal(once, '[features]\ncursor_hook_entries = true\n[ui]\nscreen = 1\n')
+  assert.equal(enableCursorHookEntries(once), once)
+  assert.equal(
+    enableCursorHookEntries('features.cursor_hook_entries = [\nfalse\n]\n[models]\nid = "grok"\n'),
+    'features.cursor_hook_entries = true\n[models]\nid = "grok"\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = "not enabled"\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = [1, 2]\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = [\n"]"\n]\ndock = false\n'),
+    '[features]\ncursor_hook_entries = true\ndock = false\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = [\n# ]\nfalse\n]\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries(
+      '[features]\ncursor_hook_entries = [\nfalse\n]\ncursor_hook_entries = false\n'
+    ),
+    '[features]\ncursor_hook_entries = true\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries(
+      '[features]\ncursor_hook_entries = false\ncursor_hook_entries = [\nfalse\n]\n'
+    ),
+    '[features]\ncursor_hook_entries = true\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = [\nfalse\n]\n"cursor_hook_entries" = """\nalso\n"""\n'),
+    '[features]\ncursor_hook_entries = true\ncursor_hook_entries = true\n'
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features]\ncursor_hook_entries = [\nfalse\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries = [\nfalse\n'),
+    /cannot update safely/
+  )
+})
+
 test('a dollar in another inline value stays a dollar', () => {
   assert.equal(
     enableCursorHookEntries('features = { cursor_hook_entries = false, note = "$&" }\n'),

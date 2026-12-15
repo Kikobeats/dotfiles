@@ -144,12 +144,6 @@ const indexesMatching = (visible, from, to, test) => {
   return indexes
 }
 
-const replaceEveryOpen = (lines, visible, opened, indexes, pattern, key) => {
-  for (const index of indexes.reverse()) {
-    if (!replaceOpenValue(lines, opened, index, pattern.exec(visible[index]), key)) rejectOpenValue()
-  }
-}
-
 const bracketDelta = line => {
   let depth = 0
   let index = 0
@@ -207,22 +201,165 @@ const setKey = (lines, index, match, key) => {
   lines[index] = `${match[1]}${key} = true`
 }
 
+const assignmentEnd = (visible, index, limit) => {
+  let depth = bracketDelta(visible[index])
+  if (depth <= 0) return index
+  for (let cursor = index + 1; cursor < limit; cursor++) {
+    depth += bracketDelta(visible[cursor])
+    if (depth <= 0) return cursor
+  }
+  return -1
+}
+
+const replaceFlags = (
+  lines,
+  visible,
+  opened,
+  lineIndexes,
+  openIndexes,
+  linePattern,
+  openPattern,
+  key,
+  limit
+) => {
+  const lineKeys = new Set(lineIndexes)
+  const ordered = [...lineIndexes, ...openIndexes].sort((left, right) => right - left)
+  for (const index of ordered) {
+    if (!lineKeys.has(index)) {
+      if (!replaceOpenValue(lines, opened, index, openPattern.exec(visible[index]), key)) rejectOpenValue()
+      continue
+    }
+    const match = linePattern.exec(visible[index])
+    const end = assignmentEnd(visible, index, limit)
+    if (end === -1) rejectOpenValue()
+    if (end === index) setKey(lines, index, match, key)
+    else lines.splice(index, end - index + 1, `${match[1]}${key} = true`)
+  }
+}
+
 const insertInSection = (lines, start, end) => {
   let insertAt = end
   while (insertAt > start + 1 && lines[insertAt - 1].trim() === '') insertAt--
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
 
-const INLINE_KEY = new RegExp(String.raw`(^|,)(\s*)(?:${KEY})\s*=\s*[^,\s}]+`)
-const INLINE_TRUE = new RegExp(String.raw`(^|,)(\s*)(?:${KEY})\s*=\s*true\b`)
+const INLINE_FLAG = new RegExp(String.raw`^(?:${KEY})$`)
+
+const valueEnd = (text, start) => {
+  let index = start
+  let quote = null
+  let depth = 0
+  let started = false
+  while (index < text.length) {
+    const character = text[index]
+    if (quote) {
+      if (character === '\\' && quote === '"') {
+        index += 2
+        continue
+      }
+      if (character === quote) quote = null
+      index += 1
+      if (quote === null && depth === 0) return index
+      continue
+    }
+    if (character === ' ' || character === '\t') {
+      if (started && depth === 0) return index
+      index += 1
+      continue
+    }
+    if (text.startsWith('"""', index) || text.startsWith("'''", index)) {
+      const delimiter = text.slice(index, index + 3)
+      const closeAt = closingAt(text, index + 3, delimiter)
+      if (closeAt === -1) return -1
+      index = closeAt + 3
+      started = true
+      if (depth === 0) return index
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      started = true
+      index += 1
+      continue
+    }
+    if (character === '[' || character === '{') {
+      depth += 1
+      started = true
+      index += 1
+      continue
+    }
+    if (character === ']' || character === '}') {
+      if (depth === 0) return started ? index : -1
+      depth -= 1
+      index += 1
+      if (depth === 0) return index
+      continue
+    }
+    if (character === ',' && depth === 0) return started ? index : -1
+    started = true
+    index += 1
+  }
+  return started && quote === null && depth === 0 ? index : -1
+}
+
+const keyEnd = (text, index) => {
+  const character = text[index]
+  if (character === '"') {
+    let cursor = index + 1
+    while (cursor < text.length) {
+      if (text[cursor] === '\\') {
+        cursor += 2
+        continue
+      }
+      if (text[cursor] === '"') return cursor + 1
+      cursor += 1
+    }
+    return -1
+  }
+  if (character === "'") {
+    const closeAt = text.indexOf("'", index + 1)
+    return closeAt === -1 ? -1 : closeAt + 1
+  }
+  const match = /^[A-Za-z0-9_-]+/.exec(text.slice(index))
+  return match ? index + match[0].length : -1
+}
+
+const inlineFlagSpan = body => {
+  let index = 0
+  while (index < body.length) {
+    while (body[index] === ' ' || body[index] === '\t') index += 1
+    if (index >= body.length || body[index] === '#') return null
+    const end = keyEnd(body, index)
+    if (end === -1) return { broken: true }
+    const equals = /^\s*=\s*/.exec(body.slice(end))
+    if (!equals) return { broken: true }
+    const valueAt = end + equals[0].length
+    const valueTo = valueEnd(body, valueAt)
+    if (valueTo === -1) return { broken: true }
+    if (INLINE_FLAG.test(body.slice(index, end))) {
+      return {
+        from: index,
+        to: valueTo,
+        literalTrue: body.slice(valueAt, valueTo).trim() === 'true'
+      }
+    }
+    index = valueTo
+    while (body[index] === ' ' || body[index] === '\t') index += 1
+    if (index >= body.length || body[index] === '#') return null
+    if (body[index] !== ',') return { broken: true }
+    index += 1
+  }
+  return null
+}
 
 const enableInline = (lines, index, match) => {
   const body = match[2]
-  if (INLINE_KEY.test(body)) {
-    if (!INLINE_TRUE.test(body)) {
-      const next = body.replace(INLINE_KEY, '$1$2cursor_hook_entries = true')
-      lines[index] = lines[index].replace(body, () => next)
-    }
+  const span = inlineFlagSpan(body)
+  if (span?.broken) rejectOpenValue()
+  if (span) {
+    if (span.literalTrue) return
+    const next = `${body.slice(0, span.from)}cursor_hook_entries = true${body.slice(span.to)}`
+    lines[index] = lines[index].replace(body, () => next)
     return
   }
   const trimmed = body.trim()
@@ -243,14 +380,13 @@ export const enableCursorHookEntries = text => {
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
     const keys = indexesMatching(visible, start + 1, end, line => KEY_LINE.test(line))
-    for (const index of keys) setKey(lines, index, KEY_LINE.exec(visible[index]), 'cursor_hook_entries')
     const openKeys = indexesMatching(
       visible,
       start + 1,
       end,
       (line, index) => OPEN_KEY.test(line) && opened[index]
     )
-    replaceEveryOpen(lines, visible, opened, openKeys, OPEN_KEY, 'cursor_hook_entries')
+    replaceFlags(lines, visible, opened, keys, openKeys, KEY_LINE, OPEN_KEY, 'cursor_hook_entries', end)
     if (keys.length === 0 && openKeys.length === 0) insertInSection(lines, start, end)
     return withTrailingNewline(lines, newline)
   }
@@ -261,16 +397,23 @@ export const enableCursorHookEntries = text => {
   const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
   const dotted = indexesMatching(visible, 0, rootEnd, line => DOTTED_KEY.test(line))
-  for (const index of dotted) {
-    setKey(lines, index, DOTTED_KEY.exec(visible[index]), 'features.cursor_hook_entries')
-  }
   const openDotted = indexesMatching(
     visible,
     0,
     rootEnd,
     (line, index) => OPEN_DOTTED_KEY.test(line) && opened[index]
   )
-  replaceEveryOpen(lines, visible, opened, openDotted, OPEN_DOTTED_KEY, 'features.cursor_hook_entries')
+  replaceFlags(
+    lines,
+    visible,
+    opened,
+    dotted,
+    openDotted,
+    DOTTED_KEY,
+    OPEN_DOTTED_KEY,
+    'features.cursor_hook_entries',
+    rootEnd
+  )
   if (dotted.length || openDotted.length) return withTrailingNewline(lines, newline)
 
   let lastFeatureKey = -1
