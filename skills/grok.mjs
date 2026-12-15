@@ -18,7 +18,6 @@ const DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=
 const OPEN_DOTTED_KEY = new RegExp(String.raw`^(\s*)(?:${NAME})\s*\.\s*(?:${KEY})\s*=\s*$`)
 const OPEN_KEY = new RegExp(String.raw`^(\s*)(?:${KEY})\s*=\s*$`)
 const DOTTED_FEATURE = new RegExp(String.raw`^\s*(?:${NAME})\s*\.`)
-const INLINE_FEATURE = new RegExp(String.raw`^(\s*)(?:${NAME})\s*=\s*\{(.*)\}\s*(?:#.*)?$`)
 const FEATURES_ASSIGN = new RegExp(String.raw`^\s*(?:${NAME})\s*=`)
 const ARRAY_FEATURES = new RegExp(String.raw`^\s*\[\[\s*(?:${NAME})\s*\]\]\s*(?:#.*)?$`)
 
@@ -32,7 +31,13 @@ const closingAt = (line, index, delimiter) => {
       index += 2
       continue
     }
-    if (line.startsWith(delimiter, index)) return index
+    if (line.startsWith(delimiter, index)) {
+      const quote = delimiter[0]
+      let run = delimiter.length
+      while (line[index + run] === quote) run += 1
+      if (run > 5) return index
+      return index + run - delimiter.length
+    }
     index += 1
   }
   return -1
@@ -263,7 +268,11 @@ const valueEnd = (text, start) => {
       continue
     }
     if (character === ' ' || character === '\t') {
-      if (started && depth === 0) return index
+      const dateTime =
+        character === ' ' &&
+        /^\d{4}-\d{2}-\d{2}$/.test(text.slice(start, index)) &&
+        /^\d{2}:\d{2}:\d{2}/.test(text.slice(index + 1))
+      if (depth === 0 && started && !dateTime) return index
       index += 1
       continue
     }
@@ -351,8 +360,59 @@ const inlineFlagSpan = body => {
   return null
 }
 
-const enableInline = (lines, index, match) => {
-  const body = match[2]
+const inlineMatch = line => {
+  const open = line.match(new RegExp(String.raw`^(?:\s*)(?:${NAME})\s*=\s*\{`))
+  if (!open) return null
+  const start = open[0].length
+  let index = start
+  let quote = null
+  let depth = 1
+  while (index < line.length) {
+    const character = line[index]
+    if (quote) {
+      if (character === '\\' && quote === '"') {
+        index += 2
+        continue
+      }
+      if (character === quote) quote = null
+      index += 1
+      continue
+    }
+    if (character === '#') {
+      return null
+    }
+    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
+      const delimiter = line.slice(index, index + 3)
+      const closeAt = closingAt(line, index + 3, delimiter)
+      index = closeAt + 3
+      continue
+    }
+    if (character === '"' || character === "'") {
+      quote = character
+      index += 1
+      continue
+    }
+    if (character === '{') {
+      depth += 1
+      index += 1
+      continue
+    }
+    if (character === '}') {
+      depth -= 1
+      if (depth === 0) {
+        const rest = line.slice(index + 1).trim()
+        if (rest !== '' && !rest.startsWith('#')) return null
+        return { body: line.slice(start, index) }
+      }
+      index += 1
+      continue
+    }
+    index += 1
+  }
+  return null
+}
+
+const enableInline = (lines, index, body) => {
   const span = inlineFlagSpan(body)
   if (span?.broken) rejectOpenValue()
   if (span) {
@@ -428,9 +488,9 @@ export const enableCursorHookEntries = text => {
     return withTrailingNewline(lines, newline)
   }
 
-  const inline = root.findIndex(line => INLINE_FEATURE.test(line))
+  const inline = root.findIndex(line => inlineMatch(line))
   if (inline !== -1) {
-    enableInline(lines, inline, INLINE_FEATURE.exec(visible[inline]))
+    enableInline(lines, inline, inlineMatch(root[inline]).body)
     return withTrailingNewline(lines, newline)
   }
   if (root.some(line => FEATURES_ASSIGN.test(line))) rejectOpenValue()

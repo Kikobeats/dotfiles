@@ -208,6 +208,14 @@ test('an inline flag value is replaced through its end', () => {
     'features = { cursor_hook_entries = true }\n'
   )
   assert.equal(
+    enableCursorHookEntries('features = { note = "say \\"}\\"", dock = false }\n'),
+    'features = { cursor_hook_entries = true, note = "say \\"}\\"", dock = false }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { note = 'a}', dock = false }\n"),
+    "features = { cursor_hook_entries = true, note = 'a}', dock = false }\n"
+  )
+  assert.equal(
     enableCursorHookEntries('features = { "cursor_hook_entries" = "not enabled" }\n'),
     'features = { cursor_hook_entries = true }\n'
   )
@@ -235,6 +243,93 @@ test('an inline flag value is replaced through its end', () => {
   )
   assert.throws(
     () => enableCursorHookEntries('features = { cursor_hook_entries = [1, 2 }\n'),
+    /cannot update safely/
+  )
+})
+
+test('a datetime space stays inside the inline value', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27 07:32:00Z }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27 07:32:00Z }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries(
+      'features = { since = 1979-05-27 07:32:00Z, cursor_hook_entries = false }\n'
+    ),
+    'features = { since = 1979-05-27 07:32:00Z, cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27 07:32:00-07:00 }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27 07:32:00-07:00 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27 07:32:00+00:00 }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27 07:32:00+00:00 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27 07:32:00 }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27 07:32:00 }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27T07:32:00Z }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27T07:32:00Z }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { since = 1979-05-27 07:32:00.999999Z }\n'),
+    'features = { cursor_hook_entries = true, since = 1979-05-27 07:32:00.999999Z }\n'
+  )
+})
+
+test('quotes after a multiline closer stay in the string until six', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = """foo"""" }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries = """foo""""" }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { cursor_hook_entries = '''foo'''' }\n"),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { cursor_hook_entries = '''foo''''' }\n"),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { note = """foo"""" , cursor_hook_entries = false }\n'),
+    'features = { note = """foo"""" , cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('note = """foo""""\n[features]\ndock = false\n'),
+    'note = """foo""""\n[features]\ndock = false\ncursor_hook_entries = true\n'
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries = """foo"""""" }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries("features = { cursor_hook_entries = '''foo'''''' }\n"),
+    /cannot update safely/
+  )
+})
+
+test('a brace in a trailing comment is not the end of the inline table', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { dock = false } # }\n'),
+    'features = { cursor_hook_entries = true, dock = false } # }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { note = "# }", dock = false }\n'),
+    'features = { cursor_hook_entries = true, note = "# }", dock = false }\n'
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features = { dock = false # }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries = """hello } # """\n'),
     /cannot update safely/
   )
 })
