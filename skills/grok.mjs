@@ -384,6 +384,46 @@ const keyIdentity = raw => {
 
 const flagKey = raw => keyIdentity(raw) === 'cursor_hook_entries'
 
+const pathSegments = line => {
+  let index = 0
+  while (line[index] === ' ' || line[index] === '\t') index += 1
+  const segments = []
+  while (index < line.length) {
+    const end = segmentEnd(line, index)
+    if (end === -1) return segments
+    const name = keyIdentity(line.slice(index, end))
+    if (name === null) return segments
+    segments.push(name)
+    index = end
+    while (line[index] === ' ' || line[index] === '\t') index += 1
+    if (line[index] !== '.') return segments
+    index += 1
+    while (line[index] === ' ' || line[index] === '\t') index += 1
+  }
+  return segments
+}
+
+const blocksFlag = (segments, inFeatures) =>
+  inFeatures
+    ? segments[0] === 'cursor_hook_entries' && segments.length > 1
+    : segments[0] === 'features' && segments[1] === 'cursor_hook_entries' && segments.length > 2
+
+const flagIsATable = (lines, from, to, inFeatures) => {
+  for (let index = from; index < to; index++) {
+    if (blocksFlag(pathSegments(lines[index]), inFeatures)) return true
+  }
+  return false
+}
+
+const headerSegments = line => {
+  const match = /^\s*\[\[?\s*([\s\S]*?)\s*\]\]?\s*(?:#.*)?$/.exec(line)
+  if (!match) return null
+  return pathSegments(match[1])
+}
+
+const headerBlocksFlag = segments =>
+  segments[0] === 'features' && segments[1] === 'cursor_hook_entries'
+
 const revealKeys = line => {
   let index = 0
   let out = ''
@@ -430,6 +470,7 @@ const inlineFlagSpan = body => {
     const valueAt = end + equals[0].length
     const valueTo = valueEnd(body, valueAt)
     if (valueTo === -1) return { broken: true }
+    if (blocksFlag(pathSegments(body.slice(index, end)), true)) return { broken: true }
     if (flagKey(body.slice(index, end))) {
       return {
         from: index,
@@ -525,10 +566,19 @@ export const enableCursorHookEntries = text => {
   if (lines.at(-1) === '') lines.pop()
   const { visible, opened } = withoutMultilineStrings(lines)
   const named = visible.map(revealKeys)
+  if (
+    visible.some(line => {
+      const segments = headerSegments(line)
+      return segments !== null && headerBlocksFlag(segments)
+    })
+  ) {
+    rejectOpenValue()
+  }
 
   const start = indexAtDepth(visible, named, FEATURES_HEADER)
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
+    if (flagIsATable(visible, start + 1, end, true)) rejectOpenValue()
     const keys = indexesMatching(named, start + 1, end, line => KEY_LINE.test(line))
     const openKeys = indexesMatching(
       named,
@@ -558,6 +608,7 @@ export const enableCursorHookEntries = text => {
   const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
   const namedRoot = named.slice(0, rootEnd)
+  if (flagIsATable(visible, 0, rootEnd, false)) rejectOpenValue()
   const dotted = indexesMatching(named, 0, rootEnd, line => DOTTED_KEY.test(line))
   const openDotted = indexesMatching(
     named,

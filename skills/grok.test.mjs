@@ -346,9 +346,60 @@ test('a dotted key in an inline table is not the flag', () => {
     enableCursorHookEntries('features = { rules.enabled = false, cursor_hook_entries = false }\n'),
     'features = { rules.enabled = false, cursor_hook_entries = true }\n'
   )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries.enabled = false }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features]\ncursor_hook_entries.enabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries.enabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features.cursor_hook_entries]\nenabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () =>
+      enableCursorHookEntries(
+        '[features]\ndock = false\n\n[features.cursor_hook_entries]\nenabled = false\n'
+      ),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[ "features" . "cursor_hook_entries" ]\nenabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('["features"."cursor\\u005fhook_entries"]\nenabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[[features.cursor_hook_entries]]\nenabled = false\n'),
+    /cannot update safely/
+  )
   assert.equal(
-    enableCursorHookEntries('features = { cursor_hook_entries.enabled = false }\n'),
-    'features = { cursor_hook_entries = true, cursor_hook_entries.enabled = false }\n'
+    enableCursorHookEntries('[features.rules]\nenabled = false\n'),
+    '[features.rules]\nenabled = false\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('[cursor_hook_entries]\nenabled = false\n'),
+    '[cursor_hook_entries]\nenabled = false\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('cursor_hook_entries.enabled = false\n'),
+    'cursor_hook_entries.enabled = false\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('["features.cursor_hook_entries"]\nenabled = false\n'),
+    '["features.cursor_hook_entries"]\nenabled = false\n\n[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("['features'.'cursor\\\\u005fhook_entries']\nenabled = false\n"),
+    "['features'.'cursor\\\\u005fhook_entries']\nenabled = false\n\n[features]\ncursor_hook_entries = true\n"
   )
 })
 
