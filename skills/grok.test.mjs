@@ -334,6 +334,58 @@ test('a brace in a trailing comment is not the end of the inline table', () => {
   )
 })
 
+test('an inline table that is not features is left alone', () => {
+  assert.equal(
+    enableCursorHookEntries('models = { id = "grok" }\n'),
+    'models = { id = "grok" }\n\n[features]\ncursor_hook_entries = true\n'
+  )
+})
+
+test('a dotted key in an inline table is not the flag', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { rules.enabled = false, cursor_hook_entries = false }\n'),
+    'features = { rules.enabled = false, cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features = { cursor_hook_entries.enabled = false }\n'),
+    'features = { cursor_hook_entries = true, cursor_hook_entries.enabled = false }\n'
+  )
+})
+
+test('a basic escape that decodes to the flag is the flag', () => {
+  assert.equal(
+    enableCursorHookEntries('features = { "cursor\\u005fhook_entries" = false }\n'),
+    'features = { cursor_hook_entries = true }\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('["fe\\u0061tures"]\ndock = false\n'),
+    '["fe\\u0061tures"]\ndock = false\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features."cursor\\u005fhook_entries" = false\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries("features = { 'cursor\\u005fhook_entries' = false }\n"),
+    "features = { cursor_hook_entries = true, 'cursor\\u005fhook_entries' = false }\n"
+  )
+})
+
+test('a multiline inline table value is replaced through its closer', () => {
+  assert.equal(
+    enableCursorHookEntries('[features]\ncursor_hook_entries = { x = """\na\n""" }\n'),
+    '[features]\ncursor_hook_entries = true\n'
+  )
+  assert.equal(
+    enableCursorHookEntries('features.cursor_hook_entries = { x = """\na\n""" }\n'),
+    'features.cursor_hook_entries = true\n'
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features]\ncursor_hook_entries = { x = """\na\n'),
+    /cannot update safely/
+  )
+})
+
 test('a multiline array flag is replaced through its closing bracket', () => {
   const section = '[features]\ncursor_hook_entries = [\nfalse\n]\n[ui]\nscreen = 1\n'
   const once = enableCursorHookEntries(section)
@@ -908,6 +960,31 @@ test('a path that is not a missing file is not treated as an empty config', asyn
   const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
   try {
     await assert.rejects(installGrokConfig({ path: dir }), { code: 'EISDIR' })
+  } finally {
+    await rm(dir, { recursive: true })
+  }
+})
+
+test('a config the editor refuses is left unchanged and setup continues', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const file = join(dir, 'config.toml')
+  const original = '[[features]]\nname = "x"\n'
+  await writeFile(file, original)
+  let warning = ''
+  try {
+    await installGrokConfig({
+      path: file,
+      task: async (_name, fn) => {
+        await fn({
+          setOutput() {},
+          setWarning(message) {
+            warning = String(message)
+          }
+        })
+      }
+    })
+    assert.match(warning, /array of tables/)
+    assert.equal(await readFile(file, 'utf8'), original)
   } finally {
     await rm(dir, { recursive: true })
   }

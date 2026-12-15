@@ -177,7 +177,9 @@ const bracketDelta = line => {
       continue
     }
     if (character === '[') depth += 1
+    else if (character === '{') depth += 1
     else if (character === ']') depth -= 1
+    else if (character === '}') depth -= 1
     index += 1
   }
   return depth
@@ -192,10 +194,10 @@ const tableFrom = (visible, from) => {
   return visible.length
 }
 
-const indexAtDepth = (visible, pattern) => {
+const indexAtDepth = (visible, named, pattern) => {
   let depth = 0
   for (let index = 0; index < visible.length; index++) {
-    if (depth === 0 && pattern.test(visible[index])) return index
+    if (depth === 0 && pattern.test(named[index])) return index
     depth += bracketDelta(visible[index])
   }
   return -1
@@ -219,6 +221,7 @@ const assignmentEnd = (visible, index, limit) => {
 const replaceFlags = (
   lines,
   visible,
+  named,
   opened,
   lineIndexes,
   openIndexes,
@@ -231,10 +234,10 @@ const replaceFlags = (
   const ordered = [...lineIndexes, ...openIndexes].sort((left, right) => right - left)
   for (const index of ordered) {
     if (!lineKeys.has(index)) {
-      if (!replaceOpenValue(lines, opened, index, openPattern.exec(visible[index]), key)) rejectOpenValue()
+      if (!replaceOpenValue(lines, opened, index, openPattern.exec(named[index]), key)) rejectOpenValue()
       continue
     }
-    const match = linePattern.exec(visible[index])
+    const match = linePattern.exec(named[index])
     const end = assignmentEnd(visible, index, limit)
     if (end === -1) rejectOpenValue()
     if (end === index) setKey(lines, index, match, key)
@@ -247,8 +250,6 @@ const insertInSection = (lines, start, end) => {
   while (insertAt > start + 1 && lines[insertAt - 1].trim() === '') insertAt--
   lines.splice(insertAt, 0, 'cursor_hook_entries = true')
 }
-
-const INLINE_FLAG = new RegExp(String.raw`^(?:${KEY})$`)
 
 const valueEnd = (text, start) => {
   let index = start
@@ -310,7 +311,10 @@ const valueEnd = (text, start) => {
   return started && quote === null && depth === 0 ? index : -1
 }
 
-const keyEnd = (text, index) => {
+const BASIC_ESCAPE = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' }
+const BARE_NAME = /^[A-Za-z0-9_-]+$/
+
+const segmentEnd = (text, index) => {
   const character = text[index]
   if (character === '"') {
     let cursor = index + 1
@@ -332,6 +336,88 @@ const keyEnd = (text, index) => {
   return match ? index + match[0].length : -1
 }
 
+const keyEnd = (text, index) => {
+  let cursor = segmentEnd(text, index)
+  if (cursor === -1) return -1
+  while (true) {
+    let look = cursor
+    while (text[look] === ' ' || text[look] === '\t') look += 1
+    if (text[look] !== '.') return cursor
+    look += 1
+    while (text[look] === ' ' || text[look] === '\t') look += 1
+    const next = segmentEnd(text, look)
+    if (next === -1) return -1
+    cursor = next
+  }
+}
+
+const decodeBasic = body => {
+  let out = ''
+  for (let index = 0; index < body.length; index++) {
+    if (body[index] !== '\\') {
+      out += body[index]
+      continue
+    }
+    const next = body[index + 1]
+    if (BASIC_ESCAPE[next] !== undefined) {
+      out += BASIC_ESCAPE[next]
+      index += 1
+      continue
+    }
+    const size = next === 'u' ? 4 : next === 'U' ? 8 : 0
+    const hex = size === 0 ? '' : body.slice(index + 2, index + 2 + size)
+    if (size === 0 || hex.length !== size || !/^[0-9A-Fa-f]+$/.test(hex)) return null
+    const code = Number.parseInt(hex, 16)
+    if (code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return null
+    out += String.fromCodePoint(code)
+    index += 1 + size
+  }
+  return out
+}
+
+const keyIdentity = raw => {
+  const trimmed = raw.trim()
+  if (trimmed.startsWith('"')) return decodeBasic(trimmed.slice(1, -1))
+  if (trimmed.startsWith("'")) return trimmed.slice(1, -1)
+  return trimmed
+}
+
+const flagKey = raw => keyIdentity(raw) === 'cursor_hook_entries'
+
+const revealKeys = line => {
+  let index = 0
+  let out = ''
+  while (index < line.length) {
+    if (line[index] === '#') return out + line.slice(index)
+    if (line.startsWith('"""', index) || line.startsWith("'''", index)) {
+      const delimiter = line.slice(index, index + 3)
+      const closeAt = closingAt(line, index + 3, delimiter)
+      const end = closeAt === -1 ? line.length : closeAt + 3
+      out += line.slice(index, end)
+      index = end
+      continue
+    }
+    if (line[index] === "'") {
+      const closeAt = line.indexOf("'", index + 1)
+      const end = closeAt === -1 ? line.length : closeAt + 1
+      out += line.slice(index, end)
+      index = end
+      continue
+    }
+    if (line[index] === '"') {
+      const end = segmentEnd(line, index)
+      if (end === -1) return out + line.slice(index)
+      const decoded = decodeBasic(line.slice(index + 1, end - 1))
+      out += decoded !== null && BARE_NAME.test(decoded) ? `"${decoded}"` : line.slice(index, end)
+      index = end
+      continue
+    }
+    out += line[index]
+    index += 1
+  }
+  return out
+}
+
 const inlineFlagSpan = body => {
   let index = 0
   while (index < body.length) {
@@ -344,7 +430,7 @@ const inlineFlagSpan = body => {
     const valueAt = end + equals[0].length
     const valueTo = valueEnd(body, valueAt)
     if (valueTo === -1) return { broken: true }
-    if (INLINE_FLAG.test(body.slice(index, end))) {
+    if (flagKey(body.slice(index, end))) {
       return {
         from: index,
         to: valueTo,
@@ -361,10 +447,14 @@ const inlineFlagSpan = body => {
 }
 
 const inlineMatch = line => {
-  const open = line.match(new RegExp(String.raw`^(?:\s*)(?:${NAME})\s*=\s*\{`))
-  if (!open) return null
-  const start = open[0].length
-  let index = start
+  let index = 0
+  while (line[index] === ' ' || line[index] === '\t') index += 1
+  const nameEnd = segmentEnd(line, index)
+  if (nameEnd === -1 || keyIdentity(line.slice(index, nameEnd)) !== 'features') return null
+  const after = /^\s*=\s*\{/.exec(line.slice(nameEnd))
+  if (!after) return null
+  const start = nameEnd + after[0].length
+  index = start
   let quote = null
   let depth = 1
   while (index < line.length) {
@@ -434,30 +524,43 @@ export const enableCursorHookEntries = text => {
   const lines = source.split(/\r?\n/)
   if (lines.at(-1) === '') lines.pop()
   const { visible, opened } = withoutMultilineStrings(lines)
+  const named = visible.map(revealKeys)
 
-  const start = indexAtDepth(visible, FEATURES_HEADER)
+  const start = indexAtDepth(visible, named, FEATURES_HEADER)
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
-    const keys = indexesMatching(visible, start + 1, end, line => KEY_LINE.test(line))
+    const keys = indexesMatching(named, start + 1, end, line => KEY_LINE.test(line))
     const openKeys = indexesMatching(
-      visible,
+      named,
       start + 1,
       end,
       (line, index) => OPEN_KEY.test(line) && opened[index]
     )
-    replaceFlags(lines, visible, opened, keys, openKeys, KEY_LINE, OPEN_KEY, 'cursor_hook_entries', end)
+    replaceFlags(
+      lines,
+      visible,
+      named,
+      opened,
+      keys,
+      openKeys,
+      KEY_LINE,
+      OPEN_KEY,
+      'cursor_hook_entries',
+      end
+    )
     if (keys.length === 0 && openKeys.length === 0) insertInSection(lines, start, end)
     return withTrailingNewline(lines, newline)
   }
 
-  if (indexAtDepth(visible, ARRAY_FEATURES) !== -1) {
+  if (indexAtDepth(visible, named, ARRAY_FEATURES) !== -1) {
     throw new Error('config.toml defines features as an array of tables, so the flag was not written')
   }
   const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
-  const dotted = indexesMatching(visible, 0, rootEnd, line => DOTTED_KEY.test(line))
+  const namedRoot = named.slice(0, rootEnd)
+  const dotted = indexesMatching(named, 0, rootEnd, line => DOTTED_KEY.test(line))
   const openDotted = indexesMatching(
-    visible,
+    named,
     0,
     rootEnd,
     (line, index) => OPEN_DOTTED_KEY.test(line) && opened[index]
@@ -465,6 +568,7 @@ export const enableCursorHookEntries = text => {
   replaceFlags(
     lines,
     visible,
+    named,
     opened,
     dotted,
     openDotted,
@@ -477,7 +581,7 @@ export const enableCursorHookEntries = text => {
 
   let lastFeatureKey = -1
   for (let index = 0; index < rootEnd; index++) {
-    if (DOTTED_FEATURE.test(visible[index])) lastFeatureKey = index
+    if (DOTTED_FEATURE.test(named[index])) lastFeatureKey = index
   }
   if (lastFeatureKey !== -1) {
     lines.splice(
@@ -493,7 +597,7 @@ export const enableCursorHookEntries = text => {
     enableInline(lines, inline, inlineMatch(root[inline]).body)
     return withTrailingNewline(lines, newline)
   }
-  if (root.some(line => FEATURES_ASSIGN.test(line))) rejectOpenValue()
+  if (namedRoot.some(line => FEATURES_ASSIGN.test(line))) rejectOpenValue()
 
   const prefix = lines.length ? [...lines, ''] : []
   return withTrailingNewline([...prefix, '[features]', 'cursor_hook_entries = true'], newline)
@@ -538,13 +642,23 @@ export const installGrokConfig = async ({ task: nest, path = CONFIG } = {}) => {
     ? (title, fn) => nest(title, fn)
     : async (title, fn) => {
         console.log(`• ${title}`)
-        await fn({ setOutput: message => console.log(`  → ${message}`) })
+        await fn({
+          setOutput: message => console.log(`  → ${message}`),
+          setWarning: message => console.log(`  → ${message}`)
+        })
       }
 
-  await step(`Enable Cursor hooks in ${homePath(path)}`, async ({ setOutput }) => {
+  await step(`Enable Cursor hooks in ${homePath(path)}`, async ({ setOutput, setWarning }) => {
     await fs.mkdir(dirname(path), { recursive: true })
     const text = await readConfig(path)
-    const next = enableCursorHookEntries(text)
+    let next
+    try {
+      next = enableCursorHookEntries(text)
+    } catch (error) {
+      if (!error?.message?.startsWith('config.toml')) throw error
+      setWarning(error.message)
+      return
+    }
     if (next !== text) await replaceFile(path, next)
     setOutput('cursor_hook_entries = true')
   })
