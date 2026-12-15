@@ -403,14 +403,15 @@ const pathSegments = line => {
   return segments
 }
 
-const blocksFlag = (segments, inFeatures) =>
-  inFeatures
-    ? segments[0] === 'cursor_hook_entries' && segments.length > 1
-    : segments[0] === 'features' && segments[1] === 'cursor_hook_entries' && segments.length > 2
+const childOwnsFlag = segments =>
+  segments[0] === 'cursor_hook_entries' && segments.length > 1
 
-const flagIsATable = (lines, from, to, inFeatures) => {
+const rootOwnsFlag = segments =>
+  segments[0] === 'features' && segments[1] === 'cursor_hook_entries' && segments.length > 2
+
+const linesOwnFlag = (lines, from, to, owns) => {
   for (let index = from; index < to; index++) {
-    if (blocksFlag(pathSegments(lines[index]), inFeatures)) return true
+    if (owns(pathSegments(lines[index]))) return true
   }
   return false
 }
@@ -470,7 +471,7 @@ const inlineFlagSpan = body => {
     const valueAt = end + equals[0].length
     const valueTo = valueEnd(body, valueAt)
     if (valueTo === -1) return { broken: true }
-    if (blocksFlag(pathSegments(body.slice(index, end)), true)) return { broken: true }
+    if (childOwnsFlag(pathSegments(body.slice(index, end)))) return { broken: true }
     if (flagKey(body.slice(index, end))) {
       return {
         from: index,
@@ -578,7 +579,7 @@ export const enableCursorHookEntries = text => {
   const start = indexAtDepth(visible, named, FEATURES_HEADER)
   if (start !== -1) {
     const end = tableFrom(visible, start + 1)
-    if (flagIsATable(visible, start + 1, end, true)) rejectOpenValue()
+    if (linesOwnFlag(visible, start + 1, end, childOwnsFlag)) rejectOpenValue()
     const keys = indexesMatching(named, start + 1, end, line => KEY_LINE.test(line))
     const openKeys = indexesMatching(
       named,
@@ -608,7 +609,7 @@ export const enableCursorHookEntries = text => {
   const rootEnd = tableFrom(visible, 0)
   const root = visible.slice(0, rootEnd)
   const namedRoot = named.slice(0, rootEnd)
-  if (flagIsATable(visible, 0, rootEnd, false)) rejectOpenValue()
+  if (linesOwnFlag(visible, 0, rootEnd, rootOwnsFlag)) rejectOpenValue()
   const dotted = indexesMatching(named, 0, rootEnd, line => DOTTED_KEY.test(line))
   const openDotted = indexesMatching(
     named,
