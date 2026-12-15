@@ -381,6 +381,22 @@ test('a dotted key in an inline table is not the flag', () => {
     () => enableCursorHookEntries('[[features.cursor_hook_entries]]\nenabled = false\n'),
     /cannot update safely/
   )
+  assert.throws(
+    () => enableCursorHookEntries('features = { cursor_hook_entries.rules.enabled = false }\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features]\ncursor_hook_entries.rules.enabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('features.cursor_hook_entries.rules.enabled = false\n'),
+    /cannot update safely/
+  )
+  assert.throws(
+    () => enableCursorHookEntries('[features.cursor_hook_entries.rules]\nenabled = false\n'),
+    /cannot update safely/
+  )
   assert.equal(
     enableCursorHookEntries('[features.rules]\nenabled = false\n'),
     '[features.rules]\nenabled = false\n\n[features]\ncursor_hook_entries = true\n'
