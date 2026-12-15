@@ -5,6 +5,7 @@ import { installClaudeMd } from './claude-md.mjs'
 import { installLinkedSkills } from './linked-skills.mjs'
 import { installMods } from './mods.mjs'
 import { installHooks } from './hooks.mjs'
+import { installGrokConfig } from './grok.mjs'
 import { installPstackPlugin } from './pstack.mjs'
 import { installOrcaSkills } from './orca.mjs'
 import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
@@ -47,6 +48,8 @@ const concurrency = Math.max(1, Math.floor(os.cpus().length / 2))
 await task('Installing global CLAUDE.md', installClaudeMd)
 
 await task('Installing Claude Code hooks', installHooks)
+
+await task('Enabling Grok Cursor hooks', installGrokConfig)
 
 await task('Installing pstack plugin', installPstackPlugin)
 

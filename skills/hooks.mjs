@@ -36,10 +36,23 @@ const withoutOurs = entries =>
     return hooks.length ? [{ ...entry, hooks }] : []
   })
 
+const dropReportedAsync = hook => {
+  if (hook.async !== true) return hook
+  const next = { ...hook }
+  delete next.async
+  return next
+}
+
+const forGrok = entries =>
+  entries.map(entry =>
+    entry.hooks ? { ...entry, hooks: entry.hooks.map(dropReportedAsync) } : entry
+  )
+
 export const mergeHooks = (existing = {}, ours = HOOKS) => {
   const merged = {}
   for (const event of new Set([...Object.keys(existing), ...Object.keys(ours)])) {
-    const entries = [...withoutOurs(existing[event] ?? []), ...(ours[event] ?? [])]
+    const combined = [...withoutOurs(existing[event] ?? []), ...(ours[event] ?? [])]
+    const entries = event === 'UserPromptSubmit' ? forGrok(combined) : combined
     if (entries.length) merged[event] = entries
   }
   return merged
