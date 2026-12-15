@@ -270,7 +270,6 @@ const valueEnd = (text, start) => {
     if (text.startsWith('"""', index) || text.startsWith("'''", index)) {
       const delimiter = text.slice(index, index + 3)
       const closeAt = closingAt(text, index + 3, delimiter)
-      if (closeAt === -1) return -1
       index = closeAt + 3
       started = true
       if (depth === 0) return index
