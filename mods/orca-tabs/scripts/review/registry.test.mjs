@@ -82,7 +82,16 @@ test('a claim that is not readable json is taken over', t => {
 
 test('whitespace or a byte-order mark does not hide a live claim', t => {
   const dir = registry(t)
-  for (const wrap of [text => ` ${text}`, text => `\uFEFF${text}`]) {
+  for (const wrap of [
+    text => ` ${text}`,
+    text => `\uFEFF${text}`,
+    text => `\uFEFF\uFEFF${text}`,
+    text => ` \uFEFF${text}`,
+    text => `\t\uFEFF${text}`,
+    text => `\n\uFEFF${text}`,
+    text => `\r\uFEFF${text}`,
+    text => `\uFEFF ${text}`
+  ]) {
     const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
     recordHandle({ ...first, url: URL, handle: 'term_a', now: 1 })
     writeFileSync(first.path, wrap(readFileSync(first.path, 'utf8')))
@@ -201,6 +210,23 @@ test('a leftover retired lock does not block a takeover', t => {
   mkdirSync(retired)
   writeFileSync(join(retired, 'kept'), '')
   assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
+})
+
+test('retired names that are a full directory or a file do not block a takeover', t => {
+  const dir = registry(t)
+  const block = (url, plant) => {
+    const first = claimReview({ dir, url, now: 0, isAlive: () => true })
+    const lock = `${first.path}.lock`
+    mkdirSync(lock)
+    utimesSync(lock, new Date(0), new Date(0))
+    for (const attempt of [0, 1]) plant(`${lock}.${process.pid}.${attempt}.old`)
+    assert.equal(claimReview({ dir, url, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true, url)
+  }
+  block(URL, retired => {
+    mkdirSync(retired)
+    writeFileSync(join(retired, 'kept'), '')
+  })
+  block(`${URL}#file`, retired => writeFileSync(retired, ''))
 })
 
 test('an unwritable claim directory fails closed', t => {

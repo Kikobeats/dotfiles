@@ -17,10 +17,12 @@ const readRaw = path => {
   }
 }
 
+const CLAIM_PREFIX = /^(?:\uFEFF|[ \t\n\r])+/
+
 const parseClaim = raw => {
   if (raw === null) return null
   try {
-    return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''))
+    return JSON.parse(raw.toString('utf8').replace(CLAIM_PREFIX, ''))
   } catch {
     return null
   }
@@ -55,13 +57,25 @@ const lockHeld = lock => {
   }
 }
 
-const breakStaleLock = (lock, attempt) => {
-  const retired = `${lock}.${process.pid}.${attempt}.old`
+const retireLock = (lock, retired) => {
   try {
     renameSync(lock, retired)
-  } catch {
-    return
+    return true
+  } catch (error) {
+    if (error.code !== 'ENOTEMPTY' && error.code !== 'ENOTDIR') return false
+    rmSync(retired, { recursive: true, force: true })
   }
+  try {
+    renameSync(lock, retired)
+    return true
+  } catch {
+    return false
+  }
+}
+
+const breakStaleLock = (lock, attempt) => {
+  const retired = `${lock}.${process.pid}.${attempt}.old`
+  if (!retireLock(lock, retired)) return
   rmSync(retired, { recursive: true, force: true })
 }
 

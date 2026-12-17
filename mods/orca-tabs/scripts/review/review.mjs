@@ -305,11 +305,15 @@ export const main = agent => {
     prepare: trustFolder,
     launch: spec => orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell })),
     claim: url =>
-      claimReview({
-        dir: join(STATE_DIR, 'reviews'),
-        url,
-        isAlive: handle => isTerminalAlive(orcaOr(['terminal', 'show', '--terminal', handle, '--json']))
-      }),
+      attempt(
+        () =>
+          claimReview({
+            dir: join(STATE_DIR, 'reviews'),
+            url,
+            isAlive: handle => isTerminalAlive(orcaOr(['terminal', 'show', '--terminal', handle, '--json']))
+          }),
+        'cannot claim the review'
+      ),
     record: recordHandle,
     release: releaseClaim,
     renameTab: spec => orcaOr(renameTabArgs(spec)),

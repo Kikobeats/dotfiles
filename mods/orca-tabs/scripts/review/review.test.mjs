@@ -808,6 +808,20 @@ test('a claim that has not recorded a tab yet is refused until it goes stale', (
   assert.match(result.message, /2 minutes/)
 })
 
+test('a claim state path that is a file stops with one line and does not launch', t => {
+  const { dir, fake, checkout, run } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const log = join(dir, 'calls')
+  writeFileSync(join(dir, 'state'), '')
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo "orca $*" >> '${log}'; echo '${ORCA_OK}'`)
+  const result = run(here, GITHUB)
+  assert.equal(result.stderr, '')
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /^review: cannot claim the review: ENOTDIR: /)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /agent launch/)
+})
+
 test('a second start is refused while the recorded tab is connected', t => {
   const { dir, fake, checkout, run } = sandbox(t)
   const here = checkout('dotfiles', origin)
