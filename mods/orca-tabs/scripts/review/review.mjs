@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { userInfo } from 'node:os'
 
 import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
@@ -112,7 +113,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, caller = null, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
+export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -136,6 +137,7 @@ export const startReview = ({ agent, caller = null, target = null, tree, current
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
+  if (!exists(reviewTree)) return { ok: false, message: `${reviewTree} no longer exists: run git worktree prune in its repository` }
   const known = caller ? { ok: true } : worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
@@ -261,6 +263,7 @@ export const main = agent => {
   const result = startReview({
     agent,
     caller,
+    exists: existsSync,
     target,
     tree,
     currentBranch,

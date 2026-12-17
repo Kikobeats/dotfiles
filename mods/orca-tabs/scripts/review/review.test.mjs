@@ -770,3 +770,8 @@ test('a worktree made for the review nests under the workspace that asked for it
   assert.equal(args.includes('--no-parent'), false)
   assert.equal(createTreeArgs(spec).includes('--no-parent'), true)
 })
+
+test('a checkout deleted from disk stops with one line instead of opening a tab that fails', () => {
+  const result = review({ caller: 'repo-id::/caller', exists: () => false, launch: () => assert.fail('launched') })
+  assert.deepEqual(result, { ok: false, message: '/repo no longer exists: run git worktree prune in its repository' })
+})
