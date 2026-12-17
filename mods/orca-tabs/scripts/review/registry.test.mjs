@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync
 } from 'node:fs'
@@ -180,6 +182,51 @@ test('releaseClaim leaves a recorded tab', t => {
   recordHandle({ ...first, url: URL, handle: 'term_a' })
   releaseClaim(first)
   assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, false)
+})
+
+test('a dangling lock is not held', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  symlinkSync('/no/such/lock-target', `${first.path}.lock`)
+  assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
+})
+
+test('a leftover retired lock does not block a takeover', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const lock = `${first.path}.lock`
+  mkdirSync(lock)
+  utimesSync(lock, new Date(0), new Date(0))
+  mkdirSync(`${lock}.${process.pid}.0.old`)
+  assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
+})
+
+test('an unwritable claim directory fails closed', t => {
+  const dir = registry(t)
+  claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  chmodSync(dir, 0o500)
+  try {
+    assert.throws(() => claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }), { code: 'EACCES' })
+  } finally {
+    chmodSync(dir, 0o700)
+  }
+})
+
+test('an unreadable claim is left in place', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  chmodSync(first.path, 0o000)
+  try {
+    assert.throws(() => claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }), { code: 'EACCES' })
+    assert.equal(existsSync(first.path), true)
+  } finally {
+    chmodSync(first.path, 0o600)
+  }
+})
+
+test('releaseClaim of a missing file does nothing', t => {
+  const dir = registry(t)
+  releaseClaim({ path: join(dir, 'missing.json') })
 })
 
 test('a released claim frees the pull request, and other pull requests are independent', t => {
