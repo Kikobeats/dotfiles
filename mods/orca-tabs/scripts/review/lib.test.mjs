@@ -36,16 +36,12 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
   assert.equal(isPullRequestUrl('2097'), false)
 })
 
-test('a review started in the background does not take the focus', () => {
-  assert.equal(launchArgs({ agent: 'grok', url: GITLAB, tree: '/repo', background: true }).includes('--focus'), false)
-})
-
-test('the review is the prompt typed by hand, in a focused terminal tab of the chosen agent', () => {
+test('the review is the prompt typed by hand, in a terminal tab of the chosen agent that leaves the focus where it was', () => {
   assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
   for (const agent of ['claude', 'grok']) {
     assert.deepEqual(launchArgs({ agent, url: GITLAB, tree: '/t' }), [
       'agent', 'launch', '--agent', agent, '--worktree', 'path:/t',
-      '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--focus', '--json'
+      '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--json'
     ])
   }
 })

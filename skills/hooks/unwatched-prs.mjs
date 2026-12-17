@@ -45,7 +45,7 @@ function * entriesContaining (transcript, text, from = 0) {
 
 const blocksOf = ({ message }) => (Array.isArray(message?.content) ? message.content : [])
 
-const isCreateCall = block => block.type === 'tool_use' && CREATE_COMMAND.test(block.input?.command ?? '')
+const isCreateCall = block => block.type === 'tool_use' && CREATE_COMMAND.test((block.input?.command ?? '').replaceAll('\\\n', ' '))
 
 const outputOf = (transcript, callId, from) => {
   for (const { entry } of entriesContaining(transcript, callId, from)) {
@@ -72,7 +72,7 @@ const pullRequestsCreatedIn = transcript => {
 
 const subagentTranscriptPaths = async sessionPath => {
   const dir = join(sessionPath.replace(/\.jsonl$/, ''), 'subagents')
-  const names = await fs.readdir(dir).catch(() => [])
+  const names = await fs.readdir(dir, { recursive: true }).catch(() => [])
   const recent = await Promise.all(
     names
       .filter(name => name.endsWith('.jsonl'))
@@ -89,14 +89,19 @@ const earliestByUrl = pullRequests => {
   return [...new Map(latestFirst.map(pullRequest => [pullRequest.url, pullRequest])).values()]
 }
 
+const watchPatternOf = url => {
+  const [, project, number] = url.replaceAll('.', '\\.').match(/^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)$/)
+  const [owner, repo] = [project.slice(0, project.lastIndexOf('/')), project.split('/').at(-1)]
+  const reference = `(?<![\\w./-])(?:${owner}/)?${repo}[#!:]${number}`
+  const command = `(?=[^]*(?<![\\w-])${project}(?![\\w-]))[^]*\\b(?:pr|mr)\\s+\\w+\\s+${number}`
+  return new RegExp(`(?:${url.replaceAll('.', '\\.')}|${reference}|^${command})(?!\\d)`)
+}
+
 const isWatchedBy = wakeups => ({ url }) => {
-  const [repo, number] = url.replace('/-/merge_requests/', '/pull/').split('/pull/').map(part => part.split('/').at(-1))
-  const namesNumber = new RegExp(`(?<!\\d)${number}(?!\\d)`)
-  const namesRepo = new RegExp(`(?<![\\w-])${repo.replaceAll('.', '\\.')}(?![\\w-])`)
-  return wakeups.some(wakeup => {
-    const text = [wakeup?.description, wakeup?.command, wakeup?.prompt].join(' ')
-    return namesNumber.test(text) && namesRepo.test(text)
-  })
+  const namesPullRequest = watchPatternOf(url)
+  return wakeups.some(wakeup =>
+    [wakeup?.description, wakeup?.command, wakeup?.prompt].some(text => namesPullRequest.test(text ?? ''))
+  )
 }
 
 const readJson = async (command, args) => {

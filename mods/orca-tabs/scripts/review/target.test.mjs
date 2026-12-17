@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { opensInBackground, targetOf } from './target.mjs'
+import { targetOf } from './target.mjs'
 
 const argv = (...args) => ['node', 'start.mjs', ...args]
 
@@ -32,11 +32,5 @@ test('two targets are refused', () => {
 test('a bare argument says why in one line', () => {
   const bare = targetOf(argv('2097'))
   assert.equal(bare.ok, false)
-  assert.match(bare.message, /^usage: start\.mjs \[--target=<pr url or number>\] \[--background\]: /)
-})
-
-test('--background is read apart from the target', () => {
-  assert.deepEqual(targetOf(argv('--background', '--target=2097')), { ok: true, target: '2097' })
-  assert.equal(opensInBackground(argv('--background', '--target=2097')), true)
-  assert.equal(opensInBackground(argv('--target=2097')), false)
+  assert.match(bare.message, /^usage: start\.mjs \[--target=<pr url or number>\]: /)
 })

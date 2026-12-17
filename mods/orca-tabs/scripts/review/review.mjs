@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 
 import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
-import { opensInBackground, targetOf } from './target.mjs'
+import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
   encoding: 'utf8',
@@ -272,7 +272,7 @@ export const main = agent => {
     create: spec => createTree({ ...spec, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
     launch: spec => {
       trustFolder(spec)
-      return orca('orca agent launch failed', launchArgs({ ...spec, background: opensInBackground(process.argv) }))
+      return orca('orca agent launch failed', launchArgs(spec))
     },
     renameTab: spec => orcaOr(renameTabArgs(spec)),
     nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))

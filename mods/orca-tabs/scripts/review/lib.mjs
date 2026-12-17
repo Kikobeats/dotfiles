@@ -37,13 +37,12 @@ export const renameTabArgs = ({ handle, title }) => ['terminal', 'rename', '--te
 
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
-export const launchArgs = ({ agent, url, tree, background = false }) => [
+export const launchArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
   '--agent', agent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',
-  ...(background ? [] : ['--focus']),
   '--json'
 ]
 

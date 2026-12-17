@@ -119,17 +119,14 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 ## Review command
 
 `/review-claude` and `/review-grok` in Claude Code start `/microlink-loop-review`
-in a `claude` or `grok` tab in Orca, the way it is typed by hand, and switch to
-that tab:
+in a `claude` or `grok` tab in Orca, the way it is typed by hand. The tab opens in
+the background, so you stay where you are typing:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
 /review-grok 2097               # a pull request of this repo by number, reviewed by grok
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
-
-Claude starts the same review by running `scripts/review/<agent>/start.mjs` with
-`--background`, which leaves you on your current tab.
 
 They cost no tokens. Both commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
