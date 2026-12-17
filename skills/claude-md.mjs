@@ -20,14 +20,18 @@ const RULES_DIR = join(SOURCE_DIR, 'rules')
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
 
 const REPLACED_SECTIONS = ['## Branching']
+const HUMAN_MERGES = 'A human merges it; you do not, unless Julien says so.'
+const CLAUDE_MERGES = 'Then review, watch and merge it as autonomy.md says.'
 
 /** Local rule files in this package → ~/.claude/rules/<name> (+ inlined into AGENTS.md) */
 const RULES = [
+  'autonomy.md',
   'branching.md',
   'clean-code.md',
   'orca.md',
   'performance.md',
-  'pr-review.md'
+  'pr-review.md',
+  'time.md'
 ]
 
 const LINKS = [
@@ -93,8 +97,15 @@ export const dropSection = (markdown, heading) => {
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
 }
 
+const letClaudeMerge = markdown => {
+  if (!markdown.includes(HUMAN_MERGES)) {
+    throw new Error(`Upstream CLAUDE.md no longer says "${HUMAN_MERGES}"`)
+  }
+  return markdown.replace(HUMAN_MERGES, CLAUDE_MERGES)
+}
+
 export const renderBase = upstream =>
-  REPLACED_SECTIONS.reduce(dropSection, upstream).replaceAll('Julien', 'Kiko')
+  letClaudeMerge(REPLACED_SECTIONS.reduce(dropSection, upstream)).replaceAll('Julien', 'Kiko')
 
 const homePath = path => path.replace(HOME, '~')
 const kB = bytes => `${(bytes / 1024).toFixed(1)} kB`

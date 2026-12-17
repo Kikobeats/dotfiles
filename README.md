@@ -119,8 +119,8 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 ## Review command
 
 `/review-claude` and `/review-grok` in Claude Code start `/microlink-loop-review`
-in a `claude` or `grok` tab in Orca, the way it is typed by hand, and switch to
-that tab:
+in a `claude` or `grok` tab in Orca, the way it is typed by hand. The tab opens in
+the background, next to the tab you ran it from, so you stay where you are typing:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
@@ -151,8 +151,7 @@ the pull request's repo (a force push included), moves a local copy that is
 behind it up to it, and creates an Orca worktree `review-<number>` on it, from
 the repo's main checkout, linked to the pull request and tracking that remote.
 A local copy with commits the remote lacks (unpushed work, or a copy from
-before a force push), a branch checked out in a worktree that is not open in
-Orca, or a pull request whose repository is none of the checkout's remotes (a
+before a force push), or a pull request whose repository is none of the checkout's remotes (a
 renamed repo, or `GH_REPO` pointing elsewhere), stops it before anything is
 fetched or created. If Orca still puts the new worktree
 on another branch name, that worktree is removed again, and its branch only if
@@ -162,9 +161,34 @@ A fork's pull request has no branch of this repo, so it is reviewed where it
 was before: the current checkout, or for a URL of another repo, the main
 checkout open in Orca, else any of them.
 
+When the command runs outside an Orca tab, the review opens in the workspace of
+its checkout instead, and stops if Orca does not have that checkout open. From an
+Orca tab, a checkout Orca does not know is fine, and a worktree created for the
+review is nested under your workspace in the sidebar.
+
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
+
+## Autonomous pull requests
+
+`skills/rules/autonomy.md` tells every session to carry its own pull requests to
+merged: start the review (the script behind `/review-grok`), watch it in the
+background, and merge when it is clear. It also lists the only things worth
+stopping for. The installer swaps the base CLAUDE.md sentence "A human merges
+it" for a pointer to this rule, and fails if upstream rewords that sentence.
+
+`skills/hooks/unwatched-prs.mjs` backs the rule up. It is a Claude Code `Stop`
+hook: when a turn ends while a pull request the session opened is still open and
+no background task or scheduled wakeup names its repo and number, Claude gets one
+reminder and keeps going. It stays quiet for drafts, for pull requests opened
+more than 3 days ago or by someone else, for a commit it already raised, and
+when `gh` or `glab` cannot answer. It counts pull requests opened by the
+session's subagents. It never starts a review or merges anything itself.
+
+`node skills/index.mjs` installs both. Running sessions pick the rule up when
+they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the

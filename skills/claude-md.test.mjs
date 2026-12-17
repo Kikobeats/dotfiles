@@ -21,14 +21,26 @@ const upstream = [
   'git worktree add',
   '```',
   '## Safety',
-  'carve-out'
+  'carve-out',
+  'Print the PR URL. A human merges it; you do not, unless Julien says so. Respects Safety.'
 ].join('\n')
 
 test('the Branching section is dropped with its subsections, the rest is kept', () => {
   assert.equal(
     renderBase(upstream),
-    ['# CLAUDE.md', '## Task sizing', 'see "Branching", Kiko', '## Safety', 'carve-out'].join('\n')
+    [
+      '# CLAUDE.md',
+      '## Task sizing',
+      'see "Branching", Kiko',
+      '## Safety',
+      'carve-out',
+      'Print the PR URL. Then review, watch and merge it as autonomy.md says. Respects Safety.'
+    ].join('\n')
   )
+})
+
+test('an upstream rewording of who merges fails the install instead of contradicting autonomy.md', () => {
+  assert.throws(() => renderBase('## Branching\nx\n## Safety\nA person merges it.'), /no longer says "A human merges it/)
 })
 
 test('a section at the end of the file is dropped to the end', () => {

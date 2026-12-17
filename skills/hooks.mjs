@@ -14,7 +14,8 @@ export const HOOKS = {
       matcher: 'Edit|Write|MultiEdit',
       hooks: [{ type: 'command', command: nodeCommand('no-comments.mjs') }]
     }
-  ]
+  ],
+  Stop: [{ hooks: [{ type: 'command', command: nodeCommand('unwatched-prs.mjs'), timeout: 20 }] }]
 }
 
 const homePath = path => path.replace(HOME, '~')

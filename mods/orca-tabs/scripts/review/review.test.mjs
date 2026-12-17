@@ -44,12 +44,12 @@ const sandbox = t => {
     git(tree, 'remote', 'add', 'origin', remote)
     return tree
   }
-  const runAs = (agent, cwd, target) => {
+  const runAs = (agent, cwd, target, caller = '') => {
     const args = [entry(agent), ...(target === undefined ? [] : [`--target=${target}`])]
     return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller }
     })
   }
   const run = (cwd, target) => runAs('claude', cwd, target)
@@ -89,8 +89,8 @@ test('every orca failure stops with its reason on one line', t => {
     ['echo Starting...; echo "Orca is not running" >&2; exit 1', 'cannot reach Orca: Orca is not running'],
     [`echo '{"ok":false,"error":{"code":"selector_not_found","message":"selector_not_found"}}'; exit 1`, `${here} is not open in Orca`],
     ['echo null', 'cannot reach Orca: unexpected reply from orca'],
-    [`case "$1" in worktree) echo '${ORCA_OK}';; *) echo 'null';; esac`, 'orca agent launch failed: unexpected reply from orca'],
-    [`case "$1" in worktree) echo '${ORCA_OK}';; *) printf '%s' '{"ok":false,"error":{"message":"first\\nsecond"}}';; esac`, 'orca agent launch failed: first second']
+    [`case "$1" in worktree) echo '${ORCA_OK}';; *) echo 'null';; esac`, 'orca cannot open the review tab: unexpected reply from orca'],
+    [`case "$1" in worktree) echo '${ORCA_OK}';; *) printf '%s' '{"ok":false,"error":{"message":"first\\nsecond"}}';; esac`, 'orca cannot open the review tab: first second']
   ]
   for (const [body, line] of cases) {
     fake('orca', body)
@@ -729,4 +729,49 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
   assert.match(numeric.message, /It is not labeled rev: dotfiles#27: 42\.$/)
   const noHandle = review({ launch: () => ({ ok: true }) })
   assert.match(noHandle.message, /It is not labeled rev: dotfiles#27: Orca did not return the tab handle\.$/)
+})
+
+test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
+  for (const [agent, command] of [['claude', 'claude --dangerously-skip-permissions'], ['grok', 'grok --permission-mode bypassPermissions']]) {
+    const { dir, fake, checkout, runAs } = sandbox(t)
+    const tree = checkout("it's here", 'git@github.com:Kikobeats/dotfiles.git')
+    const log = join(dir, 'orca.log')
+    fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+    fake('grok', 'exit 0')
+    fake('orca', `printf '%s\\n' "$@" >> '${log}'\necho '{"ok":true,"result":{"terminal":{"handle":"term_9"}}}'`)
+    const { status, stdout } = runAs(agent, tree, GITHUB, 'repo-id::/caller')
+    assert.equal(status, 0, stdout)
+    assert.doesNotMatch(stdout, /not labeled/)
+    const sent = readFileSync(log, 'utf8')
+    assert.match(sent, /^terminal\ncreate\n--worktree\nid:repo-id::\/caller\n--title\nrev: dotfiles#27\n--command\ncd '/)
+    assert.ok(sent.includes(` && ${command} -- '/microlink-loop-review ${GITHUB}'\n`), sent)
+    assert.doesNotMatch(sent, /--focus/)
+    assert.match(sent, /--terminal\nterm_9\n/)
+  }
+})
+
+test('a branch held by a worktree Orca does not know is reviewed there when the tab opens next to the caller', () => {
+  const launched = []
+  const spec = {
+    currentBranch: 'master',
+    pull: () => ({ url: GITHUB, open: true, branch: 'fix-login' }),
+    heldBy: () => '/held',
+    worktree: () => NOT_OPEN,
+    launch: ({ tree }) => launched.push(tree) && LAUNCHED
+  }
+  assert.equal(review({ ...spec, caller: 'repo-id::/caller' }).ok, true)
+  assert.deepEqual(launched, ['/held'])
+})
+
+test('a worktree made for the review nests under the workspace that asked for it', () => {
+  const spec = { repoRoot: '/repo', branch: 'fix', forge: 'github', number: '27' }
+  const args = createTreeArgs({ ...spec, caller: 'repo-id::/caller' })
+  assert.equal(args[args.indexOf('--parent-worktree') + 1], 'id:repo-id::/caller')
+  assert.equal(args.includes('--no-parent'), false)
+  assert.equal(createTreeArgs(spec).includes('--no-parent'), true)
+})
+
+test('a checkout deleted from disk stops with one line instead of opening a tab that fails', () => {
+  const result = review({ caller: 'repo-id::/caller', exists: () => false, launch: () => assert.fail('launched') })
+  assert.deepEqual(result, { ok: false, message: '/repo no longer exists: run git worktree prune in its repository' })
 })

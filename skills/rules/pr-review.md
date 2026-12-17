@@ -13,6 +13,26 @@ addressed — resolved, fixed, or replied with a clear reason — then re-check
 CI and bot reviews. Iterate in the same PR rather than leaving follow-ups for
 later.
 
+## CodeRabbit: one review per round
+
+CodeRabbit does not re-review on every push (incremental review is off for
+the org), and its reviews are rate limited per PR author. Work in rounds:
+
+- MUST: Address every open CodeRabbit finding of the current round (fix, or
+  reply with the reason and resolve) before asking for another review.
+- MUST: Push the round's fixes, then post one PR comment
+  `@coderabbitai review`. Once per round, never once per fix.
+- NEVER: Ask for a review while findings from the last one are still open,
+  or post the trigger again while its review is pending. A review of
+  half-finished work spends the quota on findings you were already fixing.
+- MUST: When CodeRabbit says the limit is reached, do not trust the
+  countdown in that notice: it resets on every refused trigger. Post
+  `@coderabbitai reviews remaining?` (it costs no review), wait the time
+  its reply names, then post the trigger once. Never retry on the notice's
+  countdown alone.
+- MUST: The quota is per PR author across every PR. Before asking on one
+  PR, check whether another PR of the same author just spent it.
+
 ## Review
 
 When the user asks you to review a pull request, set of changes, or "this PR", run the appropriate review angle from the four below. Pick based on the user's emphasis ("security", "perf", "tests", "arch"). If unspecified, ask which angle, or default to security.
