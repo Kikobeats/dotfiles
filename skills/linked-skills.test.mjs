@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { copySkill, installLinkedSkills, linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
+import { copySkill, linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
 
 test('the retired /review link is removed, and a real directory by that name is kept', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
@@ -82,23 +83,27 @@ test('a skill that is not copied from this repo is left where it already is', as
   rmSync(dir, { recursive: true })
 })
 
-test('a copied skill is linked into every directory it names', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
-  const copyFrom = join(dir, 'checkout')
-  mkdirSync(copyFrom)
-  writeFileSync(join(copyFrom, 'SKILL.md'), 'angles')
-  const source = join(dir, 'installed')
-  const claude = join(dir, 'claude')
-  const agents = join(dir, 'agents')
-  await installLinkedSkills({
-    claudeDir: claude,
-    skills: [{ name: 'review-angles', source, copyFrom, dirs: [claude, agents] }],
-    task: (title, fn) => fn({ setOutput () {} })
-  })
-  rmSync(copyFrom, { recursive: true })
-  for (const dest of [claude, agents]) {
-    assert.equal(readlinkSync(join(dest, 'review-angles')), source)
+const installUnderHome = home => {
+  const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { installLinkedSkills } from ${JSON.stringify(join(import.meta.dirname, 'linked-skills.mjs'))}
+    await installLinkedSkills({ task: (title, fn) => fn({ setOutput () {} }) })
+  `], { env: { ...process.env, HOME: home }, encoding: 'utf8' })
+  assert.equal(child.status, 0, child.stderr)
+}
+
+test('install links the shipped review skill into every directory under HOME', () => {
+  const home = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const source = join(home, '.config', 'claude-md', 'skills', 'review-angles')
+  installUnderHome(home)
+  const shipped = readFileSync(join(import.meta.dirname, 'review-angles', 'SKILL.md'), 'utf8')
+  assert.equal(readFileSync(join(source, 'SKILL.md'), 'utf8'), shipped)
+  for (const dir of [join(home, '.claude', 'skills'), join(home, '.agents', 'skills')]) {
+    assert.equal(readlinkSync(join(dir, 'review-angles')), source)
   }
-  assert.equal(readFileSync(join(source, 'SKILL.md'), 'utf8'), 'angles')
-  rmSync(dir, { recursive: true })
+  assert.throws(() => lstatSync(join(home, '.claude', 'skills', 'autopilot')))
+  writeFileSync(join(source, 'old.md'), 'stale')
+  installUnderHome(home)
+  assert.equal(existsSync(join(source, 'old.md')), false)
+  assert.equal(readFileSync(join(source, 'SKILL.md'), 'utf8'), shipped)
+  rmSync(home, { recursive: true })
 })

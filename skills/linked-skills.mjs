@@ -54,11 +54,7 @@ export const unlinkRetired = async (name, dir = CLAUDE_SKILLS_DIR) => {
   return dest
 }
 
-export const installLinkedSkills = async ({
-  task: nest,
-  skills = SKILLS,
-  claudeDir = CLAUDE_SKILLS_DIR
-} = {}) => {
+export const installLinkedSkills = async ({ task: nest } = {}) => {
   const step = nest
     ? (title, fn) => nest(title, fn)
     : async (title, fn) => {
@@ -66,14 +62,14 @@ export const installLinkedSkills = async ({
         await fn({ setOutput: message => console.log(`  → ${message}`) })
       }
 
-  await fs.mkdir(claudeDir, { recursive: true })
+  await fs.mkdir(CLAUDE_SKILLS_DIR, { recursive: true })
 
   for (const name of RETIRED) {
-    const dest = await unlinkRetired(name, claudeDir)
+    const dest = await unlinkRetired(name)
     if (dest) await step(`Unlink ${homePath(dest)}`, async ({ setOutput }) => setOutput('retired'))
   }
 
-  for (const skill of skills) {
+  for (const skill of SKILLS) {
     await copySkill(skill)
     for (const dir of skill.dirs) {
       await step(`Link ${homePath(join(dir, skill.name))}`, async ({ setOutput }) => {
