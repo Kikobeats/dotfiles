@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
+import { copySkill, linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
 
 test('the retired /review link is removed, and a real directory by that name is kept', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
@@ -41,7 +41,7 @@ test('a missing skill is skipped, a directory is backed up, and a symlink is rep
 
 test('the review angles live in a skill that ships from this repo, not in the always-loaded rule', () => {
   const skill = SKILLS.find(skill => skill.name === 'review-angles')
-  const body = readFileSync(join(skill.source, 'SKILL.md'), 'utf8')
+  const body = readFileSync(join(skill.copyFrom, 'SKILL.md'), 'utf8')
   const rule = readFileSync(join(import.meta.dirname, 'rules', 'pr-review.md'), 'utf8')
   for (const angle of ['SECURITY', 'PERFORMANCE', 'TESTS', 'ARCHITECTURE']) {
     assert.match(body, new RegExp(`^## Angle \\d: ${angle}$`, 'm'))
@@ -49,4 +49,19 @@ test('the review angles live in a skill that ships from this repo, not in the al
   }
   assert.match(body, /^name: review-angles$/m)
   assert.match(rule, /`review-angles` skill/)
+})
+
+test('the review skill is copied out of the checkout and linked for both Claude and Codex', async () => {
+  const skill = SKILLS.find(skill => skill.name === 'review-angles')
+  assert.equal(skill.source, join(homedir(), '.config', 'claude-md', 'skills', 'review-angles'))
+  assert.deepEqual(skill.dirs, [join(homedir(), '.claude', 'skills'), join(homedir(), '.agents', 'skills')])
+  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const copyFrom = join(dir, 'checkout')
+  mkdirSync(copyFrom)
+  writeFileSync(join(copyFrom, 'SKILL.md'), 'angles')
+  const source = join(dir, 'installed')
+  await copySkill({ source, copyFrom })
+  rmSync(copyFrom, { recursive: true })
+  assert.equal(readFileSync(join(source, 'SKILL.md'), 'utf8'), 'angles')
+  rmSync(dir, { recursive: true })
 })
