@@ -13,6 +13,7 @@ const NEWLINE = 10
 const CREATE_COMMAND = /\b(?:gh|glab)\s(?:[^\n|;&]*\s)?(?:(?:pr|mr)\s+(?:create|new)\b|\S*\/(?:pulls|merge_requests)\b)/
 const CREATE_HINTS = ['pr create', 'mr create', 'pr new', 'mr new', '/pulls', '/merge_requests']
 const PULL_REQUEST_URL = /https:\/\/[\w.-]+\/[\w./-]+?\/(?:pull|-\/merge_requests)\/\d+/g
+const PULL_REQUEST_PARTS = /^(?<host>https:\/\/[^/]+)\/(?<owner>.+)\/(?<repo>[^/]+)\/(?:pull|-\/merge_requests)\/(?<number>\d+)$/
 
 const readHookInput = async () => {
   const chunks = []
@@ -89,19 +90,29 @@ const earliestByUrl = pullRequests => {
   return [...new Map(latestFirst.map(pullRequest => [pullRequest.url, pullRequest])).values()]
 }
 
-const watchPatternOf = url => {
-  const [, project, number] = url.replaceAll('.', '\\.').match(/^https:\/\/[^/]+\/(.+?)\/(?:pull|-\/merge_requests)\/(\d+)$/)
-  const [owner, repo] = [project.slice(0, project.lastIndexOf('/')), project.split('/').at(-1)]
-  const reference = `(?<![\\w./-])(?:${owner}/)?${repo}[#!:]${number}`
-  const command = `(?=[^]*(?<![\\w-])${project}(?![\\w-]))[^]*\\b(?:pr|mr)\\s+\\w+\\s+${number}`
-  return new RegExp(`(?:${url.replaceAll('.', '\\.')}|${reference}|^${command})(?!\\d)`)
+const referenceTo = ({ owner, repo, number, url }) => {
+  const literal = text => text.replaceAll('.', '\\.')
+  return new RegExp(`(?:${literal(url)}|(?<![\\w./-])(?:${literal(owner)}/)?${literal(repo)}[#!:]${number})(?!\\d)`)
 }
 
+const commandsIn = text =>
+  text
+    .replaceAll('\\\n', ' ')
+    .split(/[;|&\n]+/)
+    .map(statement => statement.split(/[\s='"`$()]+/))
+
 const isWatchedBy = wakeups => ({ url }) => {
-  const namesPullRequest = watchPatternOf(url)
-  return wakeups.some(wakeup =>
-    [wakeup?.description, wakeup?.command, wakeup?.prompt].some(text => namesPullRequest.test(text ?? ''))
-  )
+  const { host, owner, repo, number } = url.match(PULL_REQUEST_PARTS).groups
+  const project = `${owner}/${repo}`
+  const reference = referenceTo({ owner, repo, number, url })
+  const viewsPullRequest = words =>
+    (words.includes('pr') || words.includes('mr')) &&
+    words.includes(number) &&
+    (words.includes(project) || words.includes(`${host}/${project}`))
+  return wakeups
+    .flatMap(wakeup => [wakeup?.description, wakeup?.command, wakeup?.prompt])
+    .filter(Boolean)
+    .some(text => reference.test(text) || commandsIn(text).some(viewsPullRequest))
 }
 
 const readJson = async (command, args) => {

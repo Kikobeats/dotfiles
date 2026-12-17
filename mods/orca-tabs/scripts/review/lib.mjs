@@ -1,3 +1,5 @@
+import { quoteFor } from '../fork-tab/lib.mjs'
+
 const PULL_REQUEST_NUMBER = /^\d+$/
 const PULL_REQUEST_URL = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)(?:[/?#].*)?$/
 
@@ -37,7 +39,12 @@ export const renameTabArgs = ({ handle, title }) => ['terminal', 'rename', '--te
 
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
-export const launchArgs = ({ agent, url, tree }) => [
+const AGENT_COMMAND = {
+  claude: 'claude --dangerously-skip-permissions',
+  grok: 'grok --permission-mode bypassPermissions'
+}
+
+const launchInTreeArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
   '--agent', agent,
   '--worktree', `path:${tree}`,
@@ -46,13 +53,28 @@ export const launchArgs = ({ agent, url, tree }) => [
   '--json'
 ]
 
+const launchNextToCallerArgs = ({ agent, url, tree, caller, shell }) => {
+  const quote = quoteFor(shell)
+  return [
+    'terminal', 'create',
+    '--worktree', `id:${caller}`,
+    '--title', reviewTitle(url),
+    '--command', `cd ${quote(tree)} && ${AGENT_COMMAND[agent]} -- ${quote(reviewPrompt(url))}`,
+    '--json'
+  ]
+}
+
+export const launchArgs = spec => (spec.caller ? launchNextToCallerArgs(spec) : launchInTreeArgs(spec))
+
+export const launchedHandle = reply => reply.result?.outcome?.handle ?? reply.result?.terminal?.handle
+
 const LINK_FLAG = { github: '--pr', gitlab: '--gitlab-mr' }
 
-export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, number }) => [
+export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, number, caller = null }) => [
   'worktree', 'create',
   '--repo', `path:${repoRoot}`,
   '--name', `review-${number}`,
-  '--no-parent',
+  ...(caller ? ['--parent-worktree', `id:${caller}`] : ['--no-parent']),
   '--base-branch', `${remote}/${branch}`,
   '--branch', branch,
   LINK_FLAG[forge], number,

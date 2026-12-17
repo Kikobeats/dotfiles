@@ -88,6 +88,8 @@ test('a background task or a scheduled wakeup that names the pull request lets t
   assert.equal(stop({ background_tasks: [{ type: 'subagent', description: 'Review www#122' }] }), null)
   assert.equal(stop({ background_tasks: [{ type: 'monitor', command: 'for p in www:122 skills:67; do snap; done' }] }), null)
   assert.equal(stop({ background_tasks: [{ type: 'shell', command: 'gh pr checks 122 -R microlinkhq/www --watch' }] }), null)
+  assert.equal(stop({ background_tasks: [{ type: 'shell', command: 'gh pr checks --watch 122 --repo=microlinkhq/www' }] }), null)
+  assert.equal(stop({ entries: OPENED_MR, background_tasks: [{ type: 'shell', command: 's=$(glab mr view 2347 -R https://gitlab.com/microlink/api -F json | jq -r .state)' }] }), null)
   assert.equal(stop({ entries: OPENED_MR, background_tasks: [{ type: 'shell', command: 'until x; do\n glab mr view 2347 -R microlink/api; done' }] }), null)
   assert.equal(stop({ session_crons: [{ schedule: '*/5 * * * *', prompt: 'check www#122' }] }), null)
 })
@@ -100,6 +102,8 @@ test('a dev server, or a watch on another number that contains this one, is not 
   assert.ok(stop({ background_tasks: [{ type: 'shell', command: 'gh pr view https://github.com/someone/www/pull/122' }] }))
   assert.ok(stop({ background_tasks: [{ type: 'subagent', description: 'Review someone/www#122' }] }))
   assert.ok(stop({ background_tasks: [{ type: 'shell', command: 'gh pr view https://github.com/microlinkhq/www/pull/7; sleep 122' }] }))
+  assert.ok(stop({ background_tasks: [{ type: 'shell', command: 'gh pr view 122 -R microlinkhq/api; gh pr view 7 -R microlinkhq/www' }] }))
+  assert.ok(stop({ background_tasks: [{ type: 'shell', command: 'glab mr view 122 -R group/microlinkhq/www' }] }))
 })
 
 test('merged, closed and draft pull requests need no watch', () => {

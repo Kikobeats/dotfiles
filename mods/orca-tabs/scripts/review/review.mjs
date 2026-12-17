@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
+import { userInfo } from 'node:os'
 
-import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
@@ -101,17 +102,17 @@ const treeForBranch = (trees, branch) =>
 
 const onBranch = (trees, branch) => trees.find(tree => tree.branch === `refs/heads/${branch}`)
 
-const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote }) => {
+const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote, caller }) => {
   if (!elsewhere && currentBranch === branch) return { ok: true, path: tree }
   const found = onBranch(elsewhere ?? trees(repo), branch)
   if (found) return { ok: true, path: found.path }
   const home = elsewhere ? elsewhere[0].path : tree
   const holder = heldBy(branch, home)
-  if (holder && worktree(holder).ok) return { ok: true, path: holder }
+  if (holder && (caller || worktree(holder).ok)) return { ok: true, path: holder }
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
+export const startReview = ({ agent, caller = null, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -131,16 +132,16 @@ export const startReview = ({ agent, target = null, tree, currentBranch = null, 
   }
   const prRepo = resolved ?? repo
   const picked = branch
-    ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo) })
+    ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo), caller })
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
-  const known = worktree(reviewTree)
+  const known = caller ? { ok: true } : worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
   const reply = launch({ agent, url, tree: reviewTree })
-  if (!reply.ok) return { ok: false, message: `orca agent launch failed: ${orcaReason(reply)}` }
-  const unlabeled = labelReview({ url, handle: reply.result?.outcome?.handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
+  if (!reply.ok) return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}` }
+  const unlabeled = labelReview({ url, handle: launchedHandle(reply), tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
 }
 
@@ -206,14 +207,14 @@ const undoRenamed = ({ created, existed, orcaCall }) => {
   return reply.ok ? 'it was removed' : `remove it by hand: ${orcaReason(reply)}`
 }
 
-export const createTree = ({ forge, url, branch, remote = 'origin', tree, git = gitOr, orcaCall }) => {
+export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller = null, git = gitOr, orcaCall }) => {
   const synced = syncBranch({ branch, remote, tree, git })
   if (!synced.ok) return synced
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
   if (!repoRoot) return { ok: false, message: `cannot find the repository of ${tree}` }
   const existed = localBranches(git, tree)
   if (!existed) return { ok: false, message: `cannot list the local branches of ${tree}` }
-  const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url) }))
+  const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url), caller }))
   if (!reply.ok) return { ok: false, message: `cannot create a worktree for ${branch}: ${orcaReason(reply)}` }
   const created = reply.result?.worktree
   if (!created?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
@@ -256,8 +257,10 @@ export const main = agent => {
   const remotes = others.map(remote => remote.url)
   const remoteOf = repo => (remoteRepo(origin) === repo ? 'origin' : others.find(remote => remoteRepo(remote.url) === repo)?.name ?? 'origin')
   const currentBranch = attempt(() => run('git', ['branch', '--show-current'], tree), 'cannot read the branch') || null
+  const caller = process.env.ORCA_WORKTREE_ID || null
   const result = startReview({
     agent,
+    caller,
     target,
     tree,
     currentBranch,
@@ -269,10 +272,10 @@ export const main = agent => {
     worktree: dir => orca('cannot reach Orca', ['worktree', 'show', '--worktree', `path:${dir}`, '--json']),
     trees: repo =>
       attempt(() => openTrees({ repo, list: () => readOrca(run, ['worktree', 'list', '--limit', MAX_WORKTREES, '--json']) }), 'cannot list Orca worktrees'),
-    create: spec => createTree({ ...spec, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
+    create: spec => createTree({ ...spec, caller, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
     launch: spec => {
       trustFolder(spec)
-      return orca('orca agent launch failed', launchArgs(spec))
+      return orca('orca cannot open the review tab', launchArgs({ ...spec, caller, shell: userInfo().shell }))
     },
     renameTab: spec => orcaOr(renameTabArgs(spec)),
     nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))
