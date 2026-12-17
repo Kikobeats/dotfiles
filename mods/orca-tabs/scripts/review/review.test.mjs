@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -49,7 +49,7 @@ const sandbox = t => {
     return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller }
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller, ORCA_TABS_STATE_DIR: join(dir, 'state') }
     })
   }
   const run = (cwd, target) => runAs('claude', cwd, target)
@@ -774,4 +774,27 @@ test('a worktree made for the review nests under the workspace that asked for it
 test('a checkout deleted from disk stops with one line instead of opening a tab that fails', () => {
   const result = review({ caller: 'repo-id::/caller', exists: () => false, launch: () => assert.fail('launched') })
   assert.deepEqual(result, { ok: false, message: '/repo no longer exists: run git worktree prune in its repository' })
+})
+
+test('a pull request that already has a reviewer is not launched again, and the refusal names its tab', () => {
+  const result = review({ claim: () => ({ ok: false, handle: 'term_live' }), launch: () => assert.fail('launched a second reviewer') })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /already running in term_live/)
+  assert.match(result.message, /orca terminal close --terminal term_live/)
+})
+
+test('the launched tab is recorded, and a failed launch releases the claim', () => {
+  const recorded = []
+  const released = []
+  review({ claim: () => ({ ok: true, path: '/claim' }), record: spec => recorded.push(spec) })
+  assert.deepEqual(recorded, [{ ok: true, path: '/claim', url: GITHUB, handle: 'term_1' }])
+  const failed = review({ claim: () => ({ ok: true, path: '/claim' }), launch: () => ({ ok: false, error: { message: 'no' } }), release: spec => released.push(spec) })
+  assert.equal(failed.ok, false)
+  assert.deepEqual(released, [{ ok: true, path: '/claim' }])
+})
+
+test('only a connected tab that is not orphaned counts as a running reviewer', () => {
+  assert.equal(isTerminalAlive({ ok: true, result: { terminal: { connected: true, orphaned: false } } }), true)
+  assert.equal(isTerminalAlive({ ok: true, result: { terminal: { connected: false, orphaned: true } } }), false)
+  assert.equal(isTerminalAlive({ ok: false, error: { message: 'unreachable' } }), false)
 })
