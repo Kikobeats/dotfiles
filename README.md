@@ -128,6 +128,9 @@ that tab:
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
+Claude starts the same review by running `scripts/review/<agent>/start.mjs` with
+`--background`, which leaves you on your current tab.
+
 They cost no tokens. Both commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
 script with `node` and shows the script's last line as the answer, marked for
@@ -165,6 +168,26 @@ checkout open in Orca, else any of them.
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
+
+## Autonomous pull requests
+
+`skills/rules/autonomy.md` tells every session to carry its own pull requests to
+merged: start the review (the script behind `/review-grok`), watch it in the
+background, and merge when it is clear. It also lists the only things worth
+stopping for. The installer swaps the base CLAUDE.md sentence "A human merges
+it" for a pointer to this rule, and fails if upstream rewords that sentence.
+
+`skills/hooks/unwatched-prs.mjs` backs the rule up. It is a Claude Code `Stop`
+hook: when a turn ends while a pull request the session opened is still open and
+no background task or scheduled wakeup names its repo and number, Claude gets one
+reminder and keeps going. It stays quiet for drafts, for pull requests opened
+more than 3 days ago or by someone else, for a commit it already raised, and
+when `gh` or `glab` cannot answer. It counts pull requests opened by the
+session's subagents. It never starts a review or merges anything itself.
+
+`node skills/index.mjs` installs both. Running sessions pick the rule up when
+they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the

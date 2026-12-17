@@ -16,15 +16,16 @@ test('another tool hook on an event we hook is kept, and ours goes after it', ()
 })
 
 test('a hook we no longer ship is removed, and other tools keep theirs on that event', () => {
-  assert.deepEqual(mergeHooks({ Stop: [orcaStop, ourOldStop] }).Stop, [orcaStop])
-  assert.deepEqual(mergeHooks({ Stop: [orcaStop, ourQuotedStop] }).Stop, [orcaStop])
-  assert.equal('Stop' in mergeHooks({ Stop: [ourOldStop] }), false)
-  assert.equal('Stop' in mergeHooks({ Stop: [ourQuotedStop] }), false)
+  assert.deepEqual(mergeHooks({ SubagentStop: [orcaStop, ourOldStop] }).SubagentStop, [orcaStop])
+  assert.deepEqual(mergeHooks({ SubagentStop: [orcaStop, ourQuotedStop] }).SubagentStop, [orcaStop])
+  assert.equal('SubagentStop' in mergeHooks({ SubagentStop: [ourOldStop] }), false)
+  assert.equal('SubagentStop' in mergeHooks({ SubagentStop: [ourQuotedStop] }), false)
+  assert.deepEqual(mergeHooks({ Stop: [orcaStop, ourOldStop] }).Stop, [orcaStop, ...HOOKS.Stop])
 })
 
 test('a foreign command that shares an entry with ours is kept', () => {
   const mixed = { matcher: 'Stop', hooks: [orcaStop.hooks[0], ourOldStop.hooks[0]] }
-  assert.deepEqual(mergeHooks({ Stop: [mixed] }).Stop, [{ matcher: 'Stop', hooks: [orcaStop.hooks[0]] }])
+  assert.deepEqual(mergeHooks({ Stop: [mixed] }).Stop, [{ matcher: 'Stop', hooks: [orcaStop.hooks[0]] }, ...HOOKS.Stop])
 })
 
 test('installing twice leaves one copy of each hook', () => {
@@ -67,5 +68,5 @@ test('every hook command points at a file in this repo, quoted so a space in the
     assert.ok(file.startsWith(HOOKS_DIR), command)
     assert.ok(existsSync(file), command)
   }
-  assert.deepEqual(hookNames(), ['PostToolUse: no-comments.mjs'])
+  assert.deepEqual(hookNames(), ['PostToolUse: no-comments.mjs', 'Stop: unwatched-prs.mjs'])
 })
