@@ -65,17 +65,24 @@ const breakStaleLock = (lock, attempt) => {
   rmSync(retired, { recursive: true, force: true })
 }
 
+const takeLock = (lock, attempt) => {
+  for (let turn = 0; turn < 2; turn++) {
+    try {
+      mkdirSync(lock)
+      return true
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      if (lockHeld(lock)) return false
+      breakStaleLock(lock, attempt)
+    }
+  }
+  return false
+}
+
 const underLock = (path, body) => {
   const lock = `${path}.lock`
   for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      mkdirSync(lock)
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error
-      if (lockHeld(lock)) return { locked: false }
-      breakStaleLock(lock, attempt)
-      continue
-    }
+    if (takeLock(lock, attempt) !== true) continue
     try {
       return { locked: true, value: body() }
     } finally {

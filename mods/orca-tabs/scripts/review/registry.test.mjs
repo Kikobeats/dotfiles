@@ -197,7 +197,9 @@ test('a leftover retired lock does not block a takeover', t => {
   const lock = `${first.path}.lock`
   mkdirSync(lock)
   utimesSync(lock, new Date(0), new Date(0))
-  mkdirSync(`${lock}.${process.pid}.0.old`)
+  const retired = `${lock}.${process.pid}.0.old`
+  mkdirSync(retired)
+  writeFileSync(join(retired, 'kept'), '')
   assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
 })
 
