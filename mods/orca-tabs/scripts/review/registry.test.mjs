@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimReview, recordHandle, releaseClaim } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimReview, recordHandle, releaseClaim, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -206,7 +206,7 @@ test('a leftover retired lock does not block a takeover', t => {
   const lock = `${first.path}.lock`
   mkdirSync(lock)
   utimesSync(lock, new Date(0), new Date(0))
-  const retired = `${lock}.${process.pid}.0.old`
+  const retired = retiredPath(lock)
   mkdirSync(retired)
   writeFileSync(join(retired, 'kept'), '')
   assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
@@ -219,7 +219,7 @@ test('retired names that are a full directory or a file do not block a takeover'
     const lock = `${first.path}.lock`
     mkdirSync(lock)
     utimesSync(lock, new Date(0), new Date(0))
-    for (const attempt of [0, 1]) plant(`${lock}.${process.pid}.${attempt}.old`)
+    plant(retiredPath(lock))
     assert.equal(claimReview({ dir, url, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true, url)
   }
   block(URL, retired => {
@@ -255,6 +255,22 @@ test('an unreadable claim is left in place', t => {
 test('releaseClaim of a missing file does nothing', t => {
   const dir = registry(t)
   releaseClaim({ path: join(dir, 'missing.json') })
+})
+
+test('releaseClaim leaves a claim that is not readable json', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  writeFileSync(first.path, '{')
+  releaseClaim(first)
+  assert.equal(readFileSync(first.path, 'utf8'), '{')
+})
+
+test('a claim temporary that is a directory is not treated as an existing claim', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  rmSync(first.path)
+  mkdirSync(`${first.path}.${process.pid}.tmp`)
+  assert.throws(() => claimReview({ dir, url: URL, now: 1, isAlive: () => true }), { code: 'EISDIR' })
 })
 
 test('a released claim frees the pull request, and other pull requests are independent', t => {

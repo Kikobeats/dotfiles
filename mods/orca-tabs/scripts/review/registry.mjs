@@ -20,7 +20,6 @@ const readRaw = path => {
 const CLAIM_PREFIX = /^(?:\uFEFF|[ \t\n\r])+/
 
 const parseClaim = raw => {
-  if (raw === null) return null
   try {
     return JSON.parse(raw.toString('utf8').replace(CLAIM_PREFIX, ''))
   } catch {
@@ -73,13 +72,15 @@ const retireLock = (lock, retired) => {
   }
 }
 
-const breakStaleLock = (lock, attempt) => {
-  const retired = `${lock}.${process.pid}.${attempt}.old`
+export const retiredPath = lock => `${lock}.${process.pid}.old`
+
+const breakStaleLock = lock => {
+  const retired = retiredPath(lock)
   if (!retireLock(lock, retired)) return
   rmSync(retired, { recursive: true, force: true })
 }
 
-const takeLock = (lock, attempt) => {
+const takeLock = lock => {
   for (let turn = 0; turn < 2; turn++) {
     try {
       mkdirSync(lock)
@@ -87,7 +88,7 @@ const takeLock = (lock, attempt) => {
     } catch (error) {
       if (error.code !== 'EEXIST') throw error
       if (lockHeld(lock)) return false
-      breakStaleLock(lock, attempt)
+      breakStaleLock(lock)
     }
   }
   return false
@@ -95,15 +96,12 @@ const takeLock = (lock, attempt) => {
 
 const underLock = (path, body) => {
   const lock = `${path}.lock`
-  for (let attempt = 0; attempt < 2; attempt++) {
-    if (takeLock(lock, attempt) !== true) continue
-    try {
-      return { locked: true, value: body() }
-    } finally {
-      rmSync(lock, { recursive: true, force: true })
-    }
+  if (takeLock(lock) !== true) return { locked: false }
+  try {
+    return { locked: true, value: body() }
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
   }
-  return { locked: false }
 }
 
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))

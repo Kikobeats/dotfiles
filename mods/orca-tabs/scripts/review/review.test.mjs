@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -783,6 +783,14 @@ test('a pull request that already has a reviewer is not launched again, and the 
   assert.match(result.message, /orca terminal close --terminal term_live/)
 })
 
+test('a launch that returns no tab handle is not recorded', () => {
+  const recorded = []
+  const result = review({ launch: () => ({ ok: true, result: {} }), record: spec => recorded.push(spec) })
+  assert.equal(result.ok, true)
+  assert.deepEqual(recorded, [])
+  assert.match(result.message, /Orca did not return the tab handle/)
+})
+
 test('the launched tab is recorded, and a failed launch releases the claim', () => {
   const recorded = []
   const released = []
@@ -806,6 +814,21 @@ test('a claim that has not recorded a tab yet is refused until it goes stale', (
   assert.equal(result.ok, false)
   assert.match(result.message, /is starting/)
   assert.match(result.message, /2 minutes/)
+})
+
+test('a claim is written under the default reviews cache', t => {
+  const { dir, fake, checkout } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const home = join(dir, 'home')
+  mkdirSync(home)
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo '${ORCA_OK}'`)
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home }
+  delete env.ORCA_TABS_STATE_DIR
+  const result = spawnSync(process.execPath, [entry('claude'), `--target=${GITHUB}`], { cwd: here, encoding: 'utf8', env })
+  assert.equal(result.stderr, '')
+  assert.equal(result.status, 0, result.stdout)
+  assert.equal(readdirSync(join(home, '.cache', 'orca-tabs', 'reviews')).some(name => name.endsWith('.json')), true)
 })
 
 test('a claim state path that is a file stops with one line and does not launch', t => {
