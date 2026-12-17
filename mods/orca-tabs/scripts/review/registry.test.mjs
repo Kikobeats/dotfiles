@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -34,6 +34,15 @@ test('a claim still launching blocks for the grace period, then goes stale', t =
   assert.equal(claimReview({ dir, url: URL, now: 0, isAlive: () => assert.fail('no handle yet') }).ok, true)
   assert.deepEqual(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS - 1, isAlive: () => true }), { ok: false, handle: null })
   assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => true }).ok, true)
+})
+
+test('an unreadable claim is taken over', t => {
+  const dir = registry(t)
+  const path = join(dir, `${encodeURIComponent(URL)}.json`)
+  writeFileSync(path, '{')
+  const taken = claimReview({ dir, url: URL, now: 5, isAlive: () => true })
+  assert.equal(taken.ok, true)
+  assert.equal(readFileSync(taken.path, 'utf8'), JSON.stringify({ url: URL, at: 5 }))
 })
 
 test('a released claim frees the pull request, and other pull requests are independent', t => {

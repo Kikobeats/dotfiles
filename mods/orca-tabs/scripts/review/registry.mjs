@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const CLAIM_GRACE_MS = 120_000
@@ -13,11 +13,19 @@ const readClaim = path => {
   }
 }
 
+const publish = (path, body, place) => {
+  const temporary = `${path}.${process.pid}.tmp`
+  writeFileSync(temporary, body)
+  try {
+    place(temporary)
+  } finally {
+    rmSync(temporary, { force: true })
+  }
+}
+
 const createExclusive = (path, claim) => {
   try {
-    const fd = openSync(path, 'wx')
-    writeSync(fd, JSON.stringify(claim))
-    closeSync(fd)
+    publish(path, JSON.stringify(claim), temporary => linkSync(temporary, path))
     return true
   } catch (error) {
     if (error.code === 'EEXIST') return false
@@ -39,6 +47,8 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   return { ok: false, handle: null }
 }
 
-export const recordHandle = ({ path, url, handle, now = Date.now() }) => writeFileSync(path, JSON.stringify({ url, at: now, handle }))
+export const recordHandle = ({ path, url, handle, now = Date.now() }) => {
+  publish(path, JSON.stringify({ url, at: now, handle }), temporary => renameSync(temporary, path))
+}
 
 export const releaseClaim = ({ path }) => rmSync(path, { force: true })

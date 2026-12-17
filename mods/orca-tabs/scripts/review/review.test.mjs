@@ -794,7 +794,30 @@ test('the launched tab is recorded, and a failed launch releases the claim', () 
 })
 
 test('only a connected tab that is not orphaned counts as a running reviewer', () => {
-  assert.equal(isTerminalAlive({ ok: true, result: { terminal: { connected: true, orphaned: false } } }), true)
-  assert.equal(isTerminalAlive({ ok: true, result: { terminal: { connected: false, orphaned: true } } }), false)
-  assert.equal(isTerminalAlive({ ok: false, error: { message: 'unreachable' } }), false)
+  const terminal = over => ({ ok: true, result: { terminal: { connected: true, orphaned: false, ...over } } })
+  assert.equal(isTerminalAlive(terminal()), true)
+  assert.equal(isTerminalAlive(terminal({ connected: false })), false)
+  assert.equal(isTerminalAlive(terminal({ orphaned: true })), false)
+  assert.equal(isTerminalAlive({ ok: false, result: { terminal: { connected: true, orphaned: false } } }), false)
+})
+
+test('a claim that has not recorded a tab yet is refused until it goes stale', () => {
+  const result = review({ claim: () => ({ ok: false, handle: null }), launch: () => assert.fail('launched') })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /is starting/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a second start is refused while the recorded tab is connected', t => {
+  const { dir, fake, checkout, run } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const log = join(dir, 'calls')
+  const alive = JSON.stringify({ ok: true, result: { terminal: { connected: true, orphaned: false } } })
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo "orca $*" >> '${log}'\ncase "$1 $2" in\n  "terminal show") echo '${alive}' ;;\n  *) echo '${ORCA_OK}' ;;\nesac`)
+  assert.equal(run(here, GITHUB).status, 0)
+  const again = run(here, GITHUB)
+  assert.equal(again.status, 1)
+  assert.match(again.stdout, /already running in term_1/)
+  assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.includes('agent launch')).length, 1)
 })
