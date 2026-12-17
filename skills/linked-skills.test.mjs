@@ -38,3 +38,15 @@ test('a missing skill is skipped, a directory is backed up, and a symlink is rep
   assert.equal(readlinkSync(join(dir, 'other')), source)
   rmSync(dir, { recursive: true })
 })
+
+test('the review angles live in a skill that ships from this repo, not in the always-loaded rule', () => {
+  const skill = SKILLS.find(skill => skill.name === 'review-angles')
+  const body = readFileSync(join(skill.source, 'SKILL.md'), 'utf8')
+  const rule = readFileSync(join(import.meta.dirname, 'rules', 'pr-review.md'), 'utf8')
+  for (const angle of ['SECURITY', 'PERFORMANCE', 'TESTS', 'ARCHITECTURE']) {
+    assert.match(body, new RegExp(`^## Angle \\d: ${angle}$`, 'm'))
+    assert.doesNotMatch(rule, new RegExp(`## Angle \\d: ${angle}`))
+  }
+  assert.match(body, /^name: review-angles$/m)
+  assert.match(rule, /`review-angles` skill/)
+})
