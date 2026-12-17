@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -227,6 +227,22 @@ test('retired names that are a full directory or a file do not block a takeover'
     writeFileSync(join(retired, 'kept'), '')
   })
   block(`${URL}#file`, retired => writeFileSync(retired, ''))
+})
+
+test('a lock that cannot be renamed is left in place', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const before = readFileSync(first.path)
+  const lock = `${first.path}.lock`
+  mkdirSync(lock)
+  utimesSync(lock, new Date(0), new Date(0))
+  assert.equal(spawnSync('chflags', ['uchg', lock]).status, 0)
+  try {
+    assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, false)
+    assert.deepEqual(readFileSync(first.path), before)
+  } finally {
+    spawnSync('chflags', ['nouchg', lock])
+  }
 })
 
 test('an unwritable claim directory fails closed', t => {

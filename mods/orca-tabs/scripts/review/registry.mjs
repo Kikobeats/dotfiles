@@ -64,12 +64,8 @@ const retireLock = (lock, retired) => {
     if (error.code !== 'ENOTEMPTY' && error.code !== 'ENOTDIR') return false
     rmSync(retired, { recursive: true, force: true })
   }
-  try {
-    renameSync(lock, retired)
-    return true
-  } catch {
-    return false
-  }
+  renameSync(lock, retired)
+  return true
 }
 
 export const retiredPath = lock => `${lock}.${process.pid}.old`
