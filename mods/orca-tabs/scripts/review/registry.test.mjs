@@ -1,18 +1,48 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  utimesSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import test from 'node:test'
 
 import { CLAIM_GRACE_MS, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
+const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
 
 const registry = t => {
   const dir = mkdtempSync(join(tmpdir(), 'review-registry-'))
-  t.after(() => rmSync(dir, { recursive: true }))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
+
+const takeOver = (dir, url, now) => new Promise((resolve, reject) => {
+  const child = spawn(process.execPath, [
+    '--input-type=module',
+    '-e',
+    `import { claimReview } from ${JSON.stringify(new globalThis.URL('./registry.mjs', import.meta.url).href)}
+     const result = claimReview({ dir: ${JSON.stringify(dir)}, url: ${JSON.stringify(url)}, now: ${now}, isAlive: () => false })
+     process.stdout.write(result.ok ? 'ok' : 'no')`
+  ])
+  const out = []
+  const err = []
+  child.stdout.on('data', chunk => out.push(chunk))
+  child.stderr.on('data', chunk => err.push(chunk))
+  child.on('error', reject)
+  child.on('exit', code => {
+    if (code !== 0) reject(new Error(Buffer.concat(err).toString() || `exit ${code}`))
+    else resolve(Buffer.concat(out).toString())
+  })
+})
 
 test('a second claim on the same pull request is refused while its tab is alive', t => {
   const dir = registry(t)
@@ -36,13 +66,120 @@ test('a claim still launching blocks for the grace period, then goes stale', t =
   assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => true }).ok, true)
 })
 
-test('an unreadable claim is taken over', t => {
+test('a claim that is not readable json is taken over', t => {
   const dir = registry(t)
-  const path = join(dir, `${encodeURIComponent(URL)}.json`)
-  writeFileSync(path, '{')
-  const taken = claimReview({ dir, url: URL, now: 5, isAlive: () => true })
+  for (const body of ['{', '', 'null', '[]', '0', '"x"']) {
+    const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+    writeFileSync(first.path, body)
+    const taken = claimReview({ dir, url: URL, now: 5, isAlive: () => true })
+    assert.equal(taken.ok, true, JSON.stringify(body))
+    assert.equal(readFileSync(taken.path, 'utf8'), JSON.stringify({ url: URL, at: 5 }))
+    rmSync(taken.path)
+  }
+})
+
+test('whitespace or a byte-order mark does not hide a live claim', t => {
+  const dir = registry(t)
+  for (const wrap of [text => ` ${text}`, text => `\uFEFF${text}`]) {
+    const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+    recordHandle({ ...first, url: URL, handle: 'term_a', now: 1 })
+    writeFileSync(first.path, wrap(readFileSync(first.path, 'utf8')))
+    assert.deepEqual(claimReview({ dir, url: URL, now: 2, isAlive: () => true }), { ok: false, handle: 'term_a' })
+    rmSync(first.path, { force: true })
+  }
+})
+
+test('a claim replaced while its tab is checked is left in place', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_old', now: 1 })
+  const replacement = JSON.stringify({ url: URL, at: 50, handle: 'term_new' })
+  const again = claimReview({
+    dir,
+    url: URL,
+    now: 60,
+    isAlive: () => {
+      writeFileSync(first.path, replacement)
+      return false
+    }
+  })
+  assert.equal(again.ok, false)
+  assert.equal(readFileSync(first.path, 'utf8'), replacement)
+})
+
+test('a claim deleted while its tab is checked is taken', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_old', now: 1 })
+  const taken = claimReview({
+    dir,
+    url: URL,
+    now: 2,
+    isAlive: () => {
+      rmSync(first.path, { force: true })
+      return false
+    }
+  })
   assert.equal(taken.ok, true)
-  assert.equal(readFileSync(taken.path, 'utf8'), JSON.stringify({ url: URL, at: 5 }))
+})
+
+test('a fresh lock keeps a stale claim', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const before = readFileSync(first.path)
+  mkdirSync(`${first.path}.lock`)
+  const again = claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false })
+  assert.deepEqual(again, { ok: false, handle: null })
+  assert.deepEqual(readFileSync(first.path), before)
+})
+
+test('a stale lock does not block a takeover', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const lock = `${first.path}.lock`
+  mkdirSync(lock)
+  utimesSync(lock, new Date(0), new Date(0))
+  assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false }).ok, true)
+  assert.equal(readdirSync(dir).some(name => name.endsWith('.lock') || name.includes('.old')), false)
+})
+
+test('a long merge request url still claims', t => {
+  const dir = registry(t)
+  const claimed = claimReview({ dir, url: LONG_URL, isAlive: () => true })
+  assert.equal(claimed.ok, true)
+  assert.ok(Buffer.byteLength(basename(claimed.path)) <= 255)
+  assert.equal(claimReview({ dir, url: LONG_URL, isAlive: () => true }).ok, false)
+})
+
+test('recordHandle does not invent a claim, replace another url, or replace a tab', t => {
+  const dir = registry(t)
+  const missing = join(dir, 'missing.json')
+  recordHandle({ path: missing, url: URL, handle: 'term_x', now: 1 })
+  assert.equal(existsSync(missing), false)
+
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  recordHandle({ path: first.path, url: `${URL}-other`, handle: 'term_other', now: 1 })
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0 }))
+  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 2 })
+  recordHandle({ path: first.path, url: URL, handle: 'term_b', now: 3 })
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 2, handle: 'term_a' }))
+})
+
+test('a fresh lock stops a handle write and a release', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  mkdirSync(`${first.path}.lock`)
+  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 })
+  releaseClaim(first)
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0 }))
+})
+
+test('releaseClaim leaves a recorded tab', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_a' })
+  releaseClaim(first)
+  assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, false)
 })
 
 test('a released claim frees the pull request, and other pull requests are independent', t => {
@@ -51,4 +188,17 @@ test('a released claim frees the pull request, and other pull requests are indep
   assert.equal(claimReview({ dir, url: `${URL}1`, isAlive: () => true }).ok, true)
   releaseClaim(first)
   assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, true)
+})
+
+test('one of two racing takeovers wins', async t => {
+  const dir = registry(t)
+  for (let round = 0; round < 10; round++) {
+    for (const name of readdirSync(dir)) rmSync(join(dir, name), { recursive: true, force: true })
+    assert.equal(claimReview({ dir, url: URL, now: 0, isAlive: () => false }).ok, true)
+    const results = await Promise.all([
+      takeOver(dir, URL, CLAIM_GRACE_MS),
+      takeOver(dir, URL, CLAIM_GRACE_MS)
+    ])
+    assert.deepEqual(results.sort(), ['no', 'ok'])
+  }
 })

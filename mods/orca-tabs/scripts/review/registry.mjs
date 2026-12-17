@@ -1,13 +1,26 @@
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const CLAIM_GRACE_MS = 120_000
 
-const claimPath = (dir, url) => join(dir, `${encodeURIComponent(url)}.json`)
+const claimPath = (dir, url) => join(dir, `${createHash('sha256').update(url).digest('hex')}.json`)
 
-const readClaim = path => {
+const withinGrace = (at, now) => now - at < CLAIM_GRACE_MS
+
+const readRaw = path => {
   try {
-    return JSON.parse(readFileSync(path, 'utf8'))
+    return readFileSync(path)
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+const parseClaim = raw => {
+  if (raw === null) return null
+  try {
+    return JSON.parse(raw.toString('utf8').replace(/^\uFEFF/, ''))
   } catch {
     return null
   }
@@ -33,22 +46,82 @@ const createExclusive = (path, claim) => {
   }
 }
 
-const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : now - claim.at < CLAIM_GRACE_MS)
+const lockHeld = lock => {
+  try {
+    return withinGrace(statSync(lock).mtimeMs, Date.now())
+  } catch (error) {
+    if (error.code === 'ENOENT') return false
+    throw error
+  }
+}
+
+const breakStaleLock = (lock, attempt) => {
+  const retired = `${lock}.${process.pid}.${attempt}.old`
+  try {
+    renameSync(lock, retired)
+  } catch {
+    return
+  }
+  rmSync(retired, { recursive: true, force: true })
+}
+
+const underLock = (path, body) => {
+  const lock = `${path}.lock`
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      mkdirSync(lock)
+    } catch (error) {
+      if (error.code !== 'EEXIST') throw error
+      if (lockHeld(lock)) return { locked: false }
+      breakStaleLock(lock, attempt)
+      continue
+    }
+    try {
+      return { locked: true, value: body() }
+    } finally {
+      rmSync(lock, { recursive: true, force: true })
+    }
+  }
+  return { locked: false }
+}
+
+const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
 
 export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   mkdirSync(dir, { recursive: true })
   const path = claimPath(dir, url)
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (createExclusive(path, { url, at: now })) return { ok: true, path }
-    const held = readClaim(path)
+    const observed = underLock(path, () => {
+      if (createExclusive(path, { url, at: now })) return { created: true }
+      return { created: false, raw: readRaw(path) }
+    })
+    if (!observed.locked) return { ok: false, handle: null }
+    if (observed.value.created) return { ok: true, path }
+    const held = parseClaim(observed.value.raw)
     if (held && isHeld(held, now, isAlive)) return { ok: false, handle: held.handle ?? null }
-    rmSync(path, { force: true })
+    const removed = underLock(path, () => {
+      const current = readRaw(path)
+      if (current !== null && !current.equals(observed.value.raw)) return false
+      rmSync(path, { force: true })
+      return true
+    })
+    if (!removed.value) return { ok: false, handle: null }
   }
   return { ok: false, handle: null }
 }
 
 export const recordHandle = ({ path, url, handle, now = Date.now() }) => {
-  publish(path, JSON.stringify({ url, at: now, handle }), temporary => renameSync(temporary, path))
+  underLock(path, () => {
+    const current = parseClaim(readRaw(path))
+    if (!current || current.url !== url || current.handle) return
+    publish(path, JSON.stringify({ url, at: now, handle }), temporary => renameSync(temporary, path))
+  })
 }
 
-export const releaseClaim = ({ path }) => rmSync(path, { force: true })
+export const releaseClaim = ({ path }) => {
+  underLock(path, () => {
+    const current = parseClaim(readRaw(path))
+    if (!current || current.handle) return
+    rmSync(path, { force: true })
+  })
+}
