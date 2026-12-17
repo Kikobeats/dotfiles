@@ -62,8 +62,6 @@ export const installLinkedSkills = async ({ task: nest } = {}) => {
         await fn({ setOutput: message => console.log(`  → ${message}`) })
       }
 
-  await fs.mkdir(CLAUDE_SKILLS_DIR, { recursive: true })
-
   for (const name of RETIRED) {
     const dest = await unlinkRetired(name)
     if (dest) await step(`Unlink ${homePath(dest)}`, async ({ setOutput }) => setOutput('retired'))
