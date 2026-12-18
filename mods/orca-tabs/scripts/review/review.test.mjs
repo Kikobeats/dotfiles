@@ -829,6 +829,7 @@ test('a tab that stays open after a missed claim has to be closed', () => {
   assert.equal(result.ok, false)
   assert.deepEqual(order, ['record', 'record', 'record', 'record', 'record', 'close', 'record'])
   assert.match(result.message, /orca terminal close --terminal term_1/)
+  assert.match(result.message, /not recorded/)
   assert.doesNotMatch(result.message, /2 minutes/)
   assert.doesNotMatch(result.message, /tab was closed/)
 })
@@ -910,6 +911,26 @@ test('a record that throws after the handle is published keeps the tab', () => {
     assert.equal(result.ok, true)
     assert.deepEqual(closed, [])
     assert.match(result.message, /Started/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an unreadable claim does not close the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /could not be read/)
+    assert.match(result.message, /term_1/)
+    assert.doesNotMatch(result.message, /tab was closed/)
+    assert.doesNotMatch(result.message, /2 minutes/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

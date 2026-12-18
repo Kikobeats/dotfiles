@@ -145,13 +145,13 @@ export const releaseClaim = ({ path, token }) =>
   }))
 
 export const claimHasHandle = (path, { token, handle }) => {
+  if (!token || !handle) return false
   try {
-    if (!token || !handle) return false
     const raw = readRaw(path)
     if (!raw) return false
     const claim = parseClaim(raw)
     return Boolean(claim && claim.token === token && claim.handle === handle)
   } catch {
-    return false
+    return null
   }
 }

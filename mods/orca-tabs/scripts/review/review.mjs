@@ -163,11 +163,16 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   }
   const handle = launchedHandle(reply)
   let recorded = false
+  let unreadable = false
   const wrote = () => {
     try {
-      return record({ ...claimed, url, handle }) !== false
+      const ok = record({ ...claimed, url, handle }) !== false
+      unreadable = false
+      return ok
     } catch {
-      return claimHasHandle(claimed.path, { token: claimed.token, handle })
+      const published = claimHasHandle(claimed.path, { token: claimed.token, handle })
+      unreadable = published === null
+      return published === true
     }
   }
   if (handle) {
@@ -175,11 +180,15 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
       recorded = wrote()
     }
     if (!recorded) {
+      if (unreadable) {
+        return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim could not be read: close it with orca terminal close --terminal ${handle}` }
+      }
       const closed = closeTab({ handle })
       if (!closed.ok) recorded = wrote()
       if (!recorded) {
         if (!closed.ok) {
-          return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }
+          const why = unreadable ? 'could not be read' : 'was not recorded'
+          return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim ${why}: close it with orca terminal close --terminal ${handle}` }
         }
         const released = releaseSafely()
         const stuck = released === false ? ' Try again in 2 minutes.' : ''
