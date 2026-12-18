@@ -1,8 +1,9 @@
 # Models and effort
 
 Claude Code only. Kiko asks for this routing, so it counts as the explicit
-instruction to set a sub-agent's model and effort. A model or effort that Kiko
-or a skill names for a task wins over this table.
+instruction to set a sub-agent's model and effort. A model or effort that Kiko,
+a skill or the agent type's definition names wins over this table;
+`model: inherit` names none.
 
 ## Sub-agents
 
@@ -17,10 +18,11 @@ or a skill names for a task wins over this table.
 | Bug with an unknown cause, production investigation | `opus` | `high` |
 | Design, architecture, judging competing variants | `opus` | `medium` |
 | Review touching auth, billing, data, migration or concurrency | `opus` | `high` |
+| Anything else, such as a feature with no brief | `opus` | `medium` |
 
-- MUST: When a `sonnet` agent fails its task, run it again on `opus` rather
-  than a second time on `sonnet`.
-- NEVER: Use `xhigh` or `max` unless Kiko asks.
+- MUST: When a `sonnet` agent fails its task, run it again on `opus` at `high`
+  rather than a second time on `sonnet`.
+- NEVER: Choose `xhigh` or `max` yourself.
 
 ## Your own session
 

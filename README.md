@@ -189,6 +189,13 @@ session's subagents. It never starts a review or merges anything itself.
 `node skills/index.mjs` installs both. Running sessions pick the rule up when
 they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
 
+## Sub-agent models
+
+`skills/rules/models.md` tells Claude Code which model and effort to give each
+sub-agent, by kind of work. `node skills/index.mjs` installs it. Run
+`node skills/models.eval.mjs` to verify that a session routes as the table says;
+it calls your local Claude Code, so it spends tokens.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the
