@@ -938,6 +938,29 @@ test('a later false record does not close a tab whose claim could not be read', 
   }
 })
 
+test('a record that lands after an unreadable read keeps the tab', () => {
+  let calls = 0
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 1) throw new Error('EIO')
+        return true
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, true)
+    assert.equal(calls, 2)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /Started/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('an unreadable claim does not close the tab', () => {
   const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
   const closed = []
@@ -953,6 +976,32 @@ test('an unreadable claim does not close the tab', () => {
     assert.match(result.message, /term_1/)
     assert.doesNotMatch(result.message, /tab was closed/)
     assert.doesNotMatch(result.message, /2 minutes/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed close whose next read cannot be read says the claim could not be read', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  let calls = 0
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls <= 5) return false
+        throw new Error('EIO')
+      },
+      closeTab: () => { closed.push('close'); return { ok: false } }
+    })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 6)
+    assert.deepEqual(closed, ['close'])
+    assert.match(result.message, /could not be read/)
+    assert.match(result.message, /term_1/)
+    assert.doesNotMatch(result.message, /was not recorded/)
+    assert.doesNotMatch(result.message, /tab was closed/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
