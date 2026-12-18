@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const PASS_THRESHOLD = 1
+const TIMEOUT_MS = 300_000
 const APPLYING_MODEL = 'sonnet'
 
 const CASES = [
@@ -49,7 +49,7 @@ const prompt = [
   ...CASES.map(([task], index) => `${index + 1}. ${task}`)
 ].join('\n')
 
-const { status, stdout, stderr } = spawnSync(
+const { status, stdout, stderr, error } = spawnSync(
   'claude',
   [
     '--print',
@@ -62,9 +62,10 @@ const { status, stdout, stderr } = spawnSync(
     '--output-format', 'json',
     '--json-schema', JSON.stringify(SCHEMA)
   ],
-  { input: prompt, encoding: 'utf8' }
+  { input: prompt, encoding: 'utf8', timeout: TIMEOUT_MS }
 )
 
+if (error) throw error
 if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`)
 
 const { answers } = JSON.parse(stdout).structured_output
@@ -76,6 +77,5 @@ const failures = CASES.flatMap(([task, model, effort], index) => {
     : [`${task} expected ${model}/${effort}, got ${answer?.model}/${answer?.effort}`]
 })
 
-const score = (CASES.length - failures.length) / CASES.length
 console.log([...failures, `${CASES.length - failures.length}/${CASES.length} cases routed as the rule says`].join('\n'))
-process.exitCode = score >= PASS_THRESHOLD ? 0 : 1
+process.exitCode = failures.length > 0 ? 1 : 0
