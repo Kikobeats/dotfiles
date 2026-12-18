@@ -12,7 +12,7 @@ const PS_TIMEOUT_MS = 5_000
 const PS_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
-const SOURCED_FILE = /^\S*\/(?:zsh|bash) -c source (?<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\(?!012).|[^\s'"\\;&|<>$])+)/
+const SOURCED_FILE = /^\S*\/(?:zsh|bash) -c source (?<word>(?:'[^']*'|"(?:\\.|[^"\\])*"|\\(?!012).|\$(?!['(])|[^\s'"\\;&|<>$])+)/
 const SNAPSHOT_FILE = /\/shell-snapshots\/snapshot-(?:zsh|bash)-/
 const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
 
