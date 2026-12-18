@@ -37,6 +37,8 @@ export const reviewTitle = url => `rev: ${pullRequestRepo(url)?.split('/').pop()
 
 export const renameTabArgs = ({ handle, title }) => ['terminal', 'rename', '--terminal', handle, '--title', title, '--json']
 
+export const closeTabArgs = ({ handle }) => ['terminal', 'close', '--terminal', handle, '--json']
+
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
 const AGENT_COMMAND = {

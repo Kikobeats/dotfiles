@@ -783,13 +783,45 @@ test('a pull request that already has a reviewer is not launched again, and the 
   assert.match(result.message, /orca terminal close --terminal term_live/)
 })
 
-test('a review whose claim was not recorded names the open tab', () => {
-  const result = review({ claim: () => ({ ok: true, path: '/claim', token: 'abc' }), record: () => false })
+test('a review whose claim was not recorded closes the tab it opened', () => {
+  const closed = []
+  const released = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: spec => { closed.push(spec); return { ok: true } },
+    release: spec => { released.push(spec); return true }
+  })
   assert.equal(result.ok, false)
-  assert.match(result.message, /opened in term_1/)
-  assert.match(result.message, /not recorded/)
-  assert.match(result.message, /orca terminal close --terminal term_1/)
+  assert.deepEqual(closed, [{ handle: 'term_1' }])
+  assert.deepEqual(released, [{ ok: true, path: '/claim', token: 'abc' }])
+  assert.match(result.message, /tab was closed/)
+  assert.doesNotMatch(result.message, /2 minutes/)
   assert.doesNotMatch(result.message, /Started/)
+})
+
+test('a tab that stays open after a missed claim has to be closed', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: false })
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /orca terminal close --terminal term_1/)
+  assert.doesNotMatch(result.message, /2 minutes/)
+  assert.doesNotMatch(result.message, /tab was closed/)
+})
+
+test('a closed tab whose claim remains says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => false
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /tab was closed/)
+  assert.match(result.message, /2 minutes/)
 })
 
 test('a failed launch that cannot release the claim says to wait', () => {
