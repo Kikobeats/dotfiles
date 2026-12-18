@@ -155,18 +155,23 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
     return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}${stuck}` }
   }
   const handle = launchedHandle(reply)
-  let recorded = !handle
-  for (let attempt = 0; attempt < RECORD_TRIES && handle && !recorded; attempt++) {
-    recorded = record({ ...claimed, url, handle }) !== false
-  }
-  if (handle && !recorded) {
-    const closed = closeTab({ handle })
-    if (!closed.ok) {
-      return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }
+  let recorded = false
+  if (handle) {
+    for (let attempt = 0; attempt < RECORD_TRIES && !recorded; attempt++) {
+      recorded = record({ ...claimed, url, handle }) !== false
     }
-    const released = release(claimed)
-    const stuck = released === false ? ' Try again in 2 minutes.' : ''
-    return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded, so that tab was closed.${stuck}` }
+    if (!recorded) {
+      const closed = closeTab({ handle })
+      if (!closed.ok) recorded = record({ ...claimed, url, handle }) !== false
+      if (!recorded) {
+        if (!closed.ok) {
+          return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }
+        }
+        const released = release(claimed)
+        const stuck = released === false ? ' Try again in 2 minutes.' : ''
+        return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded, so that tab was closed.${stuck}` }
+      }
+    }
   }
   const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }

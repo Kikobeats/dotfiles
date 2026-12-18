@@ -800,32 +800,55 @@ test('a claim record is retried before the tab is closed', () => {
 })
 
 test('a review whose claim was not recorded closes the tab it opened', () => {
-  const closed = []
-  const released = []
+  const order = []
   const result = review({
     claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
-    record: () => false,
-    closeTab: spec => { closed.push(spec); return { ok: true } },
-    release: spec => { released.push(spec); return true }
+    record: () => { order.push('record'); return false },
+    closeTab: spec => { order.push(spec); return { ok: true } },
+    release: spec => { order.push(spec); return true }
   })
   assert.equal(result.ok, false)
-  assert.deepEqual(closed, [{ handle: 'term_1' }])
-  assert.deepEqual(released, [{ ok: true, path: '/claim', token: 'abc' }])
+  assert.deepEqual(order, [
+    'record', 'record', 'record', 'record', 'record',
+    { handle: 'term_1' },
+    { ok: true, path: '/claim', token: 'abc' }
+  ])
   assert.match(result.message, /tab was closed/)
   assert.doesNotMatch(result.message, /2 minutes/)
   assert.doesNotMatch(result.message, /Started/)
 })
 
 test('a tab that stays open after a missed claim has to be closed', () => {
+  const order = []
   const result = review({
     claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
-    record: () => false,
-    closeTab: () => ({ ok: false })
+    record: () => { order.push('record'); return false },
+    closeTab: () => { order.push('close'); return { ok: false } },
+    release: () => { order.push('release'); return true }
   })
   assert.equal(result.ok, false)
+  assert.deepEqual(order, ['record', 'record', 'record', 'record', 'record', 'close', 'record'])
   assert.match(result.message, /orca terminal close --terminal term_1/)
   assert.doesNotMatch(result.message, /2 minutes/)
   assert.doesNotMatch(result.message, /tab was closed/)
+})
+
+test('a missed claim is recorded when the open tab cannot be closed', () => {
+  let calls = 0
+  const released = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 5
+    },
+    closeTab: () => ({ ok: false }),
+    release: spec => { released.push(spec); return true }
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 6)
+  assert.deepEqual(released, [])
+  assert.match(result.message, /Started/)
 })
 
 test('a closed tab whose claim remains says to wait', () => {
