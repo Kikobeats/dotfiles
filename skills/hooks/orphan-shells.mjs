@@ -11,6 +11,7 @@ const LAUNCHD_PID = 1
 const MIN_CPU_PERCENT = 50
 const MIN_AGE_SECONDS = 10 * 60
 const PS_TIMEOUT_MS = 5_000
+const PS_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
 const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
@@ -21,7 +22,7 @@ const toolShellPattern = home =>
   new RegExp(`^\\S*/(?:zsh|bash) -c source ${escapeRegExp(join(home, '.claude', 'shell-snapshots'))}/`)
 
 export const elapsedSeconds = elapsed => {
-  const [days, clock] = elapsed.includes('-') ? elapsed.split('-') : ['0', elapsed]
+  const [clock, days = 0] = elapsed.split('-').reverse()
   const [seconds = 0, minutes = 0, hours = 0] = clock.split(':').map(Number).reverse()
   return Number(days) * SECONDS_PER.day + hours * SECONDS_PER.hour + minutes * SECONDS_PER.minute + seconds
 }
@@ -68,7 +69,7 @@ const main = async () => {
   await new Promise(resolve => process.stdin.on('end', resolve).resume())
   const { stdout } = await run('ps', ['-Ao', 'pid=,ppid=,pcpu=,etime=,command='], {
     timeout: PS_TIMEOUT_MS,
-    maxBuffer: 16 * 1024 * 1024
+    maxBuffer: PS_MAX_BUFFER_BYTES
   }).catch(() => ({ stdout: '' }))
   const signalled = reap(runawayShells(stdout))
   if (!signalled.length) return

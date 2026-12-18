@@ -196,7 +196,8 @@ tool call that is cut short can leave its background loops running with no
 session to own them. After each turn the hook sends `SIGTERM` to every process
 that is a `zsh` or `bash` tool shell of `~/.claude`, was reparented to launchd,
 uses at least 50% CPU and has run for at least 10 minutes, and it names what it
-signalled. Run `cd skills && node --test orphan-shells.test.mjs` to verify.
+signalled. `node skills/index.mjs` installs it. Run
+`cd skills && node --test orphan-shells.test.mjs` to verify.
 
 ## Sub-agent models
 
