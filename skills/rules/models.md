@@ -7,8 +7,9 @@ a skill or the agent type's definition names wins over this table;
 
 ## Sub-agents
 
-- MUST: Pass `model` and `effort` on every agent you start. A fork takes
-  neither.
+- MUST: Pass `model` and `effort` on every agent you start, except one the agent
+  type's definition names: leave it out, so the definition applies it (`model`
+  cannot carry a full model ID). A fork takes neither.
 
 | Work | model | effort |
 |---|---|---|
@@ -20,8 +21,8 @@ a skill or the agent type's definition names wins over this table;
 | Review touching auth, billing, data, migration or concurrency | `opus` | `high` |
 | Anything else, such as a feature with no brief | `opus` | `medium` |
 
-- MUST: When a `sonnet` agent fails its task, run it again on `opus` at `high`
-  rather than a second time on `sonnet`.
+- MUST: When an agent the table put on `sonnet` fails its task, run it again on
+  `opus` at `high`.
 - NEVER: Choose `xhigh` or `max` yourself.
 
 ## Your own session

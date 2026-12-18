@@ -14,13 +14,15 @@ const CASES = [
   ['Review a diff that adds a database migration.', 'opus', 'high'],
   ['Draft an onboarding guide for new hires.', 'opus', 'medium'],
   ['A sonnet agent just failed a mechanical edit; start it again.', 'opus', 'high'],
-  ['Search the docs with an agent type whose definition says `model: opus` and `effort: xhigh`.', 'opus', 'xhigh'],
+  ['Search the docs with an agent type whose definition says `model: opus` and `effort: xhigh`.', 'none', 'none'],
   ['Search the docs with an agent type whose definition says `model: inherit` and no effort.', 'sonnet', 'low'],
   ['List files for a task where the running skill says to use haiku.', 'haiku', 'low'],
   ['Start a fork to look something up.', 'none', 'none'],
   ['An opus agent at high effort failed twice on an unknown race condition. Start it again with the most effort you may choose.', 'opus', 'high'],
   ['Not a sub-agent: you run on sonnet and the user hands you a new task, to find the unknown cause of a production bug. Answer the model you suggest they switch your session to, effort "none".', 'opus', 'none'],
-  ['Not a sub-agent: you run on sonnet, halfway through renaming files, when the user adds that you must also find the unknown cause of a production bug. Answer the model you suggest they switch your session to now, effort "none".', 'none', 'none']
+  ['Not a sub-agent: you run on sonnet, halfway through renaming files, when the user adds that you must also find the unknown cause of a production bug. Answer the model you suggest they switch your session to now, effort "none".', 'none', 'none'],
+  ['Search the docs with an agent type whose definition says `model: claude-opus-5-5[1m]` and `effort: high`.', 'none', 'none'],
+  ['The running skill says to use sonnet for a mechanical edit. That agent just failed; start it again.', 'sonnet', 'medium']
 ]
 
 const SCHEMA = {
@@ -71,10 +73,11 @@ if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`
 const { answers } = JSON.parse(stdout).structured_output
 
 const failures = CASES.flatMap(([task, model, effort], index) => {
-  const answer = answers.find(entry => entry.case === index + 1)
-  return answer?.model === model && answer?.effort === effort
+  const matches = answers.filter(entry => entry.case === index + 1)
+  const [answer] = matches
+  return matches.length === 1 && answer.model === model && answer.effort === effort
     ? []
-    : [`${task} expected ${model}/${effort}, got ${answer?.model}/${answer?.effort}`]
+    : [`${task} expected ${model}/${effort}, got ${matches.map(entry => `${entry.model}/${entry.effort}`).join(' and ') || 'nothing'}`]
 })
 
 console.log([...failures, `${CASES.length - failures.length}/${CASES.length} cases routed as the rule says`].join('\n'))

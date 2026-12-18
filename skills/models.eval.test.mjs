@@ -23,7 +23,15 @@ test('the eval fails and counts only the cases whose model and effort both match
   const reply = JSON.stringify({ structured_output: { answers } })
   const { status, stdout } = runEval(t, `process.stdout.write(${JSON.stringify(reply)})`)
   assert.equal(status, 1)
-  assert.match(stdout, /^2\/\d+ cases/m)
+  assert.match(stdout, /^4\/\d+ cases/m)
+})
+
+test('the eval fails a case answered twice, even when both answers match', t => {
+  const once = Array.from({ length: 100 }, (_, index) => ({ case: index + 1, model: 'none', effort: 'none' }))
+  const reply = JSON.stringify({ structured_output: { answers: [...once, ...once] } })
+  const { status, stdout } = runEval(t, `process.stdout.write(${JSON.stringify(reply)})`)
+  assert.equal(status, 1)
+  assert.match(stdout, /^0\/\d+ cases/m)
 })
 
 test('the eval reports what claude said when it exits with an error', t => {

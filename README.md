@@ -193,8 +193,9 @@ they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
 
 `skills/rules/models.md` tells Claude Code which model and effort to give each
 sub-agent, by kind of work. `node skills/index.mjs` installs it. Run
-`node skills/models.eval.mjs` to verify that a session routes as the table says;
-it calls your local Claude Code, so it spends tokens.
+`node skills/models.eval.mjs` to check which model and effort a session says it
+would pass for each listed case. It starts no sub-agent, and it calls your local
+Claude Code, so it spends tokens.
 
 ## Fork tab command
 
