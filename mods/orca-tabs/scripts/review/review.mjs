@@ -156,13 +156,20 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   }
   const handle = launchedHandle(reply)
   let recorded = false
+  const wrote = () => {
+    try {
+      return record({ ...claimed, url, handle }) !== false
+    } catch {
+      return false
+    }
+  }
   if (handle) {
     for (let attempt = 0; attempt < RECORD_TRIES && !recorded; attempt++) {
-      recorded = record({ ...claimed, url, handle }) !== false
+      recorded = wrote()
     }
     if (!recorded) {
       const closed = closeTab({ handle })
-      if (!closed.ok) recorded = record({ ...claimed, url, handle }) !== false
+      if (!closed.ok) recorded = wrote()
       if (!recorded) {
         if (!closed.ok) {
           return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }

@@ -833,6 +833,33 @@ test('a tab that stays open after a missed claim has to be closed', () => {
   assert.doesNotMatch(result.message, /tab was closed/)
 })
 
+test('a record that throws is tried again, and a record that keeps throwing closes the tab', () => {
+  let calls = 0
+  const closed = []
+  const once = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      if (calls === 1) throw new Error('full')
+      return true
+    },
+    closeTab: spec => { closed.push(spec); return { ok: true } }
+  })
+  assert.equal(once.ok, true)
+  assert.equal(calls, 2)
+  assert.deepEqual(closed, [])
+
+  const stuck = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => { throw new Error('full') },
+    closeTab: spec => { closed.push(spec); return { ok: true } },
+    release: () => true
+  })
+  assert.equal(stuck.ok, false)
+  assert.deepEqual(closed, [{ handle: 'term_1' }])
+  assert.match(stuck.message, /tab was closed/)
+})
+
 test('a missed claim is recorded when the open tab cannot be closed', () => {
   let calls = 0
   const released = []
