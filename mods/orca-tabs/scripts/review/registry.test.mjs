@@ -187,6 +187,17 @@ test('another token cannot record or release the claim', t => {
   assert.deepEqual(readFileSync(first.path), before)
 })
 
+test('the token from a replaced claim cannot record or release the new one', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const taken = claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => false })
+  const before = readFileSync(taken.path)
+  assert.notEqual(first.token, taken.token)
+  recordHandle({ path: taken.path, url: URL, token: first.token, handle: 'term_old', now: 1 })
+  releaseClaim({ path: taken.path, token: first.token })
+  assert.deepEqual(readFileSync(taken.path), before)
+})
+
 test('a claim file with no token is not recorded or released', t => {
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
@@ -264,6 +275,68 @@ test('a lock that cannot be renamed is left in place', t => {
   } finally {
     spawnSync('chflags', ['nouchg', lock])
   }
+})
+
+test('a retry that cannot rename the lock leaves the claim and surfaces the error', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const before = readFileSync(first.path)
+  const lock = `${first.path}.lock`
+  mkdirSync(lock)
+  utimesSync(lock, new Date(0), new Date(0))
+  const hookDir = mkdtempSync(join(tmpdir(), 'review-rename-hook-'))
+  t.after(() => rmSync(hookDir, { recursive: true, force: true }))
+  writeFileSync(join(hookDir, 'register.mjs'), `import { registerHooks } from 'node:module'
+const shim = new URL('./fs-shim.mjs', import.meta.url).href
+registerHooks({
+  resolve (specifier, context, nextResolve) {
+    if (specifier === 'node:fs' && context.parentURL?.endsWith('/registry.mjs')) {
+      return { url: shim, shortCircuit: true }
+    }
+    return nextResolve(specifier, context)
+  }
+})
+`)
+  writeFileSync(join(hookDir, 'fs-shim.mjs'), `import * as fs from 'node:fs'
+let n = 0
+export const renameSync = (from, to) => {
+  n += 1
+  if (n === 1) {
+    const error = new Error('ENOTEMPTY')
+    error.code = 'ENOTEMPTY'
+    throw error
+  }
+  if (n === 2) {
+    const error = new Error('EPERM')
+    error.code = 'EPERM'
+    throw error
+  }
+  return fs.renameSync(from, to)
+}
+export const linkSync = fs.linkSync
+export const mkdirSync = fs.mkdirSync
+export const readFileSync = fs.readFileSync
+export const rmSync = fs.rmSync
+export const statSync = fs.statSync
+export const writeFileSync = fs.writeFileSync
+`)
+  const registryHref = new globalThis.URL('./registry.mjs', import.meta.url).href
+  const child = spawnSync(process.execPath, [
+    '--import',
+    join(hookDir, 'register.mjs'),
+    '--input-type=module',
+    '-e',
+    `import { claimReview, CLAIM_GRACE_MS } from ${JSON.stringify(registryHref)}
+     try {
+       const result = claimReview({ dir: ${JSON.stringify(dir)}, url: ${JSON.stringify(URL)}, now: CLAIM_GRACE_MS, isAlive: () => false })
+       process.stdout.write('returned ' + result.ok)
+     } catch (error) {
+       process.stdout.write('threw ' + error.code)
+     }`
+  ], { encoding: 'utf8' })
+  assert.equal(child.status, 0, child.stderr)
+  assert.equal(child.stdout, 'threw EPERM')
+  assert.deepEqual(readFileSync(first.path), before)
 })
 
 test('an unwritable claim directory fails closed', t => {
