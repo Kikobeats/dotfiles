@@ -189,6 +189,15 @@ session's subagents. It never starts a review or merges anything itself.
 `node skills/index.mjs` installs both. Running sessions pick the rule up when
 they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
 
+## Orphaned shells
+
+`skills/hooks/orphan-shells.mjs` is a second Claude Code `Stop` hook. A Bash
+tool call that is cut short can leave its background loops running with no
+session to own them. After each turn the hook sends `SIGTERM` to every process
+that is a `zsh` or `bash` tool shell of `~/.claude`, was reparented to launchd,
+uses at least 50% CPU and has run for at least 10 minutes, and it names what it
+signalled. Run `cd skills && node --test orphan-shells.test.mjs` to verify.
+
 ## Sub-agent models
 
 `skills/rules/models.md` tells Claude Code which model and effort to give each

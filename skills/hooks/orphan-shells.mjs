@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'child_process'
+import { realpathSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 import { promisify } from 'util'
@@ -12,7 +13,7 @@ const MIN_AGE_SECONDS = 10 * 60
 const PS_TIMEOUT_MS = 5_000
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
-const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>[\d.]+)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
+const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
 
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
@@ -34,7 +35,7 @@ export const runawayShells = (psOutput, home = homedir()) => {
     .map(({ pid, ppid, cpu, elapsed, command }) => ({
       pid: Number(pid),
       ppid: Number(ppid),
-      cpu: Number(cpu),
+      cpu: Number(cpu.replace(',', '.')),
       ageSeconds: elapsedSeconds(elapsed),
       command
     }))
@@ -47,10 +48,7 @@ export const runawayShells = (psOutput, home = homedir()) => {
     )
 }
 
-const loopOf = command => {
-  const loop = command.match(/while[^;]*;\s*do[^']*?done/)?.[0] ?? command
-  return loop.slice(0, COMMAND_PREVIEW)
-}
+const commandPreview = command => command.replace(/^.*? && eval /, '').slice(0, COMMAND_PREVIEW)
 
 const reap = shells =>
   shells.filter(({ pid }) => {
@@ -68,14 +66,14 @@ const main = async () => {
     timeout: PS_TIMEOUT_MS,
     maxBuffer: 16 * 1024 * 1024
   }).catch(() => ({ stdout: '' }))
-  const killed = reap(runawayShells(stdout))
-  if (!killed.length) return
-  const lines = killed.map(({ pid, cpu, command }) => `${pid} (${cpu}% CPU): ${loopOf(command)}`)
+  const signalled = reap(runawayShells(stdout))
+  if (!signalled.length) return
+  const lines = signalled.map(({ pid, cpu, command }) => `${pid} (${cpu}% CPU): ${commandPreview(command)}`)
   console.log(
     JSON.stringify({
-      systemMessage: `Killed ${killed.length} orphaned Claude shell${killed.length === 1 ? '' : 's'} burning CPU:\n${lines.join('\n')}`
+      systemMessage: `Sent SIGTERM to ${signalled.length} orphaned Claude shell${signalled.length === 1 ? '' : 's'} burning CPU:\n${lines.join('\n')}`
     })
   )
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main()
+if (realpathSync(process.argv[1]) === import.meta.filename) await main()
