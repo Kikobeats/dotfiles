@@ -106,15 +106,17 @@ test('a locale that prints a decimal comma still reads the CPU', () => {
 })
 
 test('a custom config directory and a quoted or spaced path still match', () => {
-  for (const home of ['/Users/someone/.config/claude', "'/Users/some one/.claude'", '/Users/some one/.claude']) {
+  for (const home of ['/Users/someone/.config/claude', "'/Users/some one/.claude'", '/Users/some one/.claude', "'/Users/someone/R&D | more/.claude'"]) {
     const command = `/bin/zsh -c source ${home}/shell-snapshots/snapshot-zsh-1.sh && eval 'yes'`
     assert.deepEqual(pidsOf(psLine({ command })), [4242], home)
   }
 })
 
 test('a command that only mentions a snapshot after another command is left alone', () => {
-  const command = `/bin/zsh -c source ~/.zshrc; cat ${SNAPSHOT}`
-  assert.deepEqual(pidsOf(psLine({ command })), [])
+  for (const operator of [';', ' &&', ' ||']) {
+    const command = `/bin/zsh -c source ~/.zshrc${operator} cat ${SNAPSHOT}`
+    assert.deepEqual(pidsOf(psLine({ command })), [], operator)
+  }
 })
 
 test('an idle orphaned shell whose descendants burn CPU is a runaway, with its whole tree', () => {

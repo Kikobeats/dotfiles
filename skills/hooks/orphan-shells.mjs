@@ -12,7 +12,7 @@ const PS_TIMEOUT_MS = 5_000
 const PS_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
-const TOOL_SHELL = /^\S*\/(?:zsh|bash) -c source [^;&|]*?\/shell-snapshots\/snapshot-(?:zsh|bash)-/
+const TOOL_SHELL = /^\S*\/(?:zsh|bash) -c source (?:(?!&&|\|\||; ).)*?\/shell-snapshots\/snapshot-(?:zsh|bash)-/
 const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
 
 export const elapsedSeconds = elapsed => {
@@ -47,7 +47,7 @@ export const runawayShells = psOutput => {
     .filter(isOrphanedToolShell)
     .map(shell => {
       const descendants = descendantsOf(shell)
-      const cpu = [shell, ...descendants].reduce((total, process) => total + process.cpu, 0)
+      const cpu = [shell, ...descendants].reduce((total, member) => total + member.cpu, 0)
       return { ...shell, cpu: Math.round(cpu * 10) / 10, descendants }
     })
     .filter(({ cpu }) => cpu >= MIN_CPU_PERCENT)
@@ -71,8 +71,10 @@ const terminate = ({ pid }) => {
 const reap = shells =>
   shells.filter(shell => [shell, ...shell.descendants].map(terminate).includes(true))
 
-const describe = ({ pid, cpu, command, descendants }) => {
-  const tree = descendants.length ? `, ${descendants.length} descendant${descendants.length === 1 ? '' : 's'}` : ''
+const counted = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`
+
+const describeShell = ({ pid, cpu, command, descendants }) => {
+  const tree = descendants.length ? `, ${counted(descendants.length, 'descendant')}` : ''
   return `${pid} (${cpu}% CPU${tree}): ${commandPreview(command)}`
 }
 
@@ -84,10 +86,10 @@ const main = async () => {
   }).catch(() => ({ stdout: '' }))
   const signalled = reap(runawayShells(stdout))
   if (!signalled.length) return
-  const lines = signalled.map(describe)
+  const lines = signalled.map(describeShell)
   console.log(
     JSON.stringify({
-      systemMessage: `Sent SIGTERM to ${signalled.length} orphaned Claude shell${signalled.length === 1 ? '' : 's'} burning CPU:\n${lines.join('\n')}`
+      systemMessage: `Sent SIGTERM to ${counted(signalled.length, 'orphaned Claude shell')} burning CPU:\n${lines.join('\n')}`
     })
   )
 }
