@@ -783,6 +783,22 @@ test('a pull request that already has a reviewer is not launched again, and the 
   assert.match(result.message, /orca terminal close --terminal term_live/)
 })
 
+test('a claim record is retried before the tab is closed', () => {
+  let calls = 0
+  const closed = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 1
+    },
+    closeTab: spec => { closed.push(spec); return { ok: true } }
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 2)
+  assert.deepEqual(closed, [])
+})
+
 test('a review whose claim was not recorded closes the tab it opened', () => {
   const closed = []
   const released = []

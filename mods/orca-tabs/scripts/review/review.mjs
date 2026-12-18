@@ -14,6 +14,7 @@ const COMMAND_OPTIONS = {
   stdio: ['ignore', 'pipe', 'pipe']
 }
 const MAX_WORKTREES = '10000'
+const RECORD_TRIES = 5
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
 
@@ -154,7 +155,11 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
     return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}${stuck}` }
   }
   const handle = launchedHandle(reply)
-  if (handle && record({ ...claimed, url, handle }) === false) {
+  let recorded = !handle
+  for (let attempt = 0; attempt < RECORD_TRIES && handle && !recorded; attempt++) {
+    recorded = record({ ...claimed, url, handle }) !== false
+  }
+  if (handle && !recorded) {
     const closed = closeTab({ handle })
     if (!closed.ok) {
       return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }
