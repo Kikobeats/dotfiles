@@ -126,7 +126,7 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   return { ok: false, handle: null }
 }
 
-const applied = result => result.locked === true && result.value === true
+const applied = result => result.value === true
 
 export const recordHandle = ({ path, url, handle, token, now = Date.now() }) =>
   applied(underLock(path, () => {
