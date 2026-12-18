@@ -939,6 +939,19 @@ test('a missed record waits before the next try', () => {
   assert.deepEqual(landed, [])
 })
 
+test('the default pause between missed records actually waits', () => {
+  const started = Date.now()
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => true
+  })
+  const elapsed = Date.now() - started
+  assert.equal(result.ok, false)
+  assert.ok(elapsed >= 60, String(elapsed))
+})
+
 test('a failed close does not wait before its last record', () => {
   const waits = []
   let calls = 0
