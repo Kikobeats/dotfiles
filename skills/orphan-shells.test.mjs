@@ -106,7 +106,7 @@ test('a locale that prints a decimal comma still reads the CPU', () => {
 })
 
 test('a custom config directory and a quoted or spaced path still match', () => {
-  for (const home of ['/Users/someone/.config/claude', "'/Users/some one/.claude'", '/Users/some\\ one/.claude', '"/Users/someone/R&D | more/.claude"', "'/Users/it'\\''s; a/.claude'"]) {
+  for (const home of ['/Users/someone/.config/claude', "'/Users/some one/.claude'", '/Users/some\\ one/.claude', '"/Users/someone/R&D | more/.claude"', "'/Users/it'\\''s; a/.claude'", '"/Users/x\\";y/.claude"']) {
     const command = `/bin/zsh -c source ${home}/shell-snapshots/snapshot-zsh-1.sh && eval 'yes'`
     assert.deepEqual(pidsOf(psLine({ command })), [4242], home)
   }
@@ -116,6 +116,13 @@ test('a command that only mentions a snapshot after another command is left alon
   for (const separator of ['; ', ';', ' && ', '&&', ' || ', '|', '&', ' ', '<', '>']) {
     const command = `/bin/zsh -c source ~/.zshrc${separator}${SNAPSHOT}`
     assert.deepEqual(pidsOf(psLine({ command })), [], separator)
+  }
+})
+
+test('a snapshot named after the sourced file has ended is left alone', () => {
+  for (const sourced of ['"foo\\"bar";cat "', '~/.zshrc\\012', "$'a\\'';cat '"]) {
+    const command = `/bin/zsh -c source ${sourced}${SNAPSHOT}"'`
+    assert.deepEqual(pidsOf(psLine({ command })), [], sourced)
   }
 })
 
