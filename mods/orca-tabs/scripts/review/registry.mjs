@@ -143,3 +143,15 @@ export const releaseClaim = ({ path, token }) =>
     rmSync(path, { force: true })
     return true
   }))
+
+export const claimHasHandle = (path, { token, handle }) => {
+  try {
+    if (!path || !token || !handle) return false
+    const raw = readRaw(path)
+    if (!raw) return false
+    const claim = parseClaim(raw)
+    return Boolean(claim && claim.token === token && claim.handle === handle)
+  } catch {
+    return false
+  }
+}

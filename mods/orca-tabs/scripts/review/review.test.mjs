@@ -878,6 +878,84 @@ test('a missed claim is recorded when the open tab cannot be closed', () => {
   assert.match(result.message, /Started/)
 })
 
+test('a record that throws still closes the tab it opened', () => {
+  const order = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/no/such/claim', token: 'abc' }),
+    record: () => { order.push('record'); throw new Error('ENOSPC') },
+    closeTab: spec => { order.push(spec); return { ok: true } },
+    release: spec => { order.push(spec); return true }
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(order, [
+    'record', 'record', 'record', 'record', 'record',
+    { handle: 'term_1' },
+    { ok: true, path: '/no/such/claim', token: 'abc' }
+  ])
+  assert.match(result.message, /tab was closed/)
+  assert.doesNotMatch(result.message, /2 minutes/)
+})
+
+test('a record that throws after the handle is published keeps the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const path = join(dir, 'claim.json')
+  writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'abc', handle: 'term_1' }))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, true)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /Started/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a published handle for another token does not keep this tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const path = join(dir, 'claim.json')
+  writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'other', handle: 'term_1' }))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [{ handle: 'term_1' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a release that throws on a failed launch says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim' }),
+    launch: () => ({ ok: false, error: { message: 'no' } }),
+    release: () => { throw new Error('ENOSPC') }
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /could not be released/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a release that throws after the tab is closed says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/no/such/claim', token: 'abc' }),
+    record: () => { throw new Error('ENOSPC') },
+    closeTab: () => ({ ok: true }),
+    release: () => { throw new Error('ENOSPC') }
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /tab was closed/)
+  assert.match(result.message, /2 minutes/)
+})
+
 test('a closed tab whose claim remains says to wait', () => {
   const result = review({
     claim: () => ({ ok: true, path: '/claim', token: 'abc' }),

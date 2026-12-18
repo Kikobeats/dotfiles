@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimReview, recordHandle, releaseClaim, retiredPath } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordHandle, releaseClaim, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -196,6 +196,19 @@ test('the token from a replaced claim cannot record or release the new one', t =
   recordHandle({ path: taken.path, url: URL, token: first.token, handle: 'term_old', now: 1 })
   releaseClaim({ path: taken.path, token: first.token })
   assert.deepEqual(readFileSync(taken.path), before)
+})
+
+test('a published handle is this launch only when the token and the handle match', t => {
+  const dir = registry(t)
+  const path = join(dir, 'claim.json')
+  const body = JSON.stringify({ url: URL, token: 'abc', handle: 'term_1' })
+  writeFileSync(path, ` \uFEFF${body}`)
+  assert.equal(claimHasHandle(path, { token: 'abc', handle: 'term_1' }), true)
+  assert.equal(claimHasHandle(path, { token: 'other', handle: 'term_1' }), false)
+  assert.equal(claimHasHandle(path, { token: 'abc', handle: 'term_2' }), false)
+  writeFileSync(path, JSON.stringify({ url: URL, token: 'abc' }))
+  assert.equal(claimHasHandle(path, { token: 'abc', handle: 'term_1' }), false)
+  assert.equal(claimHasHandle(join(dir, 'missing.json'), { token: 'abc', handle: 'term_1' }), false)
 })
 
 test('a claim file with no token is not recorded or released', t => {

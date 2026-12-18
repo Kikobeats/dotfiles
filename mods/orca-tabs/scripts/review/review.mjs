@@ -4,7 +4,7 @@ import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
-import { claimReview, recordHandle, releaseClaim } from './registry.mjs'
+import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
@@ -148,9 +148,16 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   if (unprepared) return { ok: false, message: unprepared }
   const claimed = claim(url)
   if (!claimed.ok) return { ok: false, message: alreadyReviewing(url, claimed.handle) }
+  const releaseSafely = () => {
+    try {
+      return release(claimed)
+    } catch {
+      return false
+    }
+  }
   const reply = launch({ agent, url, tree: reviewTree })
   if (!reply.ok) {
-    const released = release(claimed)
+    const released = releaseSafely()
     const stuck = released === false ? '. The claim could not be released: try again in 2 minutes.' : ''
     return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}${stuck}` }
   }
@@ -160,7 +167,7 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
     try {
       return record({ ...claimed, url, handle }) !== false
     } catch {
-      return false
+      return claimHasHandle(claimed.path, { token: claimed.token, handle })
     }
   }
   if (handle) {
@@ -174,7 +181,7 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
         if (!closed.ok) {
           return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}` }
         }
-        const released = release(claimed)
+        const released = releaseSafely()
         const stuck = released === false ? ' Try again in 2 minutes.' : ''
         return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded, so that tab was closed.${stuck}` }
       }
