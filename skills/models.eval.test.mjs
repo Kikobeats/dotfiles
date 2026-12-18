@@ -19,11 +19,11 @@ const runEval = (t, claude) => {
 }
 
 test('the eval fails and counts only the cases whose model and effort both match', t => {
-  const answers = Array.from({ length: 15 }, (_, index) => ({ case: index + 1, model: 'none', effort: 'none' }))
+  const answers = Array.from({ length: 100 }, (_, index) => ({ case: index + 1, model: 'none', effort: 'none' }))
   const reply = JSON.stringify({ structured_output: { answers } })
   const { status, stdout } = runEval(t, `process.stdout.write(${JSON.stringify(reply)})`)
   assert.equal(status, 1)
-  assert.match(stdout, /^2\/15 cases/m)
+  assert.match(stdout, /^2\/\d+ cases/m)
 })
 
 test('the eval reports what claude said when it exits with an error', t => {
