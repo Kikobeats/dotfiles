@@ -120,16 +120,16 @@ test('a command that only mentions a snapshot after another command is left alon
 test('an idle orphaned shell whose descendants burn CPU is a runaway, with its whole tree', () => {
   const listing = [
     psLine({ pid: 10, cpu: 0 }),
-    psLine({ pid: 11, ppid: 10, cpu: 30.1, elapsed: '00:01', command: 'yes' }),
+    psLine({ pid: 11, ppid: 10, cpu: 50.1, elapsed: '00:01', command: 'yes' }),
     psLine({ pid: 12, ppid: 10, cpu: 0, command: 'sh' }),
-    psLine({ pid: 13, ppid: 12, cpu: 30.2, command: 'yes' }),
+    psLine({ pid: 13, ppid: 12, cpu: 0.2, command: 'yes' }),
     psLine({ pid: 14, ppid: 999, cpu: 99, command: 'unrelated' })
   ].join('\n')
   const [shell, ...others] = runawayShells(listing)
 
   assert.deepEqual(others, [])
   assert.equal(shell.pid, 10)
-  assert.equal(shell.cpu, 60.3)
+  assert.equal(shell.cpu, 50.3)
   assert.deepEqual(shell.descendants.map(({ pid }) => pid), [11, 12, 13])
 })
 
