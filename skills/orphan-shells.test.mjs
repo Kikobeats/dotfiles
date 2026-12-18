@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { once } from 'node:events'
 import { HOOKS_DIR } from './hooks.mjs'
-import { elapsedSeconds, runawayShells } from './hooks/orphan-shells.mjs'
+import { commandPreview, elapsedSeconds, runawayShells } from './hooks/orphan-shells.mjs'
 
 const HOOK = join(HOOKS_DIR, 'orphan-shells.mjs')
 const HOME = '/Users/someone'
@@ -109,6 +109,13 @@ test('a home path full of regex characters is matched literally', () => {
   const home = '/Users/a+b (c) [d].e'
   assert.deepEqual(pidsOf(psLine({ command: toolCommand(home, 'yes') }), home), [4242])
   assert.deepEqual(pidsOf(psLine({ command: toolCommand('/Users/aab c d-e', 'yes') }), home), [])
+})
+
+test('the preview is the command alone, with or without a stdin redirect', () => {
+  const command = toolCommand(HOME, 'yes')
+  assert.equal(commandPreview(command), "'yes'")
+  assert.equal(commandPreview(command.replace(' < /dev/null', '')), "'yes'")
+  assert.equal(commandPreview('/bin/zsh -c source x.sh'), '/bin/zsh -c source x.sh')
 })
 
 test('the hook signals a runaway, previews the command it ran, and stays quiet when there is none', async t => {
