@@ -12,7 +12,8 @@ const PS_TIMEOUT_MS = 5_000
 const PS_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
-const TOOL_SHELL = /^\S*\/(?:zsh|bash) -c source (?:(?!&&|\|\||; ).)*?\/shell-snapshots\/snapshot-(?:zsh|bash)-/
+const SOURCED_FILE = /^\S*\/(?:zsh|bash) -c source (?<word>(?:'[^']*'|"[^"]*"|\\.|[^\s'"\\;&|<>])+)/
+const SNAPSHOT_FILE = /\/shell-snapshots\/snapshot-(?:zsh|bash)-/
 const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
 
 export const elapsedSeconds = elapsed => {
@@ -34,14 +35,15 @@ const processTable = psOutput =>
       command
     }))
 
+const sourcesSnapshot = command => SNAPSHOT_FILE.test(command.match(SOURCED_FILE)?.groups.word)
+
 const isOrphanedToolShell = ({ ppid, ageSeconds, command }) =>
-  ppid === LAUNCHD_PID && ageSeconds >= MIN_AGE_SECONDS && TOOL_SHELL.test(command)
+  ppid === LAUNCHD_PID && ageSeconds >= MIN_AGE_SECONDS && sourcesSnapshot(command)
 
 export const runawayShells = psOutput => {
   const table = processTable(psOutput)
-  const childrenOf = Map.groupBy(table, ({ ppid }) => ppid)
   const descendantsOf = ({ pid }) =>
-    (childrenOf.get(pid) ?? []).flatMap(child => [child, ...descendantsOf(child)])
+    table.filter(({ ppid }) => ppid === pid).flatMap(child => [child, ...descendantsOf(child)])
 
   return table
     .filter(isOrphanedToolShell)
