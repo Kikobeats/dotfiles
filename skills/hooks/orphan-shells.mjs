@@ -48,7 +48,11 @@ export const runawayShells = (psOutput, home = homedir()) => {
     )
 }
 
-const commandPreview = command => command.replace(/^.*? && eval /, '').slice(0, COMMAND_PREVIEW)
+const HARNESS_PREFIX = /^.*? && eval /
+const HARNESS_SUFFIX = /(?: < \/dev\/null)? && pwd -P >\| \S+$/
+
+const commandPreview = command =>
+  command.replace(HARNESS_PREFIX, '').replace(HARNESS_SUFFIX, '').slice(0, COMMAND_PREVIEW)
 
 const reap = shells =>
   shells.filter(({ pid }) => {

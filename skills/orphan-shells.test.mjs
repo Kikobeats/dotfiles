@@ -122,7 +122,7 @@ test('the hook signals a runaway, previews the command it ran, and stays quiet w
   assert.equal(signal, 'SIGTERM')
   assert.equal(
     message,
-    `Sent SIGTERM to 1 orphaned Claude shell burning CPU:\n${victim.pid} (80% CPU): 'for i in 1 2; do :; done\\012wait' < /dev/null && pwd -P >| /tmp/claude-1-cwd`
+    `Sent SIGTERM to 1 orphaned Claude shell burning CPU:\n${victim.pid} (80% CPU): 'for i in 1 2; do :; done\\012wait'`
   )
 
   listPs(psLine({ pid: victim.pid, cpu: 0 }))
