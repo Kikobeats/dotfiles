@@ -916,6 +916,46 @@ test('a record that throws after the handle is published keeps the tab', () => {
   }
 })
 
+test('a missed record waits before the next try', () => {
+  const waits = []
+  const missed = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => true,
+    pause: ms => waits.push(ms)
+  })
+  assert.equal(missed.ok, false)
+  assert.deepEqual(waits, [20, 20, 20, 20])
+  assert.match(missed.message, /tab was closed/)
+
+  const landed = []
+  const started = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => true,
+    pause: ms => landed.push(ms)
+  })
+  assert.equal(started.ok, true)
+  assert.deepEqual(landed, [])
+})
+
+test('a failed close does not wait before its last record', () => {
+  const waits = []
+  let calls = 0
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 5
+    },
+    closeTab: () => ({ ok: false }),
+    pause: ms => waits.push(ms)
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 6)
+  assert.deepEqual(waits, [20, 20, 20, 20])
+})
+
 test('a later false record does not close a tab whose claim could not be read', () => {
   let calls = 0
   const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))

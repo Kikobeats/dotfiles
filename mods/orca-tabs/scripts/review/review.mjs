@@ -15,6 +15,9 @@ const COMMAND_OPTIONS = {
 }
 const MAX_WORKTREES = '10000'
 const RECORD_TRIES = 5
+const RECORD_RETRY_PAUSE_MS = 20
+const retryPause = new Int32Array(new SharedArrayBuffer(4))
+const pauseBetweenRecords = ms => Atomics.wait(retryPause, 0, 0, ms)
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
 
@@ -116,7 +119,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }) }) => {
+export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), pause = pauseBetweenRecords }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -176,6 +179,7 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   if (handle) {
     for (let attempt = 0; attempt < RECORD_TRIES && !recorded; attempt++) {
       recorded = wrote()
+      if (!recorded && attempt + 1 < RECORD_TRIES) pause(RECORD_RETRY_PAUSE_MS)
     }
     if (!recorded) {
       if (unreadable) {
