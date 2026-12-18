@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -107,11 +107,12 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   const path = claimPath(dir, url)
   for (let attempt = 0; attempt < 2; attempt++) {
     const observed = underLock(path, () => {
-      if (createExclusive(path, { url, at: now })) return { created: true }
+      const token = randomBytes(16).toString('hex')
+      if (createExclusive(path, { url, at: now, token })) return { created: true, token }
       return { created: false, raw: readRaw(path) }
     })
     if (!observed.locked) return { ok: false, handle: null }
-    if (observed.value.created) return { ok: true, path }
+    if (observed.value.created) return { ok: true, path, token: observed.value.token }
     const held = parseClaim(observed.value.raw)
     if (held && isHeld(held, now, isAlive)) return { ok: false, handle: held.handle ?? null }
     const removed = underLock(path, () => {
@@ -125,18 +126,18 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   return { ok: false, handle: null }
 }
 
-export const recordHandle = ({ path, url, handle, now = Date.now() }) => {
+export const recordHandle = ({ path, url, handle, token, now = Date.now() }) => {
   underLock(path, () => {
     const current = parseClaim(readRaw(path))
-    if (!current || current.url !== url || current.handle) return
-    publish(path, JSON.stringify({ url, at: now, handle }), temporary => renameSync(temporary, path))
+    if (!current || current.url !== url || current.token !== token || !current.token || current.handle) return
+    publish(path, JSON.stringify({ url, at: now, token, handle }), temporary => renameSync(temporary, path))
   })
 }
 
-export const releaseClaim = ({ path }) => {
+export const releaseClaim = ({ path, token }) => {
   underLock(path, () => {
     const current = parseClaim(readRaw(path))
-    if (!current || current.handle) return
+    if (!current || current.token !== token || !current.token || current.handle) return
     rmSync(path, { force: true })
   })
 }

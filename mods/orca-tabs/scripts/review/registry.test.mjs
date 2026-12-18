@@ -75,7 +75,7 @@ test('a claim that is not readable json is taken over', t => {
     writeFileSync(first.path, body)
     const taken = claimReview({ dir, url: URL, now: 5, isAlive: () => true })
     assert.equal(taken.ok, true, JSON.stringify(body))
-    assert.equal(readFileSync(taken.path, 'utf8'), JSON.stringify({ url: URL, at: 5 }))
+    assert.equal(readFileSync(taken.path, 'utf8'), JSON.stringify({ url: URL, at: 5, token: taken.token }))
     rmSync(taken.path)
   }
 })
@@ -169,20 +169,41 @@ test('recordHandle does not invent a claim, replace another url, or replace a ta
   assert.equal(existsSync(missing), false)
 
   const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
-  recordHandle({ path: first.path, url: `${URL}-other`, handle: 'term_other', now: 1 })
-  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0 }))
-  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 2 })
-  recordHandle({ path: first.path, url: URL, handle: 'term_b', now: 3 })
-  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 2, handle: 'term_a' }))
+  recordHandle({ path: first.path, url: `${URL}-other`, token: first.token, handle: 'term_other', now: 1 })
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0, token: first.token }))
+  recordHandle({ path: first.path, url: URL, token: first.token, handle: 'term_a', now: 2 })
+  recordHandle({ path: first.path, url: URL, token: first.token, handle: 'term_b', now: 3 })
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 2, token: first.token, handle: 'term_a' }))
+})
+
+test('another token cannot record or release the claim', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const before = readFileSync(first.path)
+  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 })
+  recordHandle({ path: first.path, url: URL, handle: 'term_a', token: 'other', now: 1 })
+  releaseClaim({ path: first.path })
+  releaseClaim({ path: first.path, token: 'other' })
+  assert.deepEqual(readFileSync(first.path), before)
+})
+
+test('a claim file with no token is not recorded or released', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  const bare = JSON.stringify({ url: URL, at: 0 })
+  writeFileSync(first.path, bare)
+  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 })
+  releaseClaim({ path: first.path })
+  assert.equal(readFileSync(first.path, 'utf8'), bare)
 })
 
 test('a fresh lock stops a handle write and a release', t => {
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
   mkdirSync(`${first.path}.lock`)
-  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 })
+  recordHandle({ path: first.path, url: URL, token: first.token, handle: 'term_a', now: 1 })
   releaseClaim(first)
-  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0 }))
+  assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0, token: first.token }))
 })
 
 test('releaseClaim leaves a recorded tab', t => {
