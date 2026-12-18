@@ -938,6 +938,34 @@ test('a later false record does not close a tab whose claim could not be read', 
   }
 })
 
+test('a later readable claim for another token still closes the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  let calls = 0
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 2) {
+          rmSync(dir, { recursive: true, force: true })
+          writeFileSync(dir, JSON.stringify({ url: GITHUB, token: 'other', handle: 'term_1' }))
+        }
+        throw new Error('EIO')
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } },
+      release: () => true
+    })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 5)
+    assert.deepEqual(closed, [{ handle: 'term_1' }])
+    assert.match(result.message, /tab was closed/)
+    assert.doesNotMatch(result.message, /could not be read/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a record that lands after an unreadable read keeps the tab', () => {
   let calls = 0
   const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
