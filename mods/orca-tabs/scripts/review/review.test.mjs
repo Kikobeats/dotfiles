@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -49,7 +49,7 @@ const sandbox = t => {
     return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller }
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller, ORCA_TABS_STATE_DIR: join(dir, 'state') }
     })
   }
   const run = (cwd, target) => runAs('claude', cwd, target)
@@ -774,4 +774,458 @@ test('a worktree made for the review nests under the workspace that asked for it
 test('a checkout deleted from disk stops with one line instead of opening a tab that fails', () => {
   const result = review({ caller: 'repo-id::/caller', exists: () => false, launch: () => assert.fail('launched') })
   assert.deepEqual(result, { ok: false, message: '/repo no longer exists: run git worktree prune in its repository' })
+})
+
+test('a pull request that already has a reviewer is not launched again, and the refusal names its tab', () => {
+  const result = review({ claim: () => ({ ok: false, handle: 'term_live' }), launch: () => assert.fail('launched a second reviewer') })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /already running in term_live/)
+  assert.match(result.message, /orca terminal close --terminal term_live/)
+})
+
+test('a claim record is retried before the tab is closed', () => {
+  let calls = 0
+  const closed = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 1
+    },
+    closeTab: spec => { closed.push(spec); return { ok: true } }
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 2)
+  assert.deepEqual(closed, [])
+})
+
+test('a review whose claim was not recorded closes the tab it opened', () => {
+  const order = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => { order.push('record'); return false },
+    closeTab: spec => { order.push(spec); return { ok: true } },
+    release: spec => { order.push(spec); return true }
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(order, [
+    'record', 'record', 'record', 'record', 'record',
+    { handle: 'term_1' },
+    { ok: true, path: '/claim', token: 'abc' }
+  ])
+  assert.match(result.message, /tab was closed/)
+  assert.doesNotMatch(result.message, /2 minutes/)
+  assert.doesNotMatch(result.message, /Started/)
+})
+
+test('a tab that stays open after a missed claim has to be closed', () => {
+  const order = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => { order.push('record'); return false },
+    closeTab: () => { order.push('close'); return { ok: false } },
+    release: () => { order.push('release'); return true }
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(order, ['record', 'record', 'record', 'record', 'record', 'close', 'record'])
+  assert.match(result.message, /orca terminal close --terminal term_1/)
+  assert.match(result.message, /not recorded/)
+  assert.doesNotMatch(result.message, /2 minutes/)
+  assert.doesNotMatch(result.message, /tab was closed/)
+})
+
+test('a record that throws is tried again, and a record that keeps throwing closes the tab', () => {
+  let calls = 0
+  const closed = []
+  const once = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      if (calls === 1) throw new Error('full')
+      return true
+    },
+    closeTab: spec => { closed.push(spec); return { ok: true } }
+  })
+  assert.equal(once.ok, true)
+  assert.equal(calls, 2)
+  assert.deepEqual(closed, [])
+
+  const stuck = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => { throw new Error('full') },
+    closeTab: spec => { closed.push(spec); return { ok: true } },
+    release: () => true
+  })
+  assert.equal(stuck.ok, false)
+  assert.deepEqual(closed, [{ handle: 'term_1' }])
+  assert.match(stuck.message, /tab was closed/)
+})
+
+test('a missed claim is recorded when the open tab cannot be closed', () => {
+  let calls = 0
+  const released = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 5
+    },
+    closeTab: () => ({ ok: false }),
+    release: spec => { released.push(spec); return true }
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 6)
+  assert.deepEqual(released, [])
+  assert.match(result.message, /Started/)
+})
+
+test('a record that throws still closes the tab it opened', () => {
+  const order = []
+  const result = review({
+    claim: () => ({ ok: true, path: '/no/such/claim', token: 'abc' }),
+    record: () => { order.push('record'); throw new Error('ENOSPC') },
+    closeTab: spec => { order.push(spec); return { ok: true } },
+    release: spec => { order.push(spec); return true }
+  })
+  assert.equal(result.ok, false)
+  assert.deepEqual(order, [
+    'record', 'record', 'record', 'record', 'record',
+    { handle: 'term_1' },
+    { ok: true, path: '/no/such/claim', token: 'abc' }
+  ])
+  assert.match(result.message, /tab was closed/)
+  assert.doesNotMatch(result.message, /2 minutes/)
+})
+
+test('a record that throws after the handle is published keeps the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const path = join(dir, 'claim.json')
+  writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'abc', handle: 'term_1' }))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, true)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /Started/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a missed record waits before the next try', () => {
+  const waits = []
+  const missed = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => true,
+    pause: ms => waits.push(ms)
+  })
+  assert.equal(missed.ok, false)
+  assert.deepEqual(waits, [20, 20, 20, 20])
+  assert.match(missed.message, /tab was closed/)
+
+  const landed = []
+  const started = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => true,
+    pause: ms => landed.push(ms)
+  })
+  assert.equal(started.ok, true)
+  assert.deepEqual(landed, [])
+})
+
+test('the default pause between missed records actually waits', () => {
+  const started = Date.now()
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => true
+  })
+  const elapsed = Date.now() - started
+  assert.equal(result.ok, false)
+  assert.ok(elapsed >= 60, String(elapsed))
+})
+
+test('a failed close does not wait before its last record', () => {
+  const waits = []
+  let calls = 0
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => {
+      calls += 1
+      return calls > 5
+    },
+    closeTab: () => ({ ok: false }),
+    pause: ms => waits.push(ms)
+  })
+  assert.equal(result.ok, true)
+  assert.equal(calls, 6)
+  assert.deepEqual(waits, [20, 20, 20, 20])
+})
+
+test('a later false record does not close a tab whose claim could not be read', () => {
+  let calls = 0
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 1) throw new Error('ENOSPC')
+        return false
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /could not be read/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a later readable claim for another token still closes the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  let calls = 0
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 2) {
+          rmSync(dir, { recursive: true, force: true })
+          writeFileSync(dir, JSON.stringify({ url: GITHUB, token: 'other', handle: 'term_1' }))
+        }
+        throw new Error('EIO')
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } },
+      release: () => true
+    })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 5)
+    assert.deepEqual(closed, [{ handle: 'term_1' }])
+    assert.match(result.message, /tab was closed/)
+    assert.doesNotMatch(result.message, /could not be read/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a record that lands after an unreadable read keeps the tab', () => {
+  let calls = 0
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 1) throw new Error('EIO')
+        return true
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, true)
+    assert.equal(calls, 2)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /Started/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('an unreadable claim does not close the tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /could not be read/)
+    assert.match(result.message, /term_1/)
+    assert.doesNotMatch(result.message, /tab was closed/)
+    assert.doesNotMatch(result.message, /2 minutes/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a failed close whose next read cannot be read says the claim could not be read', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  let calls = 0
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls <= 5) return false
+        throw new Error('EIO')
+      },
+      closeTab: () => { closed.push('close'); return { ok: false } }
+    })
+    assert.equal(result.ok, false)
+    assert.equal(calls, 6)
+    assert.deepEqual(closed, ['close'])
+    assert.match(result.message, /could not be read/)
+    assert.match(result.message, /term_1/)
+    assert.doesNotMatch(result.message, /was not recorded/)
+    assert.doesNotMatch(result.message, /tab was closed/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a published handle for another token does not keep this tab', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const path = join(dir, 'claim.json')
+  writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'other', handle: 'term_1' }))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path, token: 'abc' }),
+      record: () => { throw new Error('ENOSPC') },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [{ handle: 'term_1' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a release that throws on a failed launch says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim' }),
+    launch: () => ({ ok: false, error: { message: 'no' } }),
+    release: () => { throw new Error('ENOSPC') }
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /could not be released/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a release that throws after the tab is closed says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/no/such/claim', token: 'abc' }),
+    record: () => { throw new Error('ENOSPC') },
+    closeTab: () => ({ ok: true }),
+    release: () => { throw new Error('ENOSPC') }
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /tab was closed/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a closed tab whose claim remains says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim', token: 'abc' }),
+    record: () => false,
+    closeTab: () => ({ ok: true }),
+    release: () => false
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /tab was closed/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a failed launch that cannot release the claim says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim' }),
+    launch: () => ({ ok: false, error: { message: 'no' } }),
+    release: () => false
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /could not be released/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a launch that returns no tab handle is not recorded', () => {
+  const recorded = []
+  const result = review({ launch: () => ({ ok: true, result: {} }), record: spec => recorded.push(spec) })
+  assert.equal(result.ok, true)
+  assert.deepEqual(recorded, [])
+  assert.match(result.message, /Orca did not return the tab handle/)
+})
+
+test('the launched tab is recorded, and a failed launch releases the claim', () => {
+  const recorded = []
+  const released = []
+  const started = review({ claim: () => ({ ok: true, path: '/claim' }), record: spec => { recorded.push(spec); return true } })
+  assert.equal(started.ok, true)
+  assert.deepEqual(recorded, [{ ok: true, path: '/claim', url: GITHUB, handle: 'term_1' }])
+  const failed = review({ claim: () => ({ ok: true, path: '/claim' }), launch: () => ({ ok: false, error: { message: 'no' } }), release: spec => { released.push(spec); return true } })
+  assert.equal(failed.ok, false)
+  assert.deepEqual(released, [{ ok: true, path: '/claim' }])
+  assert.doesNotMatch(failed.message, /could not be released/)
+})
+
+test('only a connected tab that is not orphaned counts as a running reviewer', () => {
+  const terminal = over => ({ ok: true, result: { terminal: { connected: true, orphaned: false, ...over } } })
+  assert.equal(isTerminalAlive(terminal()), true)
+  assert.equal(isTerminalAlive(terminal({ connected: false })), false)
+  assert.equal(isTerminalAlive(terminal({ orphaned: true })), false)
+  assert.equal(isTerminalAlive({ ok: false, result: { terminal: { connected: true, orphaned: false } } }), false)
+})
+
+test('a claim that has not recorded a tab yet is refused until it goes stale', () => {
+  const result = review({ claim: () => ({ ok: false, handle: null }), launch: () => assert.fail('launched') })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /is starting/)
+  assert.match(result.message, /2 minutes/)
+})
+
+test('a claim is written under the default reviews cache', t => {
+  const { dir, fake, checkout } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const home = join(dir, 'home')
+  mkdirSync(home)
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo '${ORCA_OK}'`)
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home }
+  delete env.ORCA_TABS_STATE_DIR
+  const result = spawnSync(process.execPath, [entry('claude'), `--target=${GITHUB}`], { cwd: here, encoding: 'utf8', env })
+  assert.equal(result.stderr, '')
+  assert.equal(result.status, 0, result.stdout)
+  assert.equal(readdirSync(join(home, '.cache', 'orca-tabs', 'reviews')).some(name => name.endsWith('.json')), true)
+})
+
+test('a claim state path that is a file stops with one line and does not launch', t => {
+  const { dir, fake, checkout, run } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const log = join(dir, 'calls')
+  writeFileSync(join(dir, 'state'), '')
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo "orca $*" >> '${log}'; echo '${ORCA_OK}'`)
+  const result = run(here, GITHUB)
+  assert.equal(result.stderr, '')
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /^review: cannot claim the review: ENOTDIR: /)
+  assert.doesNotMatch(readFileSync(log, 'utf8'), /agent launch/)
+})
+
+test('a second start is refused while the recorded tab is connected', t => {
+  const { dir, fake, checkout, run } = sandbox(t)
+  const here = checkout('dotfiles', origin)
+  const log = join(dir, 'calls')
+  const alive = JSON.stringify({ ok: true, result: { terminal: { connected: true, orphaned: false } } })
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('orca', `echo "orca $*" >> '${log}'\ncase "$1 $2" in\n  "terminal show") echo '${alive}' ;;\n  *) echo '${ORCA_OK}' ;;\nesac`)
+  assert.equal(run(here, GITHUB).status, 0)
+  const again = run(here, GITHUB)
+  assert.equal(again.status, 1)
+  assert.match(again.stdout, /already running in term_1/)
+  assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.includes('agent launch')).length, 1)
 })

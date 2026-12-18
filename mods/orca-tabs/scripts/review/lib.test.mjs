@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
@@ -56,5 +56,6 @@ test('a review is titled rev: with the repo name and pull request number, on git
   assert.equal(reviewTitle(GITLAB), 'rev: api#2097')
   assert.equal(reviewTitle('https://gitlab.com/group/sub/project/-/merge_requests/1'), 'rev: project#1')
   assert.deepEqual(renameTabArgs({ handle: 'term_1', title: 'rev: api#2097' }), ['terminal', 'rename', '--terminal', 'term_1', '--title', 'rev: api#2097', '--json'])
+  assert.deepEqual(closeTabArgs({ handle: 'term_1' }), ['terminal', 'close', '--terminal', 'term_1', '--json'])
   assert.deepEqual(nameWorkspaceArgs({ tree: '/trees/review-2097', title: 'rev: api#2097' }), ['worktree', 'set', '--worktree', 'path:/trees/review-2097', '--display-name', 'rev: api#2097', '--json'])
 })

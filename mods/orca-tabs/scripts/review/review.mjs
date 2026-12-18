@@ -1,8 +1,10 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { userInfo } from 'node:os'
+import { homedir, userInfo } from 'node:os'
+import { join } from 'node:path'
 
-import { AGENTS, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
 
 const COMMAND_OPTIONS = {
@@ -12,6 +14,10 @@ const COMMAND_OPTIONS = {
   stdio: ['ignore', 'pipe', 'pipe']
 }
 const MAX_WORKTREES = '10000'
+const RECORD_TRIES = 5
+const RECORD_RETRY_PAUSE_MS = 20
+const retryPause = new Int32Array(new SharedArrayBuffer(4))
+const pauseBetweenRecords = ms => Atomics.wait(retryPause, 0, 0, ms)
 
 export const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
 
@@ -113,7 +119,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }) }) => {
+export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), pause = pauseBetweenRecords }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -141,11 +147,65 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   const known = caller ? { ok: true } : worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
+  const unprepared = prepare({ agent, tree: reviewTree })
+  if (unprepared) return { ok: false, message: unprepared }
+  const claimed = claim(url)
+  if (!claimed.ok) return { ok: false, message: alreadyReviewing(url, claimed.handle) }
+  const releaseSafely = () => {
+    try {
+      return release(claimed)
+    } catch {
+      return false
+    }
+  }
   const reply = launch({ agent, url, tree: reviewTree })
-  if (!reply.ok) return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}` }
-  const unlabeled = labelReview({ url, handle: launchedHandle(reply), tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
+  if (!reply.ok) {
+    const released = releaseSafely()
+    const stuck = released === false ? '. The claim could not be released: try again in 2 minutes.' : ''
+    return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}${stuck}` }
+  }
+  const handle = launchedHandle(reply)
+  let recorded = false
+  let unreadable = false
+  const wrote = () => {
+    try {
+      return record({ ...claimed, url, handle }) !== false
+    } catch {
+      const published = claimHasHandle(claimed.path, { token: claimed.token, handle })
+      unreadable = published === null
+      return published === true
+    }
+  }
+  if (handle) {
+    for (let attempt = 0; attempt < RECORD_TRIES && !recorded; attempt++) {
+      recorded = wrote()
+      if (!recorded && attempt + 1 < RECORD_TRIES) pause(RECORD_RETRY_PAUSE_MS)
+    }
+    if (!recorded) {
+      if (unreadable) {
+        return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim could not be read: close it with orca terminal close --terminal ${handle}` }
+      }
+      const closed = closeTab({ handle })
+      if (!closed.ok) recorded = wrote()
+      if (!recorded) {
+        if (!closed.ok) {
+          const why = unreadable ? 'could not be read' : 'was not recorded'
+          return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim ${why}: close it with orca terminal close --terminal ${handle}` }
+        }
+        const released = releaseSafely()
+        const stuck = released === false ? ' Try again in 2 minutes.' : ''
+        return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded, so that tab was closed.${stuck}` }
+      }
+    }
+  }
+  const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
 }
+
+const alreadyReviewing = (url, handle) =>
+  handle
+    ? `a review of ${url} is already running in ${handle}: let it finish, or close it with orca terminal close --terminal ${handle}`
+    : `a review of ${url} is starting: wait for its tab, or try again in 2 minutes`
 
 const labelReview = ({ url, handle, tree, renameTab, nameWorkspace }) => {
   const title = reviewTitle(url)
@@ -239,9 +299,19 @@ const orcaOr = args => {
   }
 }
 
+const STATE_DIR = process.env.ORCA_TABS_STATE_DIR || join(homedir(), '.cache', 'orca-tabs')
+
+export const isTerminalAlive = reply => Boolean(reply.ok && reply.result?.terminal?.connected && !reply.result.terminal.orphaned)
+
 const trustFolder = spec => {
   const args = folderTrustArgs(spec)
-  if (args) attempt(() => run(spec.agent, args), `${spec.agent} cannot trust ${spec.tree}`)
+  if (!args) return null
+  try {
+    run(spec.agent, args)
+    return null
+  } catch (error) {
+    return `${spec.agent} cannot trust ${spec.tree}: ${failureLine(error)}`
+  }
 }
 
 export const main = agent => {
@@ -276,11 +346,22 @@ export const main = agent => {
     trees: repo =>
       attempt(() => openTrees({ repo, list: () => readOrca(run, ['worktree', 'list', '--limit', MAX_WORKTREES, '--json']) }), 'cannot list Orca worktrees'),
     create: spec => createTree({ ...spec, caller, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
-    launch: spec => {
-      trustFolder(spec)
-      return orca('orca cannot open the review tab', launchArgs({ ...spec, caller, shell: userInfo().shell }))
-    },
+    prepare: trustFolder,
+    launch: spec => orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell })),
+    claim: url =>
+      attempt(
+        () =>
+          claimReview({
+            dir: join(STATE_DIR, 'reviews'),
+            url,
+            isAlive: handle => isTerminalAlive(orcaOr(['terminal', 'show', '--terminal', handle, '--json']))
+          }),
+        'cannot claim the review'
+      ),
+    record: recordHandle,
+    release: releaseClaim,
     renameTab: spec => orcaOr(renameTabArgs(spec)),
+    closeTab: spec => orcaOr(closeTabArgs(spec)),
     nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))
   })
   if (!result.ok) fail(result.message)
