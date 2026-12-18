@@ -208,7 +208,11 @@ test('a published handle is this launch only when the token and the handle match
   assert.equal(claimHasHandle(path, { token: 'abc', handle: 'term_2' }), false)
   writeFileSync(path, JSON.stringify({ url: URL, token: 'abc' }))
   assert.equal(claimHasHandle(path, { token: 'abc', handle: 'term_1' }), false)
+  assert.equal(claimHasHandle(path, { token: 'abc' }), false)
+  writeFileSync(path, JSON.stringify({ url: URL, handle: 'term_1' }))
+  assert.equal(claimHasHandle(path, { handle: 'term_1' }), false)
   assert.equal(claimHasHandle(join(dir, 'missing.json'), { token: 'abc', handle: 'term_1' }), false)
+  assert.equal(claimHasHandle(dir, { token: 'abc', handle: 'term_1' }), false)
 })
 
 test('a claim file with no token is not recorded or released', t => {
