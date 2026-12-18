@@ -916,6 +916,28 @@ test('a record that throws after the handle is published keeps the tab', () => {
   }
 })
 
+test('a later false record does not close a tab whose claim could not be read', () => {
+  let calls = 0
+  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const closed = []
+  try {
+    const result = review({
+      claim: () => ({ ok: true, path: dir, token: 'abc' }),
+      record: () => {
+        calls += 1
+        if (calls === 1) throw new Error('ENOSPC')
+        return false
+      },
+      closeTab: spec => { closed.push(spec); return { ok: true } }
+    })
+    assert.equal(result.ok, false)
+    assert.deepEqual(closed, [])
+    assert.match(result.message, /could not be read/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('an unreadable claim does not close the tab', () => {
   const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
   const closed = []

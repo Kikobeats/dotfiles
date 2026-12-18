@@ -166,9 +166,7 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   let unreadable = false
   const wrote = () => {
     try {
-      const ok = record({ ...claimed, url, handle }) !== false
-      unreadable = false
-      return ok
+      return record({ ...claimed, url, handle }) !== false
     } catch {
       const published = claimHasHandle(claimed.path, { token: claimed.token, handle })
       unreadable = published === null
