@@ -1,8 +1,6 @@
 #!/usr/bin/env node
 import { execFile } from 'child_process'
 import { realpathSync } from 'fs'
-import { homedir } from 'os'
-import { join } from 'path'
 import { promisify } from 'util'
 
 const run = promisify(execFile)
@@ -14,12 +12,8 @@ const PS_TIMEOUT_MS = 5_000
 const PS_MAX_BUFFER_BYTES = 16 * 1024 * 1024
 const COMMAND_PREVIEW = 120
 const SECONDS_PER = { day: 86_400, hour: 3_600, minute: 60 }
+const TOOL_SHELL = /^\S*\/(?:zsh|bash) -c source [^;&|]*?\/shell-snapshots\/snapshot-(?:zsh|bash)-/
 const PS_LINE = /^\s*(?<pid>\d+)\s+(?<ppid>\d+)\s+(?<cpu>\d+(?:[.,]\d+)?)\s+(?<elapsed>\S+)\s+(?<command>.+)$/
-
-const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-
-const toolShellPattern = home =>
-  new RegExp(`^\\S*/(?:zsh|bash) -c source ${escapeRegExp(join(home, '.claude', 'shell-snapshots'))}/`)
 
 export const elapsedSeconds = elapsed => {
   const [clock, days = 0] = elapsed.split('-').reverse()
@@ -27,9 +21,8 @@ export const elapsedSeconds = elapsed => {
   return Number(days) * SECONDS_PER.day + hours * SECONDS_PER.hour + minutes * SECONDS_PER.minute + seconds
 }
 
-export const runawayShells = (psOutput, home = homedir()) => {
-  const isToolShell = toolShellPattern(home)
-  return psOutput
+const processTable = psOutput =>
+  psOutput
     .split('\n')
     .map(line => line.match(PS_LINE)?.groups)
     .filter(Boolean)
@@ -40,13 +33,24 @@ export const runawayShells = (psOutput, home = homedir()) => {
       ageSeconds: elapsedSeconds(elapsed),
       command
     }))
-    .filter(
-      shell =>
-        shell.ppid === LAUNCHD_PID &&
-        shell.cpu >= MIN_CPU_PERCENT &&
-        shell.ageSeconds >= MIN_AGE_SECONDS &&
-        isToolShell.test(shell.command)
-    )
+
+const isOrphanedToolShell = ({ ppid, ageSeconds, command }) =>
+  ppid === LAUNCHD_PID && ageSeconds >= MIN_AGE_SECONDS && TOOL_SHELL.test(command)
+
+export const runawayShells = psOutput => {
+  const table = processTable(psOutput)
+  const childrenOf = Map.groupBy(table, ({ ppid }) => ppid)
+  const descendantsOf = ({ pid }) =>
+    (childrenOf.get(pid) ?? []).flatMap(child => [child, ...descendantsOf(child)])
+
+  return table
+    .filter(isOrphanedToolShell)
+    .map(shell => {
+      const descendants = descendantsOf(shell)
+      const cpu = [shell, ...descendants].reduce((total, process) => total + process.cpu, 0)
+      return { ...shell, cpu: Math.round(cpu * 10) / 10, descendants }
+    })
+    .filter(({ cpu }) => cpu >= MIN_CPU_PERCENT)
 }
 
 const HARNESS_PREFIX = /^.*? && eval /
@@ -55,15 +59,22 @@ const HARNESS_SUFFIX = /(?: < \/dev\/null)? && pwd -P >\| \S+$/
 export const commandPreview = command =>
   command.replace(HARNESS_PREFIX, '').replace(HARNESS_SUFFIX, '').slice(0, COMMAND_PREVIEW)
 
+const terminate = ({ pid }) => {
+  try {
+    process.kill(pid, 'SIGTERM')
+    return true
+  } catch {
+    return false
+  }
+}
+
 const reap = shells =>
-  shells.filter(({ pid }) => {
-    try {
-      process.kill(pid, 'SIGTERM')
-      return true
-    } catch {
-      return false
-    }
-  })
+  shells.filter(shell => [shell, ...shell.descendants].map(terminate).includes(true))
+
+const describe = ({ pid, cpu, command, descendants }) => {
+  const tree = descendants.length ? `, ${descendants.length} descendant${descendants.length === 1 ? '' : 's'}` : ''
+  return `${pid} (${cpu}% CPU${tree}): ${commandPreview(command)}`
+}
 
 const main = async () => {
   await new Promise(resolve => process.stdin.on('end', resolve).resume())
@@ -73,7 +84,7 @@ const main = async () => {
   }).catch(() => ({ stdout: '' }))
   const signalled = reap(runawayShells(stdout))
   if (!signalled.length) return
-  const lines = signalled.map(({ pid, cpu, command }) => `${pid} (${cpu}% CPU): ${commandPreview(command)}`)
+  const lines = signalled.map(describe)
   console.log(
     JSON.stringify({
       systemMessage: `Sent SIGTERM to ${signalled.length} orphaned Claude shell${signalled.length === 1 ? '' : 's'} burning CPU:\n${lines.join('\n')}`
@@ -81,4 +92,4 @@ const main = async () => {
   )
 }
 
-if (realpathSync(process.argv[1]) === import.meta.filename) await main()
+if (realpathSync(process.argv[1] ?? '.') === import.meta.filename) await main()

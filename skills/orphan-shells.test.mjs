@@ -16,7 +16,7 @@ const BUSY_LOOP = `/bin/zsh -c source ${SNAPSHOT} 2>/dev/null || true && eval 'f
 const psLine = ({ pid = 4242, ppid = 1, cpu = 80, elapsed = '05:05:01', command = BUSY_LOOP } = {}) =>
   `${String(pid).padStart(5)} ${String(ppid).padStart(5)} ${cpu} ${elapsed} ${command}`
 
-const pidsOf = (psOutput, home = HOME) => runawayShells(psOutput, home).map(({ pid }) => pid)
+const pidsOf = psOutput => runawayShells(psOutput).map(({ pid }) => pid)
 
 const toolCommand = (home, script) =>
   `/bin/zsh -c source ${home}/.claude/shell-snapshots/snapshot-zsh-1.sh 2>/dev/null || true && \\builtin setopt NO_EXTENDED_GLOB 2>/dev/null || true && eval '${script}' < /dev/null && pwd -P >| /tmp/claude-1-cwd`
@@ -105,10 +105,37 @@ test('a locale that prints a decimal comma still reads the CPU', () => {
   assert.deepEqual(pidsOf(psLine({ cpu: '2,7' })), [])
 })
 
-test('a home path full of regex characters is matched literally', () => {
-  const home = '/Users/a+b (c) [d].e'
-  assert.deepEqual(pidsOf(psLine({ command: toolCommand(home, 'yes') }), home), [4242])
-  assert.deepEqual(pidsOf(psLine({ command: toolCommand('/Users/aab c d-e', 'yes') }), home), [])
+test('a custom config directory and a quoted or spaced path still match', () => {
+  for (const home of ['/Users/someone/.config/claude', "'/Users/some one/.claude'", '/Users/some one/.claude']) {
+    const command = `/bin/zsh -c source ${home}/shell-snapshots/snapshot-zsh-1.sh && eval 'yes'`
+    assert.deepEqual(pidsOf(psLine({ command })), [4242], home)
+  }
+})
+
+test('a command that only mentions a snapshot after another command is left alone', () => {
+  const command = `/bin/zsh -c source ~/.zshrc; cat ${SNAPSHOT}`
+  assert.deepEqual(pidsOf(psLine({ command })), [])
+})
+
+test('an idle orphaned shell whose descendants burn CPU is a runaway, with its whole tree', () => {
+  const listing = [
+    psLine({ pid: 10, cpu: 0 }),
+    psLine({ pid: 11, ppid: 10, cpu: 30.1, elapsed: '00:01', command: 'yes' }),
+    psLine({ pid: 12, ppid: 10, cpu: 0, command: 'sh' }),
+    psLine({ pid: 13, ppid: 12, cpu: 30.2, command: 'yes' }),
+    psLine({ pid: 14, ppid: 999, cpu: 99, command: 'unrelated' })
+  ].join('\n')
+  const [shell, ...others] = runawayShells(listing)
+
+  assert.deepEqual(others, [])
+  assert.equal(shell.pid, 10)
+  assert.equal(shell.cpu, 60.3)
+  assert.deepEqual(shell.descendants.map(({ pid }) => pid), [11, 12, 13])
+})
+
+test('the busy children of a shell that still has its Claude parent are left alone', () => {
+  const listing = [psLine({ pid: 10, ppid: 3107, cpu: 0 }), psLine({ pid: 11, ppid: 10, cpu: 99 })]
+  assert.deepEqual(pidsOf(listing.join('\n')), [])
 })
 
 test('the preview is the command alone, with or without a stdin redirect', () => {
@@ -169,4 +196,39 @@ test('the hook still runs from a symlinked path with a space in it', async t => 
   listPs(psLine({ pid: victim.pid, command: toolCommand(home, 'yes') }))
   assert.match(messageOf(runHook(join(spaced, 'orphan-shells.mjs'))), /^Sent SIGTERM to 1 /)
   await victim.exited
+})
+
+test('the hook signals the shell and its descendants, even when the shell is already gone', async t => {
+  const children = [spawnVictim(t), spawnVictim(t)]
+  const gone = deadPid()
+  const { home, listPs, runHook } = sandbox()
+
+  listPs(
+    psLine({ pid: gone, cpu: 0, command: toolCommand(home, 'wait') }),
+    psLine({ pid: children[0].pid, ppid: gone, command: 'yes' }),
+    psLine({ pid: children[1].pid, ppid: children[0].pid, cpu: 0, command: 'sleep 60' })
+  )
+  const message = messageOf(runHook())
+  const signals = await Promise.all(children.map(async ({ exited }) => (await exited)[1]))
+
+  assert.deepEqual(signals, ['SIGTERM', 'SIGTERM'])
+  assert.equal(message, `Sent SIGTERM to 1 orphaned Claude shell burning CPU:\n${gone} (80% CPU, 2 descendants): 'wait'`)
+})
+
+test('a single descendant is named in the singular', async t => {
+  const [shell, child] = [spawnVictim(t), spawnVictim(t)]
+  const { home, listPs, runHook } = sandbox()
+
+  listPs(
+    psLine({ pid: shell.pid, command: toolCommand(home, 'wait') }),
+    psLine({ pid: child.pid, ppid: shell.pid, cpu: 0, command: 'sleep 60' })
+  )
+  assert.match(messageOf(runHook()), /\(80% CPU, 1 descendant\): 'wait'$/)
+  await Promise.all([shell.exited, child.exited])
+})
+
+test('importing the module from an inline script runs nothing', () => {
+  const script = `import(${JSON.stringify(HOOK)}).then(() => console.log('imported'))`
+  const { status, stdout } = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', input: '' })
+  assert.deepEqual([status, stdout], [0, 'imported\n'])
 })

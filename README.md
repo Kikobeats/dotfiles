@@ -193,10 +193,12 @@ they restart. Run `cd skills && node --test unwatched-prs.test.mjs` to verify.
 
 `skills/hooks/orphan-shells.mjs` is a second Claude Code `Stop` hook. A Bash
 tool call that is cut short can leave its background loops running with no
-session to own them. After each turn the hook sends `SIGTERM` to every process
-that is a `zsh` or `bash` tool shell of `~/.claude`, was reparented to launchd,
-uses at least 50% CPU and has run for at least 10 minutes, and it names what it
-signalled. `node skills/index.mjs` installs it. Run
+session to own them. After each turn the hook looks for `zsh` or `bash` tool
+shells that were reparented to launchd and have run for at least 10 minutes.
+When such a shell and its descendants together use at least 50% CPU, it sends
+`SIGTERM` to the whole tree and names what it signalled. That includes a job you
+detached from a tool call inside a subshell, so use `run_in_background` for long
+work. `node skills/index.mjs` installs it. Run
 `cd skills && node --test orphan-shells.test.mjs` to verify.
 
 ## Sub-agent models
