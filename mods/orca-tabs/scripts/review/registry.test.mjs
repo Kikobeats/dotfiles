@@ -50,7 +50,7 @@ test('a second claim on the same pull request is refused while its tab is alive'
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, isAlive: () => true })
   assert.equal(first.ok, true)
-  recordHandle({ ...first, url: URL, handle: 'term_a' })
+  assert.equal(recordHandle({ ...first, url: URL, handle: 'term_a' }), true)
   assert.deepEqual(claimReview({ dir, url: URL, isAlive: handle => handle === 'term_a' }), { ok: false, handle: 'term_a' })
 })
 
@@ -180,10 +180,10 @@ test('another token cannot record or release the claim', t => {
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
   const before = readFileSync(first.path)
-  recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 })
-  recordHandle({ path: first.path, url: URL, handle: 'term_a', token: 'other', now: 1 })
-  releaseClaim({ path: first.path })
-  releaseClaim({ path: first.path, token: 'other' })
+  assert.equal(recordHandle({ path: first.path, url: URL, handle: 'term_a', now: 1 }), false)
+  assert.equal(recordHandle({ path: first.path, url: URL, handle: 'term_a', token: 'other', now: 1 }), false)
+  assert.equal(releaseClaim({ path: first.path }), false)
+  assert.equal(releaseClaim({ path: first.path, token: 'other' }), false)
   assert.deepEqual(readFileSync(first.path), before)
 })
 
@@ -212,8 +212,8 @@ test('a fresh lock stops a handle write and a release', t => {
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, now: 0, isAlive: () => true })
   mkdirSync(`${first.path}.lock`)
-  recordHandle({ path: first.path, url: URL, token: first.token, handle: 'term_a', now: 1 })
-  releaseClaim(first)
+  assert.equal(recordHandle({ path: first.path, url: URL, token: first.token, handle: 'term_a', now: 1 }), false)
+  assert.equal(releaseClaim(first), false)
   assert.equal(readFileSync(first.path, 'utf8'), JSON.stringify({ url: URL, at: 0, token: first.token }))
 })
 
@@ -387,7 +387,7 @@ test('a released claim frees the pull request, and other pull requests are indep
   const dir = registry(t)
   const first = claimReview({ dir, url: URL, isAlive: () => true })
   assert.equal(claimReview({ dir, url: `${URL}1`, isAlive: () => true }).ok, true)
-  releaseClaim(first)
+  assert.equal(releaseClaim(first), true)
   assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, true)
 })
 

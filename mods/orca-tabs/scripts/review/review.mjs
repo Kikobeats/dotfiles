@@ -149,11 +149,14 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   if (!claimed.ok) return { ok: false, message: alreadyReviewing(url, claimed.handle) }
   const reply = launch({ agent, url, tree: reviewTree })
   if (!reply.ok) {
-    release(claimed)
-    return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}` }
+    const released = release(claimed)
+    const stuck = released === false ? '. The claim could not be released: try again in 2 minutes.' : ''
+    return { ok: false, message: `orca cannot open the review tab: ${orcaReason(reply)}${stuck}` }
   }
   const handle = launchedHandle(reply)
-  if (handle) record({ ...claimed, url, handle })
+  if (handle && record({ ...claimed, url, handle }) === false) {
+    return { ok: false, message: `a review of ${url} opened in ${handle}, but its claim was not recorded: close it with orca terminal close --terminal ${handle}, or try again in 2 minutes` }
+  }
   const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
 }

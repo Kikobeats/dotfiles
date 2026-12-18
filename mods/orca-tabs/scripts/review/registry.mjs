@@ -126,18 +126,20 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   return { ok: false, handle: null }
 }
 
-export const recordHandle = ({ path, url, handle, token, now = Date.now() }) => {
-  underLock(path, () => {
-    const current = parseClaim(readRaw(path))
-    if (!current || current.url !== url || current.token !== token || !current.token || current.handle) return
-    publish(path, JSON.stringify({ url, at: now, token, handle }), temporary => renameSync(temporary, path))
-  })
-}
+const applied = result => result.locked === true && result.value === true
 
-export const releaseClaim = ({ path, token }) => {
-  underLock(path, () => {
+export const recordHandle = ({ path, url, handle, token, now = Date.now() }) =>
+  applied(underLock(path, () => {
     const current = parseClaim(readRaw(path))
-    if (!current || current.token !== token || !current.token || current.handle) return
+    if (!current || current.url !== url || current.token !== token || !current.token || current.handle) return false
+    publish(path, JSON.stringify({ url, at: now, token, handle }), temporary => renameSync(temporary, path))
+    return true
+  }))
+
+export const releaseClaim = ({ path, token }) =>
+  applied(underLock(path, () => {
+    const current = parseClaim(readRaw(path))
+    if (!current || current.token !== token || !current.token || current.handle) return false
     rmSync(path, { force: true })
-  })
-}
+    return true
+  }))

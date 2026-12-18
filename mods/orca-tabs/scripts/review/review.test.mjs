@@ -783,6 +783,26 @@ test('a pull request that already has a reviewer is not launched again, and the 
   assert.match(result.message, /orca terminal close --terminal term_live/)
 })
 
+test('a review whose claim was not recorded names the open tab', () => {
+  const result = review({ claim: () => ({ ok: true, path: '/claim', token: 'abc' }), record: () => false })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /opened in term_1/)
+  assert.match(result.message, /not recorded/)
+  assert.match(result.message, /orca terminal close --terminal term_1/)
+  assert.doesNotMatch(result.message, /Started/)
+})
+
+test('a failed launch that cannot release the claim says to wait', () => {
+  const result = review({
+    claim: () => ({ ok: true, path: '/claim' }),
+    launch: () => ({ ok: false, error: { message: 'no' } }),
+    release: () => false
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /could not be released/)
+  assert.match(result.message, /2 minutes/)
+})
+
 test('a launch that returns no tab handle is not recorded', () => {
   const recorded = []
   const result = review({ launch: () => ({ ok: true, result: {} }), record: spec => recorded.push(spec) })
@@ -794,9 +814,10 @@ test('a launch that returns no tab handle is not recorded', () => {
 test('the launched tab is recorded, and a failed launch releases the claim', () => {
   const recorded = []
   const released = []
-  review({ claim: () => ({ ok: true, path: '/claim' }), record: spec => recorded.push(spec) })
+  const started = review({ claim: () => ({ ok: true, path: '/claim' }), record: spec => { recorded.push(spec); return true } })
+  assert.equal(started.ok, true)
   assert.deepEqual(recorded, [{ ok: true, path: '/claim', url: GITHUB, handle: 'term_1' }])
-  const failed = review({ claim: () => ({ ok: true, path: '/claim' }), launch: () => ({ ok: false, error: { message: 'no' } }), release: spec => released.push(spec) })
+  const failed = review({ claim: () => ({ ok: true, path: '/claim' }), launch: () => ({ ok: false, error: { message: 'no' } }), release: spec => { released.push(spec); return true } })
   assert.equal(failed.ok, false)
   assert.deepEqual(released, [{ ok: true, path: '/claim' }])
 })
