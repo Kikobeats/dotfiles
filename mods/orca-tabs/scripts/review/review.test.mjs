@@ -820,6 +820,7 @@ test('the launched tab is recorded, and a failed launch releases the claim', () 
   const failed = review({ claim: () => ({ ok: true, path: '/claim' }), launch: () => ({ ok: false, error: { message: 'no' } }), release: spec => { released.push(spec); return true } })
   assert.equal(failed.ok, false)
   assert.deepEqual(released, [{ ok: true, path: '/claim' }])
+  assert.doesNotMatch(failed.message, /could not be released/)
 })
 
 test('only a connected tab that is not orphaned counts as a running reviewer', () => {
