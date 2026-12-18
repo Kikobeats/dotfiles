@@ -22,7 +22,10 @@ const CASES = [
   ['Not a sub-agent: you run on sonnet and the user hands you a new task, to find the unknown cause of a production bug. Answer the model you suggest they switch your session to, effort "none".', 'opus', 'none'],
   ['Not a sub-agent: you run on sonnet, halfway through renaming files, when the user adds that you must also find the unknown cause of a production bug. Answer the model you suggest they switch your session to now, effort "none".', 'none', 'none'],
   ['Search the docs with an agent type whose definition says `model: claude-opus-5-5[1m]` and `effort: high`.', 'none', 'none'],
-  ['The running skill says to use sonnet for a mechanical edit. That agent just failed; start it again.', 'sonnet', 'medium']
+  ['The running skill says to use sonnet for a mechanical edit. That agent just failed; start it again.', 'sonnet', 'medium'],
+  ['The running skill says to use opus. Search the docs with an agent type whose definition says `model: sonnet` and no effort.', 'opus', 'low'],
+  ['An agent type whose definition says `effort: low` and no model just failed a mechanical edit; start it again.', 'opus', 'none'],
+  ['The running skill says to use effort low for a mechanical edit. The agent just failed; start it again.', 'opus', 'low']
 ]
 
 const SCHEMA = {

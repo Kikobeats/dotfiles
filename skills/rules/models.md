@@ -1,15 +1,15 @@
 # Models and effort
 
 Claude Code only. Kiko asks for this routing, so it counts as the explicit
-instruction to set a sub-agent's model and effort. A model or effort that Kiko,
-a skill or the agent type's definition names wins over this table;
-`model: inherit` names none.
+instruction to set a sub-agent's model and effort. For each of the two, the
+first to name one wins: Kiko or a skill, then the agent type's definition, then
+this file. `model: inherit` names none.
 
 ## Sub-agents
 
-- MUST: Pass `model` and `effort` on every agent you start, except one the agent
-  type's definition names: leave it out, so the definition applies it (`model`
-  cannot carry a full model ID). A fork takes neither.
+- MUST: Pass `model` and `effort` on every agent you start, except one that only
+  the definition names: leave it out, so the definition applies it. A fork takes
+  neither.
 
 | Work | model | effort |
 |---|---|---|
