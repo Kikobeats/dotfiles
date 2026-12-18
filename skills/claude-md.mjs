@@ -28,6 +28,7 @@ const RULES = [
   'autonomy.md',
   'branching.md',
   'clean-code.md',
+  'models.md',
   'orca.md',
   'performance.md',
   'pr-review.md',
