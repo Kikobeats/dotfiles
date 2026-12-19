@@ -18,8 +18,9 @@ const SOURCE_DIR = join(HOME, '.config', 'claude-md')
 const SOURCE_BASE = join(SOURCE_DIR, 'CLAUDE.md')
 const SOURCE_AGENTS = join(SOURCE_DIR, 'AGENTS.md')
 const RULES_DIR = join(SOURCE_DIR, 'rules')
+const GEMINI_DIR = join(SOURCE_DIR, 'gemini')
 const GEMINI_FILES = ['GEMINI.md', 'AGENTS.md']
-const GEMINI_SOURCES = GEMINI_FILES.map(name => join(SOURCE_DIR, 'gemini', name))
+const GEMINI_SOURCES = GEMINI_FILES.map(name => join(GEMINI_DIR, name))
 const GEMINI_FILE_CAP = 24_000
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
 
@@ -39,7 +40,7 @@ const RULES = [
   'time.md'
 ]
 
-const LINKS = [
+export const LINKS = [
   ['.claude/CLAUDE.md', SOURCE_BASE],
   ['.codex/AGENTS.md', SOURCE_AGENTS],
   ...GEMINI_FILES.map((name, i) => [`.gemini/${name}`, GEMINI_SOURCES[i]]),
@@ -113,9 +114,9 @@ const sectionsOf = markdown => {
 export const splitForGemini = markdown => {
   const fits = text => Buffer.byteLength(text) <= GEMINI_FILE_CAP
   const parts = sectionsOf(markdown).reduce((packed, section) => {
+    if (packed.length === 0) return [section]
     const grown = `${packed.at(-1)}\n${section}`
-    if (packed.length > 0 && fits(grown)) return [...packed.slice(0, -1), grown]
-    return [...packed, section]
+    return fits(grown) ? [...packed.slice(0, -1), grown] : [...packed, section]
   }, [])
   if (parts.length > GEMINI_FILES.length || !parts.every(fits)) {
     throw new Error(`The rules do not fit in ${GEMINI_FILES.length} agy files of ${GEMINI_FILE_CAP} bytes`)
@@ -163,7 +164,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
         await fn(api)
       }
 
-  await Promise.all([RULES_DIR, dirname(GEMINI_SOURCES[0])].map(dir => fs.mkdir(dir, { recursive: true })))
+  await Promise.all([RULES_DIR, GEMINI_DIR].map(dir => fs.mkdir(dir, { recursive: true })))
 
   let upstream
   let rules
@@ -197,7 +198,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
       ...RULES.map((name, i) => fs.writeFile(join(RULES_DIR, name), rules[i]))
     ])
     setOutput(
-      `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined), gemini/ ${geminiParts.map(part => kB(part.length)).join(' + ')} (agy)`
+      `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined), gemini/ ${geminiParts.map(part => kB(Buffer.byteLength(part))).join(' + ')} (agy)`
     )
   })
 
