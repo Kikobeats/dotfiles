@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
 import { closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
@@ -38,17 +41,48 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
 
 test('the review is the prompt typed by hand, in a terminal tab of the chosen agent that leaves the focus where it was', () => {
   assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
-  for (const agent of ['claude', 'grok']) {
+  for (const [agent, orcaAgent] of [['claude', 'claude'], ['grok', 'grok'], ['gemini', 'antigravity']]) {
     assert.deepEqual(launchArgs({ agent, url: GITLAB, tree: '/t' }), [
-      'agent', 'launch', '--agent', agent, '--worktree', 'path:/t',
+      'agent', 'launch', '--agent', orcaAgent, '--worktree', 'path:/t',
       '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--json'
     ])
   }
 })
 
+test('launched next to the caller, gemini trusts the review folder for that session only, symlink and realpath included', t => {
+  const base = mkdtempSync(join(tmpdir(), 'review-lib-'))
+  t.after(() => rmSync(base, { recursive: true, force: true }))
+  const target = join(base, "it's here")
+  const link = join(base, 'link')
+  mkdirSync(target)
+  symlinkSync(target, link)
+  const realTarget = realpathSync(target)
+
+  const direct = launchArgs({ agent: 'gemini', url: GITHUB, tree: realTarget, caller: 'c', shell: '/bin/zsh' })
+  const directSettings = JSON.stringify({ trustedWorkspaces: [realTarget] }).replace(/'/g, `'"'"'`)
+  assert.equal(
+    direct[direct.indexOf('--command') + 1],
+    `cd '${realTarget.replace(/'/g, `'"'"'`)}' && agy --dangerously-skip-permissions --settings '${directSettings}' --prompt-interactive '/microlink-loop-review ${GITHUB}'`
+  )
+
+  const viaLink = launchArgs({ agent: 'gemini', url: GITHUB, tree: link, caller: 'c', shell: '/opt/homebrew/bin/fish' })
+  const linkSettings = JSON.stringify({ trustedWorkspaces: [link, realTarget] }).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
+  assert.equal(
+    viaLink[viaLink.indexOf('--command') + 1],
+    `cd '${link}' && agy --dangerously-skip-permissions --settings '${linkSettings}' --prompt-interactive '/microlink-loop-review ${GITHUB}'`
+  )
+
+  const synthetic = launchArgs({ agent: 'gemini', url: GITHUB, tree: '/no/such/tree', caller: 'c', shell: '/bin/zsh' })
+  assert.ok(
+    synthetic[synthetic.indexOf('--command') + 1].includes(`--settings '{"trustedWorkspaces":["/no/such/tree"]}'`),
+    synthetic[synthetic.indexOf('--command') + 1]
+  )
+})
+
 test('only grok trusts the review folder before launch, without starting a session', () => {
   assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
   assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
+  assert.equal(folderTrustArgs({ agent: 'gemini', tree: '/t' }), null)
 })
 
 test('a review is titled rev: with the repo name and pull request number, on github and gitlab', () => {

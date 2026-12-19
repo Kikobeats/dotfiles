@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+
 import { quoteFor } from '../fork-tab/lib.mjs'
 
 const PULL_REQUEST_NUMBER = /^\d+$/
@@ -23,7 +25,32 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
 
-export const AGENTS = ['claude', 'grok']
+const trustedPaths = tree => {
+  try {
+    const real = realpathSync(tree)
+    return real === tree ? [tree] : [tree, real]
+  } catch {
+    return [tree]
+  }
+}
+
+const LAUNCHERS = {
+  claude: {
+    orcaAgent: 'claude',
+    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions -- ${quote(prompt)}`
+  },
+  gemini: {
+    orcaAgent: 'antigravity',
+    command: ({ tree, prompt, quote }) =>
+      `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: trustedPaths(tree) }))} --prompt-interactive ${quote(prompt)}`
+  },
+  grok: {
+    orcaAgent: 'grok',
+    command: ({ prompt, quote }) => `grok --permission-mode bypassPermissions -- ${quote(prompt)}`
+  }
+}
+
+export const AGENTS = Object.keys(LAUNCHERS)
 
 const FOLDER_TRUST = {
   grok: tree => ['--trust', '--cwd', tree, 'models']
@@ -41,14 +68,9 @@ export const closeTabArgs = ({ handle }) => ['terminal', 'close', '--terminal', 
 
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
-const AGENT_COMMAND = {
-  claude: 'claude --dangerously-skip-permissions',
-  grok: 'grok --permission-mode bypassPermissions'
-}
-
 const launchInTreeArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
-  '--agent', agent,
+  '--agent', LAUNCHERS[agent].orcaAgent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',
@@ -61,7 +83,7 @@ const launchNextToCallerArgs = ({ agent, url, tree, caller, shell }) => {
     'terminal', 'create',
     '--worktree', `id:${caller}`,
     '--title', reviewTitle(url),
-    '--command', `cd ${quote(tree)} && ${AGENT_COMMAND[agent]} -- ${quote(reviewPrompt(url))}`,
+    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command({ tree, prompt: reviewPrompt(url), quote })}`,
     '--json'
   ]
 }

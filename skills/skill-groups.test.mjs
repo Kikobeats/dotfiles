@@ -490,7 +490,7 @@ test('the default directories are the ones Claude Code and the skills CLI use', 
   assert.deepEqual(readdirSync(join(home, '.claude')).sort(), ['skill-groups', 'skills'])
 })
 
-test('/review-claude and /review-grok send the name loop-review is linked under', () => {
+test('/review-claude, /review-gemini and /review-grok send the name loop-review is linked under', () => {
   const command = prefixedName(prefixOf(MICROLINK.split(' ')[0]), 'loop-review')
   assert.equal(reviewPrompt('URL'), `/${command} URL`)
 })

@@ -30,6 +30,7 @@ export const COMMANDS: readonly OrcaCommand[] = [
     options: async (args, sessionId) => ['--session', await sessionId(), `--prompt=${args}`]
   },
   reviewIn('claude'),
+  reviewIn('gemini'),
   reviewIn('grok')
 ]
 

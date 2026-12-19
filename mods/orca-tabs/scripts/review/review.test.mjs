@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
 import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
 
@@ -139,7 +140,7 @@ test('a gitlab url of another repo is read inside its checkout, past a deleted o
   assert.ok(calls.includes('orca worktree list --limit 10000 --json\n'))
 })
 
-for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed by ${agent} in the checkout of its branch`, t => {
+for (const [agent, orcaAgent] of [['claude', 'claude'], ['gemini', 'antigravity'], ['grok', 'grok']]) test(`a url of another repo is reviewed by ${agent} in the checkout of its branch`, t => {
   const { dir, fake, checkout, runAs } = sandbox(t)
   const here = checkout('api', 'git@gitlab.com:microlink/api.git')
   const main = checkout('dotfiles', origin)
@@ -159,7 +160,7 @@ for (const agent of ['claude', 'grok']) test(`a url of another repo is reviewed 
   assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in a ${agent} tab in Orca, in ${feature}.\n`)
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, new RegExp(`gh in ${main}\\n`))
-  assert.match(calls, new RegExp(`orca agent launch --agent ${agent} --worktree path:${feature} `))
+  assert.match(calls, new RegExp(`orca agent launch --agent ${orcaAgent} --worktree path:${feature} `))
   assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
   assert.doesNotMatch(calls, /orca worktree set /)
   const trust = `grok --trust --cwd ${feature} models\n`
@@ -182,7 +183,7 @@ test('a grok review that cannot trust its folder stops before launching', t => {
 
 test('each entry runs from its own path, outside any checkout', () => {
   const dir = mkdtempSync(join(tmpdir(), 'review-entry-'))
-  for (const file of ['claude', 'grok'].map(entry)) {
+  for (const file of ['claude', 'gemini', 'grok'].map(entry)) {
     const result = spawnSync(process.execPath, [file], {
       encoding: 'utf8',
       cwd: dir,
@@ -199,7 +200,7 @@ test('a target with shell characters reaches gh as typed', t => {
   const seen = join(dir, 'gh-args')
   fake('gh', `printf '%s\\n' "$@" > '${seen}'; echo 'no pull request' >&2; exit 1`)
   const target = `${GITHUB}?x=1&y=$(id)`
-  for (const agent of ['claude', 'grok']) {
+  for (const agent of ['claude', 'gemini', 'grok']) {
     oneLine(runAs(agent, checkout(agent, origin), target), 'cannot read the pull request: no pull request')
     assert.equal(readFileSync(seen, 'utf8').split('\n')[2], target)
   }
@@ -588,7 +589,7 @@ test('an orca failure that still printed json is that json', () => {
     }, ['worktree']),
     { ok: false }
   )
-  assert.deepEqual(readOrca(() => JSON.stringify({ ok: true }), launchArgs({ url: GITHUB, tree: '/repo' })).ok, true)
+  assert.deepEqual(readOrca(() => JSON.stringify({ ok: true }), launchArgs({ agent: 'claude', url: GITHUB, tree: '/repo' })).ok, true)
   assert.throws(() => readOrca(() => {
     throw new Error('down')
   }, []))
@@ -732,7 +733,16 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
 })
 
 test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
-  for (const [agent, command] of [['claude', 'claude --dangerously-skip-permissions'], ['grok', 'grok --permission-mode bypassPermissions']]) {
+  const quote = quoteFor(userInfo().shell)
+  for (const [agent, commandOf] of [
+    ['claude', () => 'claude --dangerously-skip-permissions --'],
+    ['grok', () => 'grok --permission-mode bypassPermissions --'],
+    ['gemini', tree => {
+      const real = realpathSync(tree)
+      const paths = real === tree ? [tree] : [tree, real]
+      return `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: paths }))} --prompt-interactive`
+    }]
+  ]) {
     const { dir, fake, checkout, runAs } = sandbox(t)
     const tree = checkout("it's here", 'git@github.com:Kikobeats/dotfiles.git')
     const log = join(dir, 'orca.log')
@@ -744,7 +754,7 @@ test('started from an Orca tab, the review opens next to it and runs in the pull
     assert.doesNotMatch(stdout, /not labeled/)
     const sent = readFileSync(log, 'utf8')
     assert.match(sent, /^terminal\ncreate\n--worktree\nid:repo-id::\/caller\n--title\nrev: dotfiles#27\n--command\ncd '/)
-    assert.ok(sent.includes(` && ${command} -- '/microlink-loop-review ${GITHUB}'\n`), sent)
+    assert.ok(sent.includes(` && ${commandOf(tree)} '/microlink-loop-review ${GITHUB}'\n`), sent)
     assert.doesNotMatch(sent, /--focus/)
     assert.match(sent, /--terminal\nterm_9\n/)
   }

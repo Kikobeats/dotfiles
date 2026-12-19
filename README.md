@@ -118,17 +118,19 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 
 ## Review command
 
-`/review-claude` and `/review-grok` in Claude Code start `/microlink-loop-review`
-in a `claude` or `grok` tab in Orca, the way it is typed by hand. The tab opens in
+`/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
+`/microlink-loop-review` in a `claude`, `agy` (Antigravity CLI) or `grok` tab in
+Orca, the way it is typed by hand. The tab opens in
 the background, next to the tab you ran it from, so you stay where you are typing:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
 /review-grok 2097               # a pull request of this repo by number, reviewed by grok
+/review-gemini                  # reviewed by Gemini in Antigravity CLI
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
-They cost no tokens. Both commands, and `/fork-tab`, come from the
+They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
 script with `node` and shows the script's last line as the answer, marked for
 you alone (`isTextDisplayOnly`), so the model never runs. A failing script
@@ -136,7 +138,7 @@ fails the command, and a headless run (`claude -p "/review-grok"`) exits with
 code 1.
 
 `mods/orca-tabs/scripts/review/review.mjs` does the work. Each command is a
-folder in `scripts/review` (`claude`, `grok`) whose `start.mjs` calls it with
+folder in `scripts/review` (`claude`, `gemini`, `grok`) whose `start.mjs` calls it with
 that agent. The mod passes the argument as one `--target=<text>` argument, with
 no shell, so `?` and `&` in a URL arrive as typed. `scripts/review/target.mjs`
 accepts one pull request URL or number, or nothing. It reads the pull request
@@ -169,6 +171,9 @@ review is nested under your workspace in the sidebar.
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
+
+`/review-gemini` needs a Google AI plan and a signed-in Antigravity CLI. The
+`Brewfile` installs `agy`; run `agy login` once, and `agy usage` shows the quota.
 
 ## Autonomous pull requests
 

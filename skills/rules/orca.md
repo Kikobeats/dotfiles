@@ -20,8 +20,8 @@ what an agent spawned and is coordinating.
   envelope only with `--json`. `orca terminal list` and
   `orca terminal show` print the running program's own title, not the tab's,
   so they cannot confirm the tab; `orca worktree show` prints `displayName`.
-- NEVER: Use `rev:`. It belongs to the review sessions that `/review-claude`
-  and `/review-grok` start, which label themselves `rev: <repo>#<number>`.
+- NEVER: Use `rev:`. It belongs to the review sessions that `/review-claude`,
+  `/review-gemini` and `/review-grok` start, which label themselves `rev: <repo>#<number>`.
 - MUST: Keep the name short and about the task (`orch: Remote MCP route`), not
   the repo or branch, which the tab already shows.
 - MUST: Message an orchestrated session with `orca orchestration send`, never
