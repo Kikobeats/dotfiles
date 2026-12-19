@@ -120,7 +120,7 @@ test('a command that only mentions a snapshot after another command is left alon
 })
 
 test('a snapshot named after the sourced file has ended is left alone', () => {
-  for (const sourced of ['"foo\\"bar";cat "', '~/.zshrc\\012', "$'a\\'';cat '", '$(']) {
+  for (const sourced of ['"foo\\"bar";cat "', '~/.zshrc\\012', "$'a\\'';cat '", '$(', '${x:-', '$[', '$"', '`']) {
     const command = `/bin/zsh -c source ${sourced}${SNAPSHOT}"'`
     assert.deepEqual(pidsOf(psLine({ command })), [], sourced)
   }
