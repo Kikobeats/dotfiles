@@ -36,7 +36,7 @@ describe('orca tabs', () => {
       return { value: { command: e.name } }
     })
     await $.session.start({ cwd: '/repo', surface: null, isInteractive: false })
-    expect(registered.sort()).toEqual(['review-claude', 'review-grok'])
+    expect(registered.sort()).toEqual(['review-claude', 'review-gemini', 'review-grok'])
   })
 
   test('each command answers for the person alone, so the model never runs', async ($, on) => {
@@ -61,14 +61,16 @@ describe('orca tabs', () => {
     ])
   })
 
-  test('/review-claude and /review-grok hand the target to their own agent script as typed', async ($, on) => {
+  test('each review command hands the target to their own agent script as typed', async ($, on) => {
     const ran = stubNode(on, { stdout: 'Started.\n' })
     await run($, 'review-claude', PR_URL)
     await run($, 'review-grok', '2097')
+    await run($, 'review-gemini', '2098')
     await run($, 'review-claude')
     expect(ran.map(argv => [scriptOf(argv), ...argv.slice(2)])).toEqual([
       ['scripts/review/claude/start.mjs', `--target=${PR_URL}`],
       ['scripts/review/grok/start.mjs', '--target=2097'],
+      ['scripts/review/gemini/start.mjs', '--target=2098'],
       ['scripts/review/claude/start.mjs', '--target=']
     ])
   })

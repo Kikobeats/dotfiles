@@ -23,7 +23,13 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
 
-export const AGENTS = ['claude', 'grok']
+const LAUNCHERS = {
+  claude: { orcaAgent: 'claude', command: 'claude --dangerously-skip-permissions --' },
+  gemini: { orcaAgent: 'antigravity', command: 'agy --dangerously-skip-permissions --prompt-interactive' },
+  grok: { orcaAgent: 'grok', command: 'grok --permission-mode bypassPermissions --' }
+}
+
+export const AGENTS = Object.keys(LAUNCHERS)
 
 const FOLDER_TRUST = {
   grok: tree => ['--trust', '--cwd', tree, 'models']
@@ -41,14 +47,9 @@ export const closeTabArgs = ({ handle }) => ['terminal', 'close', '--terminal', 
 
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
-const AGENT_COMMAND = {
-  claude: 'claude --dangerously-skip-permissions',
-  grok: 'grok --permission-mode bypassPermissions'
-}
-
 const launchInTreeArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
-  '--agent', agent,
+  '--agent', LAUNCHERS[agent].orcaAgent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
   '--surface', 'terminal',
@@ -61,7 +62,7 @@ const launchNextToCallerArgs = ({ agent, url, tree, caller, shell }) => {
     'terminal', 'create',
     '--worktree', `id:${caller}`,
     '--title', reviewTitle(url),
-    '--command', `cd ${quote(tree)} && ${AGENT_COMMAND[agent]} -- ${quote(reviewPrompt(url))}`,
+    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command} ${quote(reviewPrompt(url))}`,
     '--json'
   ]
 }

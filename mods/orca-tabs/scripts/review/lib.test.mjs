@@ -38,9 +38,9 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
 
 test('the review is the prompt typed by hand, in a terminal tab of the chosen agent that leaves the focus where it was', () => {
   assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
-  for (const agent of ['claude', 'grok']) {
+  for (const [agent, orcaAgent] of [['claude', 'claude'], ['grok', 'grok'], ['gemini', 'antigravity']]) {
     assert.deepEqual(launchArgs({ agent, url: GITLAB, tree: '/t' }), [
-      'agent', 'launch', '--agent', agent, '--worktree', 'path:/t',
+      'agent', 'launch', '--agent', orcaAgent, '--worktree', 'path:/t',
       '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--json'
     ])
   }
@@ -49,6 +49,7 @@ test('the review is the prompt typed by hand, in a terminal tab of the chosen ag
 test('only grok trusts the review folder before launch, without starting a session', () => {
   assert.deepEqual(folderTrustArgs({ agent: 'grok', tree: '/t' }), ['--trust', '--cwd', '/t', 'models'])
   assert.equal(folderTrustArgs({ agent: 'claude', tree: '/t' }), null)
+  assert.equal(folderTrustArgs({ agent: 'gemini', tree: '/t' }), null)
 })
 
 test('a review is titled rev: with the repo name and pull request number, on github and gitlab', () => {
