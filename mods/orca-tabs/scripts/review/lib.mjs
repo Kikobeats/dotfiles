@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs'
+
 import { quoteFor } from '../fork-tab/lib.mjs'
 
 const PULL_REQUEST_NUMBER = /^\d+$/
@@ -23,10 +25,29 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
 
+const trustedPaths = tree => {
+  try {
+    const real = realpathSync(tree)
+    return real === tree ? [tree] : [tree, real]
+  } catch {
+    return [tree]
+  }
+}
+
 const LAUNCHERS = {
-  claude: { orcaAgent: 'claude', command: 'claude --dangerously-skip-permissions --' },
-  gemini: { orcaAgent: 'antigravity', command: 'agy --dangerously-skip-permissions --prompt-interactive' },
-  grok: { orcaAgent: 'grok', command: 'grok --permission-mode bypassPermissions --' }
+  claude: {
+    orcaAgent: 'claude',
+    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions -- ${quote(prompt)}`
+  },
+  gemini: {
+    orcaAgent: 'antigravity',
+    command: ({ tree, prompt, quote }) =>
+      `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: trustedPaths(tree) }))} --prompt-interactive ${quote(prompt)}`
+  },
+  grok: {
+    orcaAgent: 'grok',
+    command: ({ prompt, quote }) => `grok --permission-mode bypassPermissions -- ${quote(prompt)}`
+  }
 }
 
 export const AGENTS = Object.keys(LAUNCHERS)
@@ -62,7 +83,7 @@ const launchNextToCallerArgs = ({ agent, url, tree, caller, shell }) => {
     'terminal', 'create',
     '--worktree', `id:${caller}`,
     '--title', reviewTitle(url),
-    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command} ${quote(reviewPrompt(url))}`,
+    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command({ tree, prompt: reviewPrompt(url), quote })}`,
     '--json'
   ]
 }

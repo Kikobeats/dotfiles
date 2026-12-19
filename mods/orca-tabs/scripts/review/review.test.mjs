@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
 import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
 
@@ -732,10 +733,15 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
 })
 
 test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
-  for (const [agent, command] of [
-    ['claude', 'claude --dangerously-skip-permissions --'],
-    ['grok', 'grok --permission-mode bypassPermissions --'],
-    ['gemini', 'agy --dangerously-skip-permissions --prompt-interactive']
+  const quote = quoteFor(userInfo().shell)
+  for (const [agent, commandOf] of [
+    ['claude', () => 'claude --dangerously-skip-permissions --'],
+    ['grok', () => 'grok --permission-mode bypassPermissions --'],
+    ['gemini', tree => {
+      const real = realpathSync(tree)
+      const paths = real === tree ? [tree] : [tree, real]
+      return `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: paths }))} --prompt-interactive`
+    }]
   ]) {
     const { dir, fake, checkout, runAs } = sandbox(t)
     const tree = checkout("it's here", 'git@github.com:Kikobeats/dotfiles.git')
@@ -748,7 +754,7 @@ test('started from an Orca tab, the review opens next to it and runs in the pull
     assert.doesNotMatch(stdout, /not labeled/)
     const sent = readFileSync(log, 'utf8')
     assert.match(sent, /^terminal\ncreate\n--worktree\nid:repo-id::\/caller\n--title\nrev: dotfiles#27\n--command\ncd '/)
-    assert.ok(sent.includes(` && ${command} '/microlink-loop-review ${GITHUB}'\n`), sent)
+    assert.ok(sent.includes(` && ${commandOf(tree)} '/microlink-loop-review ${GITHUB}'\n`), sent)
     assert.doesNotMatch(sent, /--focus/)
     assert.match(sent, /--terminal\nterm_9\n/)
   }
