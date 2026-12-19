@@ -139,7 +139,7 @@ test('a gitlab url of another repo is read inside its checkout, past a deleted o
   assert.ok(calls.includes('orca worktree list --limit 10000 --json\n'))
 })
 
-for (const agent of ['claude', 'gemini', 'grok']) test(`a url of another repo is reviewed by ${agent} in the checkout of its branch`, t => {
+for (const [agent, orcaAgent] of [['claude', 'claude'], ['gemini', 'antigravity'], ['grok', 'grok']]) test(`a url of another repo is reviewed by ${agent} in the checkout of its branch`, t => {
   const { dir, fake, checkout, runAs } = sandbox(t)
   const here = checkout('api', 'git@gitlab.com:microlink/api.git')
   const main = checkout('dotfiles', origin)
@@ -159,7 +159,7 @@ for (const agent of ['claude', 'gemini', 'grok']) test(`a url of another repo is
   assert.equal(result.stdout, `Started /microlink-loop-review ${GITHUB} in a ${agent} tab in Orca, in ${feature}.\n`)
   const calls = readFileSync(log, 'utf8')
   assert.match(calls, new RegExp(`gh in ${main}\\n`))
-  assert.match(calls, new RegExp(`orca agent launch --agent ${agent === 'gemini' ? 'antigravity' : agent} --worktree path:${feature} `))
+  assert.match(calls, new RegExp(`orca agent launch --agent ${orcaAgent} --worktree path:${feature} `))
   assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
   assert.doesNotMatch(calls, /orca worktree set /)
   const trust = `grok --trust --cwd ${feature} models\n`
@@ -732,7 +732,11 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
 })
 
 test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
-  for (const [agent, command] of [['claude', 'claude --dangerously-skip-permissions'], ['grok', 'grok --permission-mode bypassPermissions'], ['gemini', 'agy --dangerously-skip-permissions']]) {
+  for (const [agent, command] of [
+    ['claude', 'claude --dangerously-skip-permissions --'],
+    ['grok', 'grok --permission-mode bypassPermissions --'],
+    ['gemini', 'agy --dangerously-skip-permissions --prompt-interactive']
+  ]) {
     const { dir, fake, checkout, runAs } = sandbox(t)
     const tree = checkout("it's here", 'git@github.com:Kikobeats/dotfiles.git')
     const log = join(dir, 'orca.log')
@@ -744,8 +748,7 @@ test('started from an Orca tab, the review opens next to it and runs in the pull
     assert.doesNotMatch(stdout, /not labeled/)
     const sent = readFileSync(log, 'utf8')
     assert.match(sent, /^terminal\ncreate\n--worktree\nid:repo-id::\/caller\n--title\nrev: dotfiles#27\n--command\ncd '/)
-    const separator = agent === 'gemini' ? '--prompt-interactive' : '--'
-    assert.ok(sent.includes(` && ${command} ${separator} '/microlink-loop-review ${GITHUB}'\n`), sent)
+    assert.ok(sent.includes(` && ${command} '/microlink-loop-review ${GITHUB}'\n`), sent)
     assert.doesNotMatch(sent, /--focus/)
     assert.match(sent, /--terminal\nterm_9\n/)
   }
