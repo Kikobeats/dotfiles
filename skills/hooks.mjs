@@ -15,7 +15,14 @@ export const HOOKS = {
       hooks: [{ type: 'command', command: nodeCommand('no-comments.mjs') }]
     }
   ],
-  Stop: [{ hooks: [{ type: 'command', command: nodeCommand('unwatched-prs.mjs'), timeout: 20 }] }]
+  Stop: [
+    {
+      hooks: [
+        { type: 'command', command: nodeCommand('unwatched-prs.mjs'), timeout: 20 },
+        { type: 'command', command: nodeCommand('orphan-shells.mjs'), timeout: 10 }
+      ]
+    }
+  ]
 }
 
 const homePath = path => path.replace(HOME, '~')

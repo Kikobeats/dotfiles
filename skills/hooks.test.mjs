@@ -68,5 +68,5 @@ test('every hook command points at a file in this repo, quoted so a space in the
     assert.ok(file.startsWith(HOOKS_DIR), command)
     assert.ok(existsSync(file), command)
   }
-  assert.deepEqual(hookNames(), ['PostToolUse: no-comments.mjs', 'Stop: unwatched-prs.mjs'])
+  assert.deepEqual(hookNames(), ['PostToolUse: no-comments.mjs', 'Stop: unwatched-prs.mjs, orphan-shells.mjs'])
 })
