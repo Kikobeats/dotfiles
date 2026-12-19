@@ -9,6 +9,7 @@ import { join, dirname } from 'path'
 // A rule that replaces an upstream section drops it (REPLACED_SECTIONS): Claude
 // Code refuses instruction files past 150k characters in total.
 // Codex: AGENTS.md = base + all rules inlined.
+// agy: the same text in two files, because it truncates each one past a cap.
 const UPSTREAM =
   'https://raw.githubusercontent.com/jbarbier/CLAUDE.md/main/CLAUDE.md'
 
@@ -17,6 +18,9 @@ const SOURCE_DIR = join(HOME, '.config', 'claude-md')
 const SOURCE_BASE = join(SOURCE_DIR, 'CLAUDE.md')
 const SOURCE_AGENTS = join(SOURCE_DIR, 'AGENTS.md')
 const RULES_DIR = join(SOURCE_DIR, 'rules')
+const GEMINI_FILES = ['GEMINI.md', 'AGENTS.md']
+const GEMINI_SOURCES = GEMINI_FILES.map(name => join(SOURCE_DIR, 'gemini', name))
+const GEMINI_FILE_CAP = 24_000
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
 
 const REPLACED_SECTIONS = ['## Branching']
@@ -38,6 +42,7 @@ const RULES = [
 const LINKS = [
   ['.claude/CLAUDE.md', SOURCE_BASE],
   ['.codex/AGENTS.md', SOURCE_AGENTS],
+  ...GEMINI_FILES.map((name, i) => [`.gemini/${name}`, GEMINI_SOURCES[i]]),
   ...RULES.map(name => [`.claude/rules/${name}`, join(RULES_DIR, name)])
 ]
 
@@ -98,6 +103,26 @@ export const dropSection = (markdown, heading) => {
   return [...lines.slice(0, start), ...lines.slice(end)].join('\n')
 }
 
+const sectionsOf = markdown => {
+  const lines = markdown.split('\n')
+  const outsideFence = markOutsideFences(lines)
+  const starts = lines.flatMap((line, index) => (index === 0 || (outsideFence[index] && /^##? /.test(line)) ? [index] : []))
+  return starts.map((start, i) => lines.slice(start, starts[i + 1]).join('\n'))
+}
+
+export const splitForGemini = markdown => {
+  const fits = text => Buffer.byteLength(text) <= GEMINI_FILE_CAP
+  const parts = sectionsOf(markdown).reduce((packed, section) => {
+    const grown = `${packed.at(-1)}\n${section}`
+    if (packed.length > 0 && fits(grown)) return [...packed.slice(0, -1), grown]
+    return [...packed, section]
+  }, [])
+  if (parts.length > GEMINI_FILES.length || !parts.every(fits)) {
+    throw new Error(`The rules do not fit in ${GEMINI_FILES.length} agy files of ${GEMINI_FILE_CAP} bytes`)
+  }
+  return GEMINI_FILES.map((_, i) => parts[i] ?? '')
+}
+
 const letClaudeMerge = markdown => {
   if (!markdown.includes(HUMAN_MERGES)) {
     throw new Error(`Upstream CLAUDE.md no longer says "${HUMAN_MERGES}"`)
@@ -138,7 +163,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
         await fn(api)
       }
 
-  await fs.mkdir(RULES_DIR, { recursive: true })
+  await Promise.all([RULES_DIR, dirname(GEMINI_SOURCES[0])].map(dir => fs.mkdir(dir, { recursive: true })))
 
   let upstream
   let rules
@@ -162,15 +187,17 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
 
   const base = renderBase(upstream)
   const agents = [base, ...rules].join('\n')
+  const geminiParts = splitForGemini(agents)
 
   await step(`Write ${homePath(SOURCE_DIR)}`, async ({ setOutput }) => {
     await Promise.all([
       fs.writeFile(SOURCE_BASE, base),
       fs.writeFile(SOURCE_AGENTS, agents),
+      ...GEMINI_SOURCES.map((source, i) => fs.writeFile(source, geminiParts[i])),
       ...RULES.map((name, i) => fs.writeFile(join(RULES_DIR, name), rules[i]))
     ])
     setOutput(
-      `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined)`
+      `CLAUDE.md ${kB(base.length)} (Claude/grok + rules/); AGENTS.md ${kB(agents.length)} (Codex, rules inlined), gemini/ ${geminiParts.map(part => kB(part.length)).join(' + ')} (agy)`
     )
   })
 

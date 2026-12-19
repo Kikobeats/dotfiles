@@ -175,6 +175,13 @@ it cannot give the branch a worktree.
 `/review-gemini` needs a Google AI plan and a signed-in Antigravity CLI. The
 `Brewfile` installs `agy`; run `agy login` once, and `agy usage` shows the quota.
 
+## Global rules in Antigravity CLI
+
+`agy` truncates each rule file past 24,000 bytes, so `node skills/index.mjs` writes
+the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
+`~/.gemini/AGENTS.md`. The install fails when they no longer fit in two. Run
+`cd skills && node --test claude-md.test.mjs` to verify.
+
 ## Autonomous pull requests
 
 `skills/rules/autonomy.md` tells every session to carry its own pull requests to
