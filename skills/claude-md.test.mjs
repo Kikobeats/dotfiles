@@ -1,8 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { dropSection, renderBase, staleRules } from './claude-md.mjs'
+import { dropSection, LINKS, renderBase, splitForGemini, staleRules } from './claude-md.mjs'
 
 test('every rule file shipped in this package is listed, so install links it instead of pruning it', () => {
   const shipped = readdirSync(join(import.meta.dirname, 'rules')).filter(name => name.endsWith('.md'))
@@ -81,4 +82,62 @@ test('a rule file no longer listed is stale, listed rules and other files are no
     staleRules(['branching.md', 'unattended-runs.md', 'pr-review.md', 'notes.txt', '.DS_Store']),
     ['unattended-runs.md']
   )
+})
+
+const section = (title, bytes) => `## ${title}\n${'x'.repeat(bytes)}`
+
+test('agy links both global rule files under ~/.gemini', () => {
+  const geminiLinks = LINKS.filter(([target]) => target.startsWith('.gemini/'))
+  assert.deepEqual(geminiLinks, [
+    ['.gemini/GEMINI.md', join(homedir(), '.config', 'claude-md', 'gemini', 'GEMINI.md')],
+    ['.gemini/AGENTS.md', join(homedir(), '.config', 'claude-md', 'gemini', 'AGENTS.md')]
+  ])
+})
+
+test('rules for agy are split in two files at headings, each under its byte cap, losing nothing', () => {
+  const markdown = [section('A', 15_000), section('B', 8_000), section('C', 15_000)].join('\n')
+  const parts = splitForGemini(markdown)
+  assert.deepEqual(parts.map(part => part.split('\n')[0]), ['## A', '## C'])
+  assert.equal(parts.join('\n'), markdown)
+  for (const part of parts) assert.ok(Buffer.byteLength(part) <= 24_000)
+})
+
+test('rules for agy split at level-1 headings and preserve text before the first heading', () => {
+  const preamble = `intro\n${'x'.repeat(15_000)}`
+  const rule = `# Autonomy\n${'x'.repeat(15_000)}`
+  assert.deepEqual(splitForGemini(`${preamble}\n${rule}`), [preamble, rule])
+})
+
+test('rules that fit one file leave the second one empty, up to the exact byte cap', () => {
+  assert.deepEqual(splitForGemini('# A\nx'), ['# A\nx', ''])
+  const atCap = `# A\n${'x'.repeat(24_000 - 4)}`
+  assert.equal(Buffer.byteLength(atCap), 24_000)
+  assert.deepEqual(splitForGemini(atCap), [atCap, ''])
+  const first = section('A', 12_000)
+  const secondFits = `## B\n${'x'.repeat(24_000 - Buffer.byteLength(first) - 1 - 5)}`
+  assert.deepEqual(splitForGemini(`${first}\n${secondFits}`), [`${first}\n${secondFits}`, ''])
+  const secondOver = `${secondFits}x`
+  assert.deepEqual(splitForGemini(`${first}\n${secondOver}`), [first, secondOver])
+})
+
+test('the cap counts bytes, not characters', () => {
+  const markdown = [`## A\n${'é'.repeat(7_000)}`, `## B\n${'é'.repeat(7_000)}`].join('\n')
+  assert.equal(splitForGemini(markdown)[1].split('\n')[0], '## B')
+})
+
+test('headings inside fenced blocks, level-3 headings, and mid-line hashes are not places to split', () => {
+  const intro = section('Intro', 10_000)
+  const fenced = ['## A', '```', 'x'.repeat(10_000), '## not a heading', 'x'.repeat(10_000), '```'].join('\n')
+  assert.deepEqual(splitForGemini([intro, fenced].join('\n')), [intro, fenced])
+  const withSubheading = ['## A', 'x'.repeat(10_000), '### Sub', 'x'.repeat(10_000)].join('\n')
+  assert.deepEqual(splitForGemini([intro, withSubheading].join('\n')), [intro, withSubheading])
+  const withInlineHash = ['## A', 'x'.repeat(10_000), 'see ## not a heading', 'x'.repeat(10_000)].join('\n')
+  assert.deepEqual(splitForGemini([intro, withInlineHash].join('\n')), [intro, withInlineHash])
+})
+
+test('rules that no longer fit fail the install instead of being cut off', () => {
+  assert.throws(() => splitForGemini([section('A', 20_000), section('B', 20_000), section('C', 20_000)].join('\n')), /do not fit/)
+  assert.throws(() => splitForGemini(section('Huge', 30_000)), /do not fit/)
+  assert.throws(() => splitForGemini([section('A', 10_000), section('Huge', 25_000)].join('\n')), /do not fit/)
+  assert.throws(() => splitForGemini([section('Huge', 25_000), section('B', 10_000)].join('\n')), /do not fit/)
 })
