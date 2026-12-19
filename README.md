@@ -130,7 +130,7 @@ the background, next to the tab you ran it from, so you stay where you are typin
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
-They cost no tokens. Both commands, and `/fork-tab`, come from the
+They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
 script with `node` and shows the script's last line as the answer, marked for
 you alone (`isTextDisplayOnly`), so the model never runs. A failing script

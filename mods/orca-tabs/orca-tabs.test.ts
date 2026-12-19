@@ -61,7 +61,7 @@ describe('orca tabs', () => {
     ])
   })
 
-  test('each review command hands the target to their own agent script as typed', async ($, on) => {
+  test('each review command hands the target to its own agent script as typed', async ($, on) => {
     const ran = stubNode(on, { stdout: 'Started.\n' })
     await run($, 'review-claude', PR_URL)
     await run($, 'review-grok', '2097')
