@@ -30,7 +30,7 @@ const WRAPPERS = new Map([
   ['gtimeout', TIMEOUT_VALUE_FLAGS],
   ['nice', new Set()],
   ['stdbuf', new Set(['-i', '--input', '-o', '--output', '-e', '--error'])],
-  ['sudo', new Set(['-D', '--chdir', '-g', '--group', '-p', '--prompt', '-R', '--chroot', '-r', '--role', '-t', '--type', '-U', '--other-user', '-u', '--user', '--host'])],
+  ['sudo', new Set(['-a', '-c', '-h', '-D', '--chdir', '-g', '--group', '-p', '--prompt', '-R', '--chroot', '-r', '--role', '-t', '--type', '-U', '--other-user', '-u', '--user', '--host'])],
   ['time', new Set(['-f', '--format', '-o', '--output'])],
   ['timeout', TIMEOUT_VALUE_FLAGS],
   ['xargs', new Set(['-a', '--arg-file', '-d', '--delimiter', '-E', '-I', '-J', '--process-slot-var'])]
@@ -39,7 +39,8 @@ const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)[smhd]?$/
-const ENV_SPLIT_STRING = /^(?:-S|--split-string=?)(.*)$/s
+const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
+const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKklnPSsVv')
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
@@ -164,12 +165,12 @@ const takesNextWord = (word, valueFlags) => {
   return letters.findIndex(letter => valueFlags.has(`-${letter}`)) === letters.length - 1
 }
 
-const editsFiles = (word, valueFlags) => {
+const editsFiles = word => {
   if (word === '--edit') return true
   if (!SHORT_FLAGS.test(word)) return false
-  const letters = [...word.slice(1)]
-  const valueAt = letters.findIndex(letter => valueFlags.has(`-${letter}`))
-  return letters.slice(0, valueAt === -1 ? undefined : valueAt).includes('e')
+  const leadingBooleans = [...word.slice(1)].findIndex(letter => !SUDO_BOOLEAN_FLAGS.has(letter))
+  const booleans = leadingBooleans === -1 ? word.slice(1) : word.slice(1, 1 + leadingBooleans)
+  return booleans.includes('e')
 }
 
 const unwrap = words => {
@@ -182,9 +183,9 @@ const unwrap = words => {
     if (splitString) {
       const [, glued] = splitString
       const [command, rest] = glued ? [glued, words.slice(index + 1)] : [words[index + 1] ?? '', words.slice(index + 2)]
-      return unwrap([...command.split(/\s+/).filter(Boolean), ...rest])
+      return unwrap(['env', ...command.split(/\s+/).filter(Boolean), ...rest])
     }
-    if (words[0] === 'sudo' && editsFiles(word, valueFlags)) return []
+    if (words[0] === 'sudo' && editsFiles(word)) return []
     if (takesNextWord(word, valueFlags)) index += 2
     else if (word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)) index += 1
     else break
