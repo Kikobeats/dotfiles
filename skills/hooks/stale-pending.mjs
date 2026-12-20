@@ -26,7 +26,7 @@ const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\
 const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
 const TIMEOUT_VALUE_FLAGS = new Set(['-k', '-s', '--signal'])
 const WRAPPERS = new Map([
-  ['env', new Set(['-u', '--unset', '-C', '--chdir', '-P', '-S', '--split-string', '-a', '--argv0'])],
+  ['env', new Set(['-u', '--unset', '-C', '--chdir', '-P', '-a', '--argv0'])],
   ['gtimeout', TIMEOUT_VALUE_FLAGS],
   ['nice', new Set()],
   ['stdbuf', new Set(['-i', '--input', '-o', '--output', '-e', '--error'])],
@@ -38,7 +38,8 @@ const WRAPPERS = new Map([
 const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
-const DURATION = /^\d+(?:\.\d+)?[smhd]?$/
+const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)[smhd]?$/
+const ENV_SPLIT_STRING = /^(?:-S|--split-string=?)(.*)$/s
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
@@ -103,9 +104,7 @@ const statementsOf = command => {
     let openCases = 0
     const endWord = () => {
       if (word !== null) {
-        const previous = words.at(-1)
-        const isCommandPosition = previous === undefined || KEYWORDS.has(previous) || WRAPPERS.has(previous)
-        if (isCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
+        if (isCommandPosition(words)) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
         words.push(word)
       }
       word = null
@@ -153,6 +152,13 @@ const isApiWrite = words => {
   return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
 }
 
+const isWrapperPart = word => WRAPPERS.has(word) || word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)
+
+const isCommandPosition = words => {
+  const lastKeyword = words.findLastIndex(word => KEYWORDS.has(word))
+  return words.slice(lastKeyword + 1).every(isWrapperPart)
+}
+
 const takesNextWord = (word, valueFlags) => {
   if (valueFlags.has(word)) return true
   if (!SHORT_FLAGS.test(word)) return false
@@ -166,6 +172,12 @@ const unwrap = words => {
   let index = 1
   while (index < words.length) {
     const word = words[index]
+    const splitString = words[0] === 'env' && word.match(ENV_SPLIT_STRING)
+    if (splitString) {
+      const [, glued] = splitString
+      const [command, rest] = glued ? [glued, words.slice(index + 1)] : [words[index + 1] ?? '', words.slice(index + 2)]
+      return unwrap([...command.split(/\s+/).filter(Boolean), ...rest])
+    }
     if (takesNextWord(word, valueFlags)) index += 2
     else if (word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)) index += 1
     else break
