@@ -38,7 +38,8 @@ const WRAPPERS = new Map([
 const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
-const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)[smhd]?$/
+const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[smhd]?$/i
+const ENV_STRING_WORD = /(?:[^\s"']|"[^"]*"|'[^']*')+/g
 const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
 const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKkLlnNPSsVv')
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
@@ -72,6 +73,8 @@ const unquote = token => {
   return token.startsWith('\\') ? token.slice(1) : token
 }
 
+const keepsCommandPosition = word => KEYWORDS.has(word) || word === 'time' || word.startsWith('-')
+
 const statementsOf = command => {
   const source = command.replace(HEREDOC, '$3')
   const statements = []
@@ -103,9 +106,11 @@ const statementsOf = command => {
     let word = null
     let depth = 0
     let openCases = 0
+    let atCommandPosition = true
     const endWord = () => {
       if (word !== null) {
-        if (isCommandPosition(words)) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
+        if (atCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
+        atCommandPosition = atCommandPosition && keepsCommandPosition(word)
         words.push(word)
       }
       word = null
@@ -114,6 +119,7 @@ const statementsOf = command => {
       endWord()
       statements.push(words)
       words = []
+      atCommandPosition = true
     }
     for (let token = nextToken(CODE_TOKEN); token !== undefined; token = nextToken(CODE_TOKEN)) {
       if (token.startsWith('#')) continue
@@ -153,11 +159,6 @@ const isApiWrite = words => {
   return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
 }
 
-const isCommandPosition = words => {
-  const lastKeyword = words.findLastIndex(word => KEYWORDS.has(word))
-  return words.slice(lastKeyword + 1).every(word => word === 'time' || word.startsWith('-'))
-}
-
 const takesNextWord = (word, valueFlags) => {
   if (valueFlags.has(word)) return true
   if (!SHORT_FLAGS.test(word)) return false
@@ -183,7 +184,7 @@ const unwrap = words => {
     if (splitString) {
       const [, glued] = splitString
       const [command, rest] = glued ? [glued, words.slice(index + 1)] : [words[index + 1] ?? '', words.slice(index + 2)]
-      return unwrap(['env', ...command.split(/\s+/).filter(Boolean), ...rest])
+      return unwrap(['env', ...command.match(ENV_STRING_WORD) ?? [], ...rest])
     }
     if (words[0] === 'sudo' && editsFiles(word)) return []
     if (takesNextWord(word, valueFlags)) index += 2
