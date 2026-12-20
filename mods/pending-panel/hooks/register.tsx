@@ -9,8 +9,8 @@ const POLL_MS = 2000
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 
-const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '' }
-const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-2' })
+const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
+const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -28,7 +28,7 @@ const configDir = async ($: EngineInterface): Promise<string | null> => {
 
 const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending> => {
   const sessionId = await $.session.id()
-  const absent: Pending = { ...NOTHING, sessionId }
+  const absent: Pending = { ...NOTHING, sessionId, openedSessions: shown.openedSessions }
   const dir = await configDir($)
   if (!sessionId || !dir) return absent
   const path = `${dir}/pending/${sessionId}.md`
@@ -36,7 +36,13 @@ const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending>
     const stat = await $.fs.stat(path)
     if (stat.kind !== 'file') return absent
     if (sameFile(shown, { sessionId, mtimeMs: stat.mtimeMs, size: stat.size })) return shown
-    return { sessionId, mtimeMs: stat.mtimeMs, size: stat.size, text: await $.fs.read(path) }
+    return {
+      sessionId,
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      text: await $.fs.read(path),
+      openedSessions: shown.openedSessions
+    }
   } catch (error) {
     if (isMissing(error)) return absent
     return shown.sessionId === sessionId ? shown : absent
@@ -46,12 +52,15 @@ const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending>
 const sync = async ($: EngineInterface, autoOpen: boolean): Promise<Pending> => {
   const shown = await read($, list)
   const pending = await readPending($, shown)
-  if (!sameFile(shown, pending)) {
-    await update($, list, () => pending)
-    const isFirstList = hasContent(pending) && (!hasContent(shown) || shown.sessionId !== pending.sessionId)
-    if (autoOpen && isFirstList) await $.ui.open(PANE)
-  }
-  return pending
+  if (sameFile(shown, pending)) return pending
+  if (pending.sessionId !== (await $.session.id())) return shown
+  const isFirstList = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
+  const next: Pending = isFirstList
+    ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
+    : pending
+  await update($, list, () => next)
+  if (autoOpen && isFirstList) await $.ui.open(PANE)
+  return next
 }
 
 type SyncQueue = {

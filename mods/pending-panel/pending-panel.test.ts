@@ -175,6 +175,48 @@ describe('the panel', () => {
     expect(await shows($, EMPTY)).toBe(true)
   })
 
+  test('does not reopen the panel when returning to a chat that already opened it', async ($, on) => {
+    const host = hostOf(on)
+    host.save(fileOf(CHAT), 'mine')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+
+    host.sessionId = OTHER_CHAT
+    await host.clock.advance(POLL_MS)
+    expect(await shows($, EMPTY)).toBe(true)
+
+    host.sessionId = CHAT
+    await host.clock.advance(POLL_MS)
+    expect(await shows($, /mine/)).toBe(true)
+    expect(host.opened).toBe(1)
+  })
+
+  test('discards a refresh result when the session changes during file reads', async ($, on) => {
+    const host = hostOf(on)
+    await start($)
+    await host.clock.advance(0)
+
+    let releaseRead!: () => void
+    const reading = new Promise<void>(resolve => {
+      releaseRead = resolve
+    })
+    host.save(fileOf(CHAT), 'stale')
+    host.onRead = async () => {
+      await reading
+      return { value: 'stale' }
+    }
+
+    await host.clock.advance(POLL_MS)
+    host.sessionId = OTHER_CHAT
+    releaseRead()
+    await host.clock.advance(0)
+
+    expect(host.opened).toBe(0)
+    expect(await shows($, /stale/)).toBe(false)
+    expect(await shows($, EMPTY)).toBe(true)
+  })
+
   test('loads and opens the other chat when switching to one with the same mtime and size', async ($, on) => {
     const host = hostOf(on)
     host.save(fileOf(CHAT), 'aaaa', 5)
@@ -353,6 +395,11 @@ describe('/pending', () => {
     expect(answer.context ?? []).toEqual([])
     expect(host.opened).toBe(1)
     expect(await shows($, /fresh/)).toBe(true)
+
+    host.save(fileOf(CHAT), 'updated after manual open')
+    await host.clock.advance(POLL_MS)
+    expect(await shows($, /updated after manual open/)).toBe(true)
+    expect(host.opened).toBe(1)
   })
 
   test('says so when nothing is tracked or the file is whitespace', async ($, on) => {
