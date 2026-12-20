@@ -148,6 +148,11 @@ describe('the panel', () => {
     await host.clock.advance(POLL_MS)
     expect(await shows($, /second version/)).toBe(true)
     expect(host.opened).toBe(1)
+
+    host.save(fileOf(CHAT), 'third version', 11)
+    await host.clock.advance(POLL_MS)
+    expect(await shows($, /third version/)).toBe(true)
+    expect(host.opened).toBe(1)
   })
 
   test('reads and writes state only when the file changed', async ($, on) => {
