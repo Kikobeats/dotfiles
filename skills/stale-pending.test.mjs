@@ -28,23 +28,32 @@ const result = (id = 'toolu_1', isError = false, minutes = 10) => ({
 const ran = (command, options = {}) => [call(command, options), result(options.id, false, options.minutes)]
 const feedback = reason => ({ type: 'user', isMeta: true, timestamp: ago(5), message: { content: `Stop hook feedback:\n${reason}` } })
 
-const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, subagentEntries, report, input = {}, transcript } = {}) => {
+const utimesAgo = (path, minutes) => {
+  const at = new Date(Date.now() - minutes * MINUTE_MS)
+  utimesSync(path, at, at)
+}
+
+const writeSubagent = (dir, { name = 'agent-1.jsonl', entries, minutesAgo }) => {
+  const path = join(dir, SESSION, 'subagents', name)
+  mkdirSync(entries ? join(path, '..') : path, { recursive: true })
+  if (entries) writeFileSync(path, entries.map(entry => JSON.stringify(entry)).join('\n'))
+  if (minutesAgo !== undefined) utimesAgo(path, minutesAgo)
+}
+
+const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, subagentEntries, subagentName, subagentMinutesAgo, report, input = {}, transcript, brokenList } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'stale-pending-'))
   const path = join(dir, `${SESSION}.jsonl`)
   const outputFile = join(dir, 'task.output')
   if (report !== undefined) writeFileSync(outputFile, report)
   const all = [prompt(), ...entries]
   writeFileSync(path, transcript ?? `${all.map(entry => JSON.stringify(entry)).join('\n').replaceAll('OUTPUT_FILE', outputFile)}\n`)
-  if (subagentEntries) {
-    mkdirSync(join(dir, SESSION, 'subagents'), { recursive: true })
-    writeFileSync(join(dir, SESSION, 'subagents', 'agent-1.jsonl'), subagentEntries.map(entry => JSON.stringify(entry)).join('\n'))
-  }
+  if (subagentEntries !== undefined) writeSubagent(dir, { name: subagentName, entries: subagentEntries, minutesAgo: subagentMinutesAgo })
+  if (brokenList) writeFileSync(join(dir, 'pending'), '')
   if (writtenMinutesAgo !== undefined) {
     mkdirSync(join(dir, 'pending'))
     const pending = join(dir, 'pending', `${SESSION}.md`)
     writeFileSync(pending, '# chat\n')
-    const at = new Date(Date.now() - writtenMinutesAgo * MINUTE_MS)
-    utimesSync(pending, at, at)
+    utimesAgo(pending, writtenMinutesAgo)
   }
   const { status, stdout, stderr } = spawnSync(process.execPath, [HOOK], {
     encoding: 'utf8',
@@ -118,7 +127,49 @@ const CHANGES = [
   'gh api repos/o/r/issues/${N} -X PATCH -f state=closed',
   'gh api -X=PUT repos/o/r/pulls/7/merge',
   'glab api -X PUT "projects/1/merge_requests/5?state_event=close"',
-  'cat <<<EOF\ngh pr merge 7\nEOF'
+  'cat <<<EOF\ngh pr merge 7\nEOF',
+  'gh --repo o/r pr merge 7',
+  'gh pr new -f',
+  'gh issue new -t a',
+  'glab mr new',
+  'glab mr for 3',
+  'glab mr close 5',
+  'glab mr reopen 5',
+  'glab issue new',
+  '! gh pr merge 7',
+  '{ gh pr merge 7; }',
+  'command gh pr merge 7',
+  'for n in 1; do gh pr close $n; done',
+  'if a; then b; elif gh pr merge 7; then c; fi',
+  'if a; then b; else gh pr merge 7; fi',
+  'exec gh pr merge 7',
+  'if gh pr merge 7; then b; fi',
+  'nohup gh pr merge 7 &',
+  'until gh pr merge 7; do sleep 1; done',
+  'while gh pr close 7; do break; done',
+  'time -p gh pr merge 7',
+  'gtimeout 5 gh pr merge 7',
+  'nice -n 5 gh pr merge 7',
+  'stdbuf -oL gh pr merge 7',
+  'gh api -X put repos/o/r/pulls/7/merge',
+  'gh api --method PUT repos/o/r/pulls/7/merge',
+  'gh api repos/o/r/pulls -F title=a',
+  'gh api repos/o/r/pulls --field title=a',
+  'gh api repos/o/r/pulls --raw-field title=a',
+  'gh api repos/o/r/pulls --input body.json',
+  'gh api repos/o/r/pulls -ftitle=a',
+  'glab api projects/1/merge_requests --form title=a',
+  "gh api 'repos/o/r/issues?x=1' -f title=a",
+  'gh api -X PATCH repos/o/r/issues/3 -fstate=closed',
+  'gh api -X PATCH repos/o/r/issues/3 -Fstate=closed',
+  'gh api -X PATCH repos/o/r/issues/3 --field=state=closed',
+  'gh api -X PATCH repos/o/r/issues/3 --raw-field=state=closed',
+  "gh api -X PATCH repos/o/r/issues/3 -f 'state=closed'",
+  'glab api -X PUT "projects/1/merge_requests/5?a=1&state_event=close"',
+  'cat <<EOF && gh pr merge 7\nx\nEOF',
+  'echo $#; gh pr merge 7',
+  '\\gh pr merge 7',
+  '"gh" pr merge 7'
 ]
 
 for (const command of CHANGES) {
@@ -156,6 +207,11 @@ const READS = [
   'cat <<\\EOF\ngh pr create\nEOF',
   "cat <<'END-OF'\ngh pr create\nEND-OF",
   'xargs grep -l pattern',
+  'cat <<-EOF\n\tgh pr create\n\tEOF',
+  'cat <<EOF\na\nEOFs\ngh pr create\nEOF',
+  'gh api -X POST repos/o/r/forks # not repos/o/r/pulls',
+  "echo '$(gh pr create)'",
+  'echo "\\$(gh pr create)"',
   'timeout 60 gh pr view 7'
 ]
 
@@ -175,7 +231,8 @@ const watchDone = notification('Background command "Watch the PR" completed (exi
 const delivered = content => [{ type: 'user', entrypoint: 'cli', origin: { kind: 'task-notification' }, timestamp: ago(10), message: { content } }]
 
 test('a background watch that reports merged or closed is a change', () => {
-  for (const report of [`${PR} MERGED\n`, `${PR} CLOSED\n`, 'r#7 merged\n', 'merged\n']) {
+  const reports = [`${PR} MERGED\n`, `${PR} CLOSED\n`, 'r#7 merged\n', 'g/n!5 merged\n', 'https://gitlab.com/g/n/-/merge_requests/5 merged\n']
+  for (const report of [...reports, 'https://github.com/o/r/issues/3 closed\n', 'merged\n', 'closed\n', `${'.\n'.repeat(20_000)}${PR} MERGED\n`]) {
     assert.match(session({ entries: delivered(watchDone), report }).reason, /\[pending-stale btask1-[0-9a-f]{12}\]/, report)
   }
 })
@@ -204,6 +261,12 @@ test('the end of a monitor does not report its earlier events again', () => {
   assert.equal(session({ entries: ended, report: `${PR} MERGED\n` }), null)
 })
 
+test('an agent report that quotes a watch is not a change', () => {
+  const quoted = `<result><summary>Monitor "w" stream ended</summary><event>${PR} MERGED</event></result>\n`
+  assert.equal(session({ entries: delivered(notification('Agent "x" finished', quoted)) }), null)
+  assert.equal(session({ entries: delivered(notification('Agent "Fix Monitor flake" finished', `<event>${PR} MERGED</event>\n`)) }), null)
+})
+
 test('a notification the user queued by hand is not a change', () => {
   const entries = [{ type: 'attachment', timestamp: ago(10), attachment: { type: 'queued_command', commandMode: 'prompt', prompt: watchDone } }]
   assert.equal(session({ entries, report: `${PR} MERGED\n` }), null)
@@ -219,6 +282,41 @@ test('a watch that ends still open, an agent report and a typed copy are not cha
 
 test('a change made by a subagent of this session counts', () => {
   assert.ok(session({ entries: [], subagentEntries: ran('gh pr create'), writtenMinutesAgo: 30 }))
+})
+
+test('the newest change is the one raised, whoever made it', () => {
+  const entries = ran('gh pr create', { minutes: 20 })
+  assert.match(session({ entries, subagentEntries: ran('gh pr merge 7', { id: 'toolu_sub', minutes: 1 }) }).reason, /toolu_sub/)
+})
+
+test('only subagent transcripts written since the list are read', () => {
+  const subagentEntries = ran('gh pr create', { minutes: -5 })
+  assert.equal(session({ entries: [], subagentEntries, writtenMinutesAgo: 1, subagentMinutesAgo: 30 }), null)
+  assert.equal(session({ entries: [], subagentEntries, subagentName: 'agent-1.meta.json' }), null)
+})
+
+test('an unreadable subagent transcript does not hide the session own change', () => {
+  assert.ok(session({ subagentName: 'broken.jsonl', subagentEntries: null }))
+})
+
+test('a list it cannot stat keeps it quiet', () => {
+  assert.equal(session({ brokenList: true }), null)
+})
+
+test('only Bash calls count, and only a result marked as an error fails them', () => {
+  const monitor = call('gh pr merge 7')
+  monitor.message.content = [{ type: 'tool_use', id: 'm', name: 'Monitor', input: { command: 'gh pr merge 7' } }, ...call('ls', { id: 'b' }).message.content]
+  assert.equal(session({ entries: [monitor] }), null)
+  const printed = result()
+  printed.message.content[0].content = '[pending-stale other]'
+  assert.ok(session({ entries: [call('gh pr merge 7'), printed] }))
+})
+
+test('a call longer than a read chunk is found', () => {
+  const body = 'x'.repeat(9 * 1024 * 1024)
+  for (const command of [`gh pr create -b "${body}"`, `url="$(gh pr create -b '${body}')"`, `gh pr create -F - <<EOF\n${body}\nEOF`]) {
+    assert.ok(session({ entries: ran(command) }), command.slice(0, 20))
+  }
 })
 
 test('it never blocks while already continuing from a stop hook', () => {
@@ -255,8 +353,22 @@ test('a review session stays silent whatever local command came before the revie
   for (const command of ['goal', 'mcp', 'plugin', 'compact', 'resume']) {
     const local = prompt(`<command-name>/${command}</command-name>`)
     const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
-    const transcript = [local, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    const output = prompt('<local-command-stdout>ok</local-command-stdout>')
+    const transcript = [local, output, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
     assert.equal(session({ transcript }), null, command)
+  }
+})
+
+test('a review typed as text is silent, whatever bookkeeping entries came first', () => {
+  const bookkeeping = [
+    prompt('<command-name>/goal</command-name>', { isMeta: true }),
+    prompt('hello', { isMeta: true }),
+    { type: 'progress', data: { type: 'user' }, message: { content: 'hello' } },
+    result()
+  ]
+  for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`]) {
+    const transcript = [...bookkeeping, prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.equal(session({ transcript }), null, typed)
   }
 })
 
@@ -279,6 +391,11 @@ test('a change is found across read chunks, beyond lines larger than a chunk', (
   assert.ok(session({ entries: [...ran('gh pr create'), huge], writtenMinutesAgo: 30 }))
   assert.ok(session({ entries: [...ran('gh pr create'), huge] }))
   assert.equal(session({ entries: [...ran('gh pr create'), huge], writtenMinutesAgo: 9 }), null)
+})
+
+test('a line longer than a chunk that is still being written is read whole', () => {
+  const unfinished = ran(`gh pr create -b "${'x'.repeat(9 * 1024 * 1024)}"`)[0]
+  assert.ok(session({ transcript: [prompt(), unfinished].map(entry => JSON.stringify(entry)).join('\n') }))
 })
 
 test('a call split between two read chunks is still found', () => {

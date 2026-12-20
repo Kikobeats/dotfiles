@@ -18,8 +18,9 @@ const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
 const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review\b/
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>)/
 const HEADLESS_ENTRYPOINT = /^sdk/
-const WATCH_SUMMARY = /<summary>(?:Background command|Monitor) /
-const OUTPUT_IS_THE_REPORT = /<summary>Background command /
+const SUMMARY = /<summary>([\s\S]*?)<\/summary>/
+const WATCH_SUMMARY = /^(?:Background command|Monitor) /
+const OUTPUT_IS_THE_REPORT = /^Background command /
 const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/gim
 
 const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
@@ -27,13 +28,13 @@ const WRAPPERS = new Set(['env', 'gtimeout', 'nice', 'stdbuf', 'sudo', 'time', '
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
-const VALUE_FLAGS = new Set(['-R', '--repo', '--hostname', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache'])
+const REPO_FLAGS = new Set(['-R', '--repo'])
 const VERBS = {
   pr: new Set(['create', 'new', 'merge', 'close', 'reopen', 'revert']),
   mr: new Set(['create', 'new', 'for', 'merge', 'accept', 'close', 'reopen']),
   issue: new Set(['create', 'new', 'close', 'reopen'])
 }
-const WRITE_METHOD = /^(?:POST|PUT|PATCH|DELETE)$/i
+const WRITE_METHOD = /^(?:POST|PUT|PATCH)$/i
 const METHOD_FLAG = /^(?:-X|--method)=?(.*)$/
 const BODY_FLAG = /^(?:-f|-F|--field|--raw-field|--input|--form)(?:$|=|[^-])/
 const COLLECTION_OR_MERGE_PATH = /(?:^|\/)(?:(?:pulls|merge_requests|issues)|(?:pulls|merge_requests)\/[^/?]+\/merge)\/?(?:\?.*)?$/
@@ -41,10 +42,10 @@ const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/[^/?]+\/?(?:\?.*)?$/
 const STATE_FIELD = /(?:^(?:-f|-F|--field=|--raw-field=)?|[?&])state(?:_event)?=/
 
 const HEREDOC = /(?<!<)<<-?[ \t]*(?:\\|(['"]))?([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w-])/g
-const TOKEN = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
+const TOKEN = /'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
 const SEPARATOR = /^(?:\$\(|[;|&()\n`])$/
 const BLANK = /^(?:[ \t]+|\\\n)$/
-const SUBSTITUTION = /\\[\s\S]|\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)(?:\)|"$)|`((?:\\[\s\S]|[^`\\])*)`/g
+const SUBSTITUTION = /\\[\s\S]|\$\(([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*)(?:\)|"$)|`([^`\\]*(?:\\[\s\S][^`\\]*)*)`/g
 
 const unquote = token => {
   if (/^['"].*['"]$/s.test(token)) return token.slice(1, -1)
@@ -61,7 +62,7 @@ const statementsOf = command => {
     word = null
   }
   for (const [token] of command.replace(HEREDOC, '$3').matchAll(TOKEN)) {
-    if (token.startsWith('#') && word === null) continue
+    if (token.startsWith('#')) continue
     if (BLANK.test(token)) endWord()
     else if (SEPARATOR.test(token)) {
       endWord()
@@ -75,7 +76,7 @@ const statementsOf = command => {
   return statements
 }
 
-const argumentsAfterFlags = words => words.filter((word, index) => !word.startsWith('-') && !VALUE_FLAGS.has(words[index - 1]))
+const argumentsAfterFlags = words => words.filter((word, index) => !word.startsWith('-') && !REPO_FLAGS.has(words[index - 1]))
 
 const methodOf = words => {
   for (const [index, word] of words.entries()) {
@@ -135,13 +136,9 @@ async function * chunksFromEnd (file) {
     const length = Math.min(CHUNK_BYTES, position)
     position -= length
     const buffer = Buffer.concat([await readRange(file, position, length), carry])
-    const start = position === 0 ? 0 : buffer.indexOf(NEWLINE) + 1
-    if (position > 0 && start === 0) {
-      carry = buffer
-      continue
-    }
-    carry = buffer.subarray(0, start)
-    yield buffer.subarray(start)
+    const firstWholeLine = position === 0 ? 0 : buffer.indexOf(NEWLINE) + 1 || buffer.length
+    carry = buffer.subarray(0, firstWholeLine)
+    yield buffer.subarray(firstWholeLine)
   }
 }
 
@@ -192,13 +189,14 @@ const readTail = async path => {
 }
 
 const closingReportIn = async notification => {
-  if (!notification.startsWith(NOTIFICATION) || !WATCH_SUMMARY.test(notification)) return
+  const summary = notification.match(SUMMARY)?.[1] ?? ''
+  if (!WATCH_SUMMARY.test(summary)) return
   const task = notification.match(/<task-id>(.*?)<\/task-id>/)?.[1]
   const event = notification.match(/<event>([\s\S]*?)<\/event>/)?.[1] ?? ''
-  const outputFile = OUTPUT_IS_THE_REPORT.test(notification) && notification.match(/<output-file>(.*?)<\/output-file>/)?.[1]
+  const outputFile = OUTPUT_IS_THE_REPORT.test(summary) && notification.match(/<output-file>(.*?)<\/output-file>/)?.[1]
   const output = outputFile ? await readTail(outputFile).catch(() => '') : ''
   const lines = `${event}\n${output}`.match(CLOSING_LINE)
-  if (task && lines) return `${task}-${createHash('sha1').update(lines.map(line => line.trim()).join('\n')).digest('hex').slice(0, 12)}`
+  if (lines) return `${task}-${createHash('sha1').update(lines.map(line => line.trim()).join('\n')).digest('hex').slice(0, 12)}`
 }
 
 const changeIn = async (entry, failed) => {
