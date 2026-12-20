@@ -61,7 +61,8 @@ const { status, stdout, stderr, error } = spawnSync(
 if (error) throw error
 if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`)
 
-const { answers } = JSON.parse(stdout).structured_output
+const answers = JSON.parse(stdout)?.structured_output?.answers
+if (!Array.isArray(answers)) throw new Error(`claude returned no structured_output.answers: ${stdout}`)
 
 const failures = CASES.flatMap(([moment, action], index) => {
   const given = answers.filter(entry => entry.case === index + 1).map(entry => entry.action)

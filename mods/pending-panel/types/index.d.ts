@@ -1,4 +1,4 @@
-export type Pending = { sessionId: string; mtimeMs: number; text: string }
+export type Pending = { sessionId: string; mtimeMs: number | null; size: number; text: string }
 
 declare module 'claude-code' {
   interface PluginState {

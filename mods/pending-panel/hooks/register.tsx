@@ -1,54 +1,109 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Pending } from '../types'
 
 const COMMAND = 'pending'
 const PANE = { id: 'pending', title: 'Pending' } as const
 const POLL_MS = 2000
-const ABSENT = 0
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
+const FAILED_EXIT_CODE = 1
 
-const NOTHING: Pending = { sessionId: '', mtimeMs: ABSENT, text: '' }
-const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-1' })
+const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '' }
+const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-2' })
 
-const configDir = async ($: EngineInterface): Promise<string> =>
-  (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
+const isMissing = (error: unknown): boolean =>
+  /\bENOENT\b/.test(error instanceof Error ? error.message : String(error))
+
+const hasContent = (pending: Pending): boolean => pending.text.trim().length > 0
+
+const sameFile = (a: Pending, b: { sessionId: string; mtimeMs: number | null; size: number }): boolean =>
+  a.sessionId === b.sessionId && a.mtimeMs === b.mtimeMs && a.size === b.size
+
+const configDir = async ($: EngineInterface): Promise<string | null> => {
+  const configured = await $.env.get('CLAUDE_CONFIG_DIR')
+  if (configured) return configured
+  const home = await $.env.get('HOME')
+  return home ? `${home}/.claude` : null
+}
 
 const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending> => {
   const sessionId = await $.session.id()
-  const path = `${await configDir($)}/pending/${sessionId}.md`
-  if (!(await $.fs.exists(path))) return { ...NOTHING, sessionId }
-  const { mtimeMs } = await $.fs.stat(path)
-  const isUnchanged = shown.sessionId === sessionId && shown.mtimeMs === mtimeMs
-  return isUnchanged ? shown : { sessionId, mtimeMs, text: await $.fs.read(path) }
+  const absent: Pending = { ...NOTHING, sessionId }
+  const dir = await configDir($)
+  if (!sessionId || !dir) return absent
+  const path = `${dir}/pending/${sessionId}.md`
+  const fallback = (): Pending => (shown.sessionId === sessionId ? shown : absent)
+  let stat
+  try {
+    stat = await $.fs.stat(path)
+  } catch (error) {
+    return isMissing(error) ? absent : fallback()
+  }
+  if (stat.kind !== 'file') return absent
+  if (sameFile(shown, { sessionId, mtimeMs: stat.mtimeMs, size: stat.size })) return shown
+  try {
+    return { sessionId, mtimeMs: stat.mtimeMs, size: stat.size, text: await $.fs.read(path) }
+  } catch (error) {
+    return isMissing(error) ? absent : fallback()
+  }
 }
 
-const refresh = async ($: EngineInterface): Promise<void> => {
+const sync = async ($: EngineInterface, autoOpen: boolean): Promise<Pending> => {
   const shown = await read($, list)
   const pending = await readPending($, shown)
-  if (pending.sessionId === shown.sessionId && pending.mtimeMs === shown.mtimeMs) return
-  await update($, list, () => pending)
-  const isFirstList = pending.mtimeMs !== ABSENT && (shown.mtimeMs === ABSENT || shown.sessionId !== pending.sessionId)
-  if (isFirstList) await $.ui.open(PANE)
+  if (!sameFile(shown, pending)) {
+    await update($, list, () => pending)
+    const isFirstList = hasContent(pending) && (!hasContent(shown) || shown.sessionId !== pending.sessionId)
+    if (autoOpen && isFirstList) await $.ui.open(PANE).catch(() => {})
+  }
+  return pending
+}
+
+type SyncQueue = {
+  tail: Promise<unknown>
+  isPollQueued: boolean
+}
+
+const enqueue = <T,>(queue: SyncQueue, task: () => Promise<T>): Promise<T> => {
+  const next = queue.tail.then(task, task)
+  queue.tail = next.catch(() => {})
+  return next
+}
+
+const poll = ($: EngineInterface, queue: SyncQueue): void => {
+  if (queue.isPollQueued) return
+  queue.isPollQueued = true
+  void enqueue(queue, async () => {
+    queue.isPollQueued = false
+    await sync($, true)
+  }).catch(() => {})
 }
 
 export const register: Register = on => {
+  const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false }
+  let timer: Timer | null = null
+
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: "Show this chat's pending list in a panel on the right" })
+    await $.command.register({ name: COMMAND, description: "Show this chat's pending list in a panel on the right" }).catch(() => {})
     if (e.isInteractive) {
-      void refresh($)
-      $.clock.every(POLL_MS, () => refresh($))
+      timer?.cancel()
+      poll($, queue)
+      timer = $.clock.every(POLL_MS, () => poll($, queue))
     }
     return next(e)
   })
 
   on('command.run', { command: COMMAND }, async $ => {
-    await refresh($)
-    await $.ui.open(PANE)
-    const { mtimeMs } = await read($, list)
-    return { text: mtimeMs === ABSENT ? EMPTY_TEXT : 'Pending panel opened.', isTextDisplayOnly: true as const }
-  })
+    const pending = await enqueue(queue, () => sync($, false))
+    const opened = await $.ui.open(PANE)
+    if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
+    return { text: hasContent(pending) ? 'Pending panel opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
+  }).catch((_, __, next) => ({
+    text: `${COMMAND}: ${next.error.message ?? next.error.kind}`,
+    isTextDisplayOnly: true as const,
+    exitCode: FAILED_EXIT_CODE
+  }))
 
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Markdown, Text } = $.ui.resolve(e)
