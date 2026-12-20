@@ -150,12 +150,18 @@ describe('the panel', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('reads the file only when it changed', async ($, on) => {
+  test('reads and writes state only when the file changed', async ($, on) => {
     const host = hostOf(on)
+    let stateWrites = 0
+    on('state.set', (_, e, next) => {
+      stateWrites++
+      return next(e)
+    })
     host.save(fileOf(CHAT), 'same')
     await start($)
     await host.clock.advance(POLL_MS * 5)
     expect(host.reads).toBe(1)
+    expect(stateWrites).toBe(1)
   })
 
   test('never shows another chat, also after /clear starts a new one', async ($, on) => {
@@ -231,18 +237,35 @@ describe('the panel', () => {
     expect(await shows($, EMPTY)).toBe(true)
   })
 
-  test('treats non-files, missing config dirs, and empty session ids as empty without reading', async ($, on) => {
+  test('treats non-files and empty session ids as empty without reading', async ($, on) => {
     const host = hostOf(on)
     host.saveKind(fileOf(CHAT), 'dir')
+    host.save(fileOf(''), 'wrong')
     await start($)
     await host.clock.advance(POLL_MS)
     expect(host.reads).toBe(0)
     expect(await shows($, EMPTY)).toBe(true)
 
+    const statsBeforeEmpty = host.stats
     host.sessionId = ''
     await host.clock.advance(POLL_MS)
+    expect(host.stats).toBe(statsBeforeEmpty)
     expect(host.reads).toBe(0)
     expect(await shows($, EMPTY)).toBe(true)
+  })
+
+  test('keeps polling after an auto-open ui.open rejection', async ($, on) => {
+    const host = hostOf(on)
+    host.openReply = { deny: 'pane owned by another plugin' }
+    host.save(fileOf(CHAT), 'first')
+    await start($)
+    await host.clock.advance(0)
+    expect(await shows($, /first/)).toBe(true)
+
+    host.openReply = { isPlaced: true }
+    host.save(fileOf(CHAT), 'second')
+    await host.clock.advance(POLL_MS)
+    expect(await shows($, /second/)).toBe(true)
   })
 
   test('treats unset CLAUDE_CONFIG_DIR and HOME as absent instead of reading a relative path', async ($, on) => {

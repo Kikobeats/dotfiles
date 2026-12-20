@@ -12,8 +12,7 @@ const FAILED_EXIT_CODE = 1
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '' }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-2' })
 
-const isMissing = (error: unknown): boolean =>
-  /\bENOENT\b/.test(error instanceof Error ? error.message : String(error))
+const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
 const hasContent = (pending: Pending): boolean => pending.text.trim().length > 0
 
@@ -33,19 +32,14 @@ const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending>
   const dir = await configDir($)
   if (!sessionId || !dir) return absent
   const path = `${dir}/pending/${sessionId}.md`
-  const fallback = (): Pending => (shown.sessionId === sessionId ? shown : absent)
-  let stat
   try {
-    stat = await $.fs.stat(path)
-  } catch (error) {
-    return isMissing(error) ? absent : fallback()
-  }
-  if (stat.kind !== 'file') return absent
-  if (sameFile(shown, { sessionId, mtimeMs: stat.mtimeMs, size: stat.size })) return shown
-  try {
+    const stat = await $.fs.stat(path)
+    if (stat.kind !== 'file') return absent
+    if (sameFile(shown, { sessionId, mtimeMs: stat.mtimeMs, size: stat.size })) return shown
     return { sessionId, mtimeMs: stat.mtimeMs, size: stat.size, text: await $.fs.read(path) }
   } catch (error) {
-    return isMissing(error) ? absent : fallback()
+    if (isMissing(error)) return absent
+    return shown.sessionId === sessionId ? shown : absent
   }
 }
 
@@ -55,7 +49,7 @@ const sync = async ($: EngineInterface, autoOpen: boolean): Promise<Pending> => 
   if (!sameFile(shown, pending)) {
     await update($, list, () => pending)
     const isFirstList = hasContent(pending) && (!hasContent(shown) || shown.sessionId !== pending.sessionId)
-    if (autoOpen && isFirstList) await $.ui.open(PANE).catch(() => {})
+    if (autoOpen && isFirstList) await $.ui.open(PANE)
   }
   return pending
 }
@@ -66,7 +60,7 @@ type SyncQueue = {
 }
 
 const enqueue = <T,>(queue: SyncQueue, task: () => Promise<T>): Promise<T> => {
-  const next = queue.tail.then(task, task)
+  const next = queue.tail.then(task)
   queue.tail = next.catch(() => {})
   return next
 }
@@ -77,7 +71,7 @@ const poll = ($: EngineInterface, queue: SyncQueue): void => {
   void enqueue(queue, async () => {
     queue.isPollQueued = false
     await sync($, true)
-  }).catch(() => {})
+  })
 }
 
 export const register: Register = on => {
@@ -107,7 +101,7 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Markdown, Text } = $.ui.resolve(e)
-    const { text } = await read($, list)
-    return text.trim() ? <Markdown text={text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const pending = await read($, list)
+    return hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
   })
 }
