@@ -309,6 +309,8 @@ const READS = [
   'sudo -Eu me echo gh pr merge 7',
   'sudo --edit gh pr merge 7',
   'sudo -e gh pr merge 7',
+  'sudo -Ne gh pr merge 7',
+  'sudo -Le gh pr merge 7',
   'sudo -ne gh pr merge 7',
   'echo "$(echo env case); gh pr create"',
   'echo "$(env case a in b) true;; esac); gh pr create"',

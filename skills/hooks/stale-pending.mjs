@@ -40,7 +40,7 @@ const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)[smhd]?$/
 const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
-const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKklnPSsVv')
+const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKkLlnNPSsVv')
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
