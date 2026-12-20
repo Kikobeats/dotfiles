@@ -394,7 +394,9 @@ reads the transcript from the end back to the list's last write, so a long chat
 costs no more than a short one.
 
 It cannot see a change made another way: a script or alias that calls `gh`, `gh
-api graphql`, `curl`, the web, or another session with no watch here. A command
+api graphql`, a state passed through `gh api --input`, `curl`, the web, or another
+session with no watch here. Behind a wrapper such as `sudo` or `xargs`, any later
+`gh` word is read as the command. A command
 that fails after its `gh` call, such as `gh pr create && false`, is not counted.
 A watch that prints the same merged or closed line again after the list was
 rewritten asks for one more rewrite, since that line can also be a second close.

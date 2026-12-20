@@ -259,18 +259,30 @@ const isSilentSession = async path => {
   }
 }
 
-const subagentTranscriptsSince = async (path, since) => {
+const subagentTranscriptsNewestFirst = async path => {
   const dir = join(path.replace(/\.jsonl$/, ''), 'subagents')
   const names = await fs.readdir(dir, { recursive: true }).catch(() => [])
-  const paths = await Promise.all(
+  const transcripts = await Promise.all(
     names
       .filter(name => name.endsWith('.jsonl'))
       .map(async name => {
-        const stats = await fs.stat(join(dir, name)).catch(() => null)
-        return stats?.mtimeMs > since ? join(dir, name) : null
+        const file = join(dir, name)
+        const stats = await fs.stat(file).catch(() => null)
+        return { file, modifiedAt: stats?.mtimeMs ?? 0 }
       })
   )
-  return paths.filter(Boolean)
+  return transcripts.sort((a, b) => b.modifiedAt - a.modifiedAt)
+}
+
+const latestSubagentChangeSince = async (path, since) => {
+  let latest = null
+  for (const { file, modifiedAt } of await subagentTranscriptsNewestFirst(path)) {
+    const newerThan = latest?.at ?? since
+    if (modifiedAt <= newerThan) break
+    const { change } = await latestChangeSince(file, newerThan).catch(() => ({}))
+    latest = change ?? latest
+  }
+  return latest
 }
 
 const writtenAt = async path => {
@@ -299,13 +311,8 @@ const main = async () => {
   const since = await writtenAt(pending)
 
   const own = await latestChangeSince(path, since)
-  const delegated = await Promise.all(
-    (await subagentTranscriptsSince(path, since)).map(file => latestChangeSince(file, since).catch(() => ({ change: null })))
-  )
-  const latest = [own, ...delegated]
-    .map(({ change }) => change)
-    .filter(Boolean)
-    .sort((a, b) => b.at - a.at)[0]
+  const delegated = await latestSubagentChangeSince(path, own.change?.at ?? since)
+  const latest = delegated ?? own.change
   if (!latest || own.raised.has(latest.id)) return
 
   const state = since ? 'is older than' : 'does not exist, but this chat made'

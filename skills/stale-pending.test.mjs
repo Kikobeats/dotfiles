@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOOKS_DIR } from './hooks.mjs'
@@ -40,7 +40,7 @@ const writeSubagent = (dir, { name = 'agent-1.jsonl', entries, minutesAgo }) => 
   if (minutesAgo !== undefined) utimesAgo(path, minutesAgo)
 }
 
-const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, subagentEntries, subagentName, subagentMinutesAgo, report, input = {}, transcript, brokenList } = {}) => {
+const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, subagentEntries, subagentName, subagentMinutesAgo, subagentLink, subagents = [], report, input = {}, transcript, brokenList } = {}) => {
   const dir = mkdtempSync(join(tmpdir(), 'stale-pending-'))
   const path = join(dir, `${SESSION}.jsonl`)
   const outputFile = join(dir, 'task.output')
@@ -48,6 +48,11 @@ const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, suba
   const all = [prompt(), ...entries]
   writeFileSync(path, transcript ?? `${all.map(entry => JSON.stringify(entry)).join('\n').replaceAll('OUTPUT_FILE', outputFile)}\n`)
   if (subagentEntries !== undefined) writeSubagent(dir, { name: subagentName, entries: subagentEntries, minutesAgo: subagentMinutesAgo })
+  for (const subagent of subagents) writeSubagent(dir, subagent)
+  if (subagentLink) {
+    mkdirSync(join(dir, SESSION, 'subagents'), { recursive: true })
+    symlinkSync(join(dir, 'nowhere'), join(dir, SESSION, 'subagents', subagentName))
+  }
   if (brokenList) writeFileSync(join(dir, 'pending'), '')
   if (writtenMinutesAgo !== undefined) {
     mkdirSync(join(dir, 'pending'))
@@ -247,7 +252,7 @@ test('a monitor event that reports a merge is a change', () => {
   assert.ok(session({ entries: delivered(content) }))
 })
 
-const monitorEvent = (line, id) => delivered(notification('Monitor event: "watch"', `<event>${line}</event>\n`)).map(entry => ({ ...entry, timestamp: ago(id) }))
+const monitorEvent = (line, minutes) => delivered(notification('Monitor event: "watch"', `<event>${line}</event>\n`)).map(entry => ({ ...entry, timestamp: ago(minutes) }))
 
 test('a watch that repeats its report is one change, and another report from it is a new one', () => {
   const first = session({ entries: monitorEvent(`${PR} MERGED`, 10) })
@@ -289,6 +294,38 @@ test('the newest change is the one raised, whoever made it', () => {
   assert.match(session({ entries, subagentEntries: ran('gh pr merge 7', { id: 'toolu_sub', minutes: 1 }) }).reason, /toolu_sub/)
 })
 
+test('the newest change wins over the most recently written subagent transcript', () => {
+  const subagents = [
+    { name: 'agent-old.jsonl', entries: ran('gh pr create', { id: 'toolu_old', minutes: 9 }), minutesAgo: 1 },
+    { name: 'agent-new.jsonl', entries: ran('gh pr merge 7', { id: 'toolu_new', minutes: 3 }), minutesAgo: 2 },
+    { name: 'agent-quiet.jsonl', entries: ran('ls', { id: 'toolu_ls', minutes: 0 }), minutesAgo: 0 }
+  ]
+  assert.match(session({ entries: [], subagents }).reason, /toolu_new/)
+})
+
+test('a later read subagent transcript neither replaces a newer change nor clears it', () => {
+  const subagents = [
+    { name: 'agent-a.jsonl', entries: ran('gh pr merge 7', { id: 'toolu_a', minutes: 2 }), minutesAgo: 0 },
+    { name: 'agent-b.jsonl', entries: ran('gh pr create', { id: 'toolu_b', minutes: 9 }), minutesAgo: 1 },
+    { name: 'agent-c.jsonl', entries: ran('ls', { id: 'toolu_c', minutes: 1 }), minutesAgo: 1.5 }
+  ]
+  assert.match(session({ entries: [], subagents }).reason, /toolu_a/)
+})
+
+test('a subagent transcript older than the list does not stop the newer ones being read', () => {
+  const subagents = [
+    { name: 'agent-a.jsonl', entries: ran('gh pr create', { minutes: 45 }), minutesAgo: 40 },
+    { name: 'agent-b.jsonl', entries: ran('gh pr merge 7', { id: 'toolu_b', minutes: 2 }), minutesAgo: 1 }
+  ]
+  assert.match(session({ entries: [], subagents, writtenMinutesAgo: 30 }).reason, /toolu_b/)
+})
+
+test('a subagent transcript written before the latest change is not read', () => {
+  const entries = ran('gh pr create', { minutes: 10 })
+  const subagents = [{ name: 'agent-1.jsonl', entries: ran('gh pr merge 7', { id: 'toolu_sub', minutes: 1 }), minutesAgo: 20 }]
+  assert.match(session({ entries, subagents }).reason, /toolu_1\]/)
+})
+
 test('only subagent transcripts written since the list are read', () => {
   const subagentEntries = ran('gh pr create', { minutes: -5 })
   assert.equal(session({ entries: [], subagentEntries, writtenMinutesAgo: 1, subagentMinutesAgo: 30 }), null)
@@ -297,6 +334,7 @@ test('only subagent transcripts written since the list are read', () => {
 
 test('an unreadable subagent transcript does not hide the session own change', () => {
   assert.ok(session({ subagentName: 'broken.jsonl', subagentEntries: null }))
+  assert.ok(session({ subagentName: 'gone.jsonl', subagentLink: true }))
 })
 
 test('a list it cannot stat keeps it quiet', () => {
