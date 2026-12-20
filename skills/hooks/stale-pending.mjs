@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createHash } from 'crypto'
 import { promises as fs } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
@@ -15,35 +16,42 @@ const HINTS = [BASH_CALL, NOTIFICATION, FAILED_RESULT, MARKER]
 
 const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
 const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review\b/
-const PREAMBLE_PROMPT = /^\s*(?:<local-command|<command-name>\/(?:clear|model|effort|fast|config|rename)<)/
+const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>)/
 const HEADLESS_ENTRYPOINT = /^sdk/
 const WATCH_SUMMARY = /<summary>(?:Background command|Monitor) /
-const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/im
+const OUTPUT_IS_THE_REPORT = /<summary>Background command /
+const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/gim
 
-const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'env', 'exec', 'if', 'nohup', 'then', 'time', 'until', 'while'])
+const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
+const WRAPPERS = new Set(['env', 'gtimeout', 'nice', 'stdbuf', 'sudo', 'time', 'timeout', 'xargs'])
+const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
+const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
 const VALUE_FLAGS = new Set(['-R', '--repo', '--hostname', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache'])
 const VERBS = {
-  pr: new Set(['create', 'new', 'merge', 'close', 'reopen']),
+  pr: new Set(['create', 'new', 'merge', 'close', 'reopen', 'revert']),
   mr: new Set(['create', 'new', 'for', 'merge', 'accept', 'close', 'reopen']),
   issue: new Set(['create', 'new', 'close', 'reopen'])
 }
 const WRITE_METHOD = /^(?:POST|PUT|PATCH|DELETE)$/i
-const METHOD_FLAG = /^(?:-X|--method=?)(.*)$/
+const METHOD_FLAG = /^(?:-X|--method)=?(.*)$/
 const BODY_FLAG = /^(?:-f|-F|--field|--raw-field|--input|--form)(?:$|=|[^-])/
-const COLLECTION_OR_MERGE_PATH = /(?:^|\/)(?:(?:pulls|merge_requests|issues)|(?:pulls|merge_requests)\/\d+\/merge)\/?(?:\?.*)?$/
-const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/\d+\/?(?:\?.*)?$/
-const STATE_FIELD = /^(?:(?:-f|-F|--field=|--raw-field=))?state(?:_event)?=/
+const COLLECTION_OR_MERGE_PATH = /(?:^|\/)(?:(?:pulls|merge_requests|issues)|(?:pulls|merge_requests)\/[^/?]+\/merge)\/?(?:\?.*)?$/
+const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/[^/?]+\/?(?:\?.*)?$/
+const STATE_FIELD = /(?:^(?:-f|-F|--field=|--raw-field=)?|[?&])state(?:_event)?=/
 
-const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w])/g
-const TOKEN = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
+const HEREDOC = /(?<!<)<<-?[ \t]*(?:\\|(['"]))?([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w-])/g
+const TOKEN = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
 const SEPARATOR = /^(?:\$\(|[;|&()\n`])$/
 const BLANK = /^(?:[ \t]+|\\\n)$/
+const SUBSTITUTION = /\\[\s\S]|\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)(?:\)|"$)|`((?:\\[\s\S]|[^`\\])*)`/g
 
 const unquote = token => {
   if (/^['"].*['"]$/s.test(token)) return token.slice(1, -1)
   return token.startsWith('\\') ? token.slice(1) : token
 }
+
+const substitutionsIn = quoted => [...quoted.matchAll(SUBSTITUTION)].map(([, dollar, backtick]) => dollar ?? backtick ?? '')
 
 const statementsOf = command => {
   const statements = [[]]
@@ -53,15 +61,14 @@ const statementsOf = command => {
     word = null
   }
   for (const [token] of command.replace(HEREDOC, '$3').matchAll(TOKEN)) {
+    if (token.startsWith('#') && word === null) continue
     if (BLANK.test(token)) endWord()
     else if (SEPARATOR.test(token)) {
       endWord()
       statements.push([])
     } else {
       word = (word ?? '') + unquote(token)
-      if (token.startsWith('"') && token.includes('$(')) {
-        statements.unshift(...statementsOf(token.slice(token.indexOf('$(') + 2, -1)))
-      }
+      if (token.startsWith('"')) statements.unshift(...substitutionsIn(token).flatMap(statementsOf))
     }
   }
   endWord()
@@ -84,10 +91,16 @@ const isApiWrite = words =>
     word => COLLECTION_OR_MERGE_PATH.test(word) || (ITEM_PATH.test(word) && words.some(field => STATE_FIELD.test(field)))
   )
 
-const changesState = statement => {
+const forgeArgumentsOf = statement => {
   const start = statement.findIndex(word => !KEYWORDS.has(word) && !ASSIGNMENT.test(word))
-  const [tool, ...words] = start === -1 ? [] : statement.slice(start)
-  if ((tool !== 'gh' && tool !== 'glab') || words.includes('--help')) return false
+  const words = start === -1 ? [] : statement.slice(start)
+  const tool = WRAPPERS.has(words[0]) ? words.findIndex(word => FORGE_TOOL.test(word)) : 0
+  return FORGE_TOOL.test(words[tool] ?? '') ? words.slice(tool + 1) : []
+}
+
+const changesState = statement => {
+  const words = forgeArgumentsOf(statement)
+  if (words.some(word => NO_CHANGE_FLAGS.has(word))) return false
   const [noun, verb] = argumentsAfterFlags(words)
   return noun === 'api' ? isApiWrite(words) : Boolean(VERBS[noun]?.has(verb))
 }
@@ -162,7 +175,8 @@ const startsBefore = (chunk, since) => {
 }
 
 const notificationIn = entry => {
-  if (entry.attachment?.type === 'queued_command') return String(entry.attachment.prompt)
+  const { attachment } = entry
+  if (attachment?.commandMode === 'task-notification') return String(attachment.prompt)
   return entry.origin?.kind === 'task-notification' ? textOf(entry) : ''
 }
 
@@ -177,12 +191,14 @@ const readTail = async path => {
   }
 }
 
-const reportsClosing = async notification => {
-  if (!notification.startsWith(NOTIFICATION) || !WATCH_SUMMARY.test(notification)) return false
+const closingReportIn = async notification => {
+  if (!notification.startsWith(NOTIFICATION) || !WATCH_SUMMARY.test(notification)) return
+  const task = notification.match(/<task-id>(.*?)<\/task-id>/)?.[1]
   const event = notification.match(/<event>([\s\S]*?)<\/event>/)?.[1] ?? ''
-  const outputFile = notification.match(/<output-file>(.*?)<\/output-file>/)?.[1]
+  const outputFile = OUTPUT_IS_THE_REPORT.test(notification) && notification.match(/<output-file>(.*?)<\/output-file>/)?.[1]
   const output = outputFile ? await readTail(outputFile).catch(() => '') : ''
-  return CLOSING_LINE.test(`${event}\n${output}`)
+  const lines = `${event}\n${output}`.match(CLOSING_LINE)
+  if (task && lines) return `${task}-${createHash('sha1').update(lines.map(line => line.trim()).join('\n')).digest('hex').slice(0, 12)}`
 }
 
 const changeIn = async (entry, failed) => {
@@ -193,14 +209,13 @@ const changeIn = async (entry, failed) => {
       !failed.has(block.id) &&
       isStateChangingCommand(String(block.input?.command ?? ''))
   )
-  if (call) return call.id
-  const notification = notificationIn(entry)
-  return (await reportsClosing(notification)) ? notification.match(/<task-id>(.*?)<\/task-id>/)?.[1] : undefined
+  return call ? call.id : closingReportIn(notificationIn(entry))
 }
 
 const latestChangeSince = async (path, since) => {
   const failed = new Set()
   const raised = new Set()
+  let change = null
   const file = await fs.open(path)
   try {
     for await (const chunk of chunksFromEnd(file)) {
@@ -214,16 +229,16 @@ const latestChangeSince = async (path, since) => {
           for (const [, id] of line.matchAll(/\[pending-stale ([\w-]+)\]/g)) raised.add(id)
         }
         const at = Date.parse(entry.timestamp)
-        if (!(at > since)) continue
+        if (change || !(at > since)) continue
         const id = await changeIn(entry, failed)
-        if (id) return { change: { id, at }, raised }
+        if (id) change = { id, at }
       }
       if (startsBefore(chunk, since)) break
     }
   } finally {
     await file.close()
   }
-  return { change: null, raised }
+  return { change, raised }
 }
 
 const isSilentSession = async path => {

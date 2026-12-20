@@ -384,8 +384,8 @@ are never deleted, so remove old ones by hand.
 hook: when a turn ends and the session changed a pull request or issue after
 its list was last written (or has no list), Claude is told once to rewrite it
 from live state. A change is a `gh` or `glab` command that did not fail and
-that creates, merges or closes a pull request, creates, closes or reopens an
-issue, does the same through `api` (a write that only edits a title or body
+that creates, merges, closes, reopens or reverts a pull request, creates,
+closes or reopens an issue, does the same through `api` (a write that only edits a title or body
 does not count), or a background watch that reports merged or closed. The
 session's subagents count. It blocks once per change, never while
 `stop_hook_active` is set, and stays quiet for sub-agents, headless runs,
@@ -396,6 +396,8 @@ costs no more than a short one.
 It cannot see a change made another way: a script or alias that calls `gh`, `gh
 api graphql`, `curl`, the web, or another session with no watch here. A command
 that fails after its `gh` call, such as `gh pr create && false`, is not counted.
+A watch that prints the same merged or closed line again after the list was
+rewritten asks for one more rewrite, since that line can also be a second close.
 
 `node skills/index.mjs` installs all of it. Running sessions pick them up when
 they restart. Run `cd skills && node --test stale-pending.test.mjs` to verify

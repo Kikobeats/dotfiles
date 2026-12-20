@@ -103,7 +103,22 @@ const CHANGES = [
   "gh api 'repos/o/r/pulls/7' -XPATCH -f state=closed",
   'glab api -X PUT projects/1/merge_requests/5/merge',
   'glab api -X PUT projects/1/merge_requests/5 -f state_event=close',
-  'glab api projects/g%2Fn/issues -f title=a'
+  'glab api projects/g%2Fn/issues -f title=a',
+  'gh pr revert 7',
+  "# it's done\ngh pr merge 7 -b 'x'",
+  'url="`gh pr create --fill`"',
+  'x="$(gh pr create --title "a b" --body "$(cat f)")"',
+  'x="$( (gh pr create) 2>&1 )"',
+  'timeout 60 gh pr merge 7',
+  'sudo -u me gh pr close 7',
+  'echo 7 | xargs -I {} gh pr close {}',
+  'env GH_TOKEN=x gh pr merge 7',
+  '/opt/homebrew/bin/gh pr merge 7',
+  'gh api -X PUT repos/o/r/pulls/$pr/merge',
+  'gh api repos/o/r/issues/${N} -X PATCH -f state=closed',
+  'gh api -X=PUT repos/o/r/pulls/7/merge',
+  'glab api -X PUT "projects/1/merge_requests/5?state_event=close"',
+  'cat <<<EOF\ngh pr merge 7\nEOF'
 ]
 
 for (const command of CHANGES) {
@@ -129,7 +144,19 @@ const READS = [
   'gh api -X PATCH repos/o/r/pulls/7 -F body=@body.md',
   'glab api -X PUT projects/1/merge_requests/5 --input body.json',
   'gh api repos/o/r/pulls/7/comments/9/replies -f body=hi',
-  'git merge origin/master'
+  'git merge origin/master',
+  'gh pr create -h',
+  'gh pr create --dry-run',
+  'gh pr create --web',
+  'gh issue create -w',
+  'gh pr merge 7 --disable-auto',
+  'ls # then; gh pr merge 7',
+  'echo "$(date); gh pr create"',
+  'echo "\\`gh pr create\\`"',
+  'cat <<\\EOF\ngh pr create\nEOF',
+  "cat <<'END-OF'\ngh pr create\nEND-OF",
+  'xargs grep -l pattern',
+  'timeout 60 gh pr view 7'
 ]
 
 for (const command of READS) {
@@ -149,18 +176,37 @@ const delivered = content => [{ type: 'user', entrypoint: 'cli', origin: { kind:
 
 test('a background watch that reports merged or closed is a change', () => {
   for (const report of [`${PR} MERGED\n`, `${PR} CLOSED\n`, 'r#7 merged\n', 'merged\n']) {
-    assert.match(session({ entries: delivered(watchDone), report }).reason, /\[pending-stale btask1\]/, report)
+    assert.match(session({ entries: delivered(watchDone), report }).reason, /\[pending-stale btask1-[0-9a-f]{12}\]/, report)
   }
 })
 
 test('a watch notification delivered in the middle of a turn counts too', () => {
-  const entries = [{ type: 'attachment', timestamp: ago(10), attachment: { type: 'queued_command', prompt: watchDone } }]
+  const entries = [{ type: 'attachment', timestamp: ago(10), attachment: { type: 'queued_command', commandMode: 'task-notification', prompt: watchDone } }]
   assert.ok(session({ entries, report: `${PR} MERGED\n` }))
 })
 
 test('a monitor event that reports a merge is a change', () => {
   const content = notification('Monitor "watch" stream ended', `<event>${PR} MERGED</event>\n`)
   assert.ok(session({ entries: delivered(content) }))
+})
+
+const monitorEvent = (line, id) => delivered(notification('Monitor event: "watch"', `<event>${line}</event>\n`)).map(entry => ({ ...entry, timestamp: ago(id) }))
+
+test('a watch that repeats its report is one change, and another report from it is a new one', () => {
+  const first = session({ entries: monitorEvent(`${PR} MERGED`, 10) })
+  const repeated = [...monitorEvent(`${PR} MERGED`, 10), feedback(first.reason), ...monitorEvent(`${PR} MERGED`, 1)]
+  assert.equal(session({ entries: repeated }), null)
+  assert.ok(session({ entries: [...repeated, ...monitorEvent('o/r#8 merged', 0)] }))
+})
+
+test('the end of a monitor does not report its earlier events again', () => {
+  const ended = delivered(notification('Monitor "watch" stream ended'))
+  assert.equal(session({ entries: ended, report: `${PR} MERGED\n` }), null)
+})
+
+test('a notification the user queued by hand is not a change', () => {
+  const entries = [{ type: 'attachment', timestamp: ago(10), attachment: { type: 'queued_command', commandMode: 'prompt', prompt: watchDone } }]
+  assert.equal(session({ entries, report: `${PR} MERGED\n` }), null)
 })
 
 test('a watch that ends still open, an agent report and a typed copy are not changes', () => {
@@ -203,6 +249,15 @@ test('it is silent for sub-agents, headless runs and review sessions', () => {
   const review = prompt(`<command-message>microlink-loop-review</command-message>\n<command-name>/microlink-loop-review</command-name>\n<command-args>${PR}</command-args>`)
   const transcript = [prompt('<command-name>/model</command-name>'), review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
   assert.equal(session({ transcript }), null)
+})
+
+test('a review session stays silent whatever local command came before the review', () => {
+  for (const command of ['goal', 'mcp', 'plugin', 'compact', 'resume']) {
+    const local = prompt(`<command-name>/${command}</command-name>`)
+    const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
+    const transcript = [local, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.equal(session({ transcript }), null, command)
+  }
 })
 
 test('a working session that runs a review later is still held to the rule', () => {
