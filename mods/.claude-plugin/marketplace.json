@@ -11,6 +11,10 @@
     {
       "name": "orca-tabs",
       "source": "./orca-tabs"
+    },
+    {
+      "name": "pending-panel",
+      "source": "./pending-panel"
     }
   ],
   "metadata": {

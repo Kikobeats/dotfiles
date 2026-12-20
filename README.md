@@ -352,7 +352,7 @@ with one line saying why.
 
 `node skills/index.mjs` adds the `mods/` folder of the repository's main
 checkout as the `kikobeats-mods` marketplace, also when it runs from a
-worktree, and installs `open-pr` from it. A worktree gets deleted, so when only
+worktree, and installs the mods in it. A worktree gets deleted, so when only
 a worktree has `mods/` the install skips with a warning: merge first, then
 run it again. Adding again points the marketplace at that folder. The
 marketplace lists the mod by relative path, so Claude Code reads it from the
@@ -363,6 +363,27 @@ and Codex no longer have `/open-pr`. Run `claude plugin test mods/open-pr`,
 `node --test mods/open-pr/opener.spec.mjs mods/open-pr/created.spec.mjs` and
 `cd skills && node --test mods.test.mjs linked-skills.test.mjs pstack.test.mjs`
 to verify.
+
+## Pending panel
+
+Each Claude Code chat keeps a short list of what needs you, what is in progress,
+what is not started and what is done, in a panel on the right. Two parts make it:
+
+- `skills/rules/pending.md` tells Claude when to write the list and in which
+  sections. The list is `~/.claude/pending/<session id>.md`, one per chat.
+- `mods/pending-panel` shows that file. It checks the file every 2 seconds,
+  opens the panel when the list first appears, and redraws it after each change.
+  A resumed chat opens with its list.
+
+The panel opens by itself in a terminal at least 144 columns wide. In a narrower
+one, or after you close it, run `/pending`. The command calls no model. Chats with
+only questions, review sessions, sub-agents and headless runs keep no list. Lists
+are never deleted, so remove old ones by hand.
+
+`node skills/index.mjs` installs both. Running sessions pick them up when they
+restart. Run `claude plugin test mods/pending-panel` to verify the panel, and
+`node skills/pending.eval.mjs` to check when a session says it would write the
+list. The eval calls your local Claude Code, so it spends tokens.
 
 ## Contribution stats
 

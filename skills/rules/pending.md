@@ -1,0 +1,41 @@
+# Pending list
+
+Claude Code only. Kiko runs several chats at once and reads each one's state in
+a panel beside it. You keep that panel's file; it opens and reloads by itself.
+
+The file is `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/pending/$CLAUDE_CODE_SESSION_ID.md`,
+one per chat. Read the variable with Bash, and create the folder when missing.
+
+- MUST: Create it when you start the chat's first task that changes something or
+  spans several steps. A chat with only questions needs none.
+- MUST: Rewrite it in the same step as each change of state: a task added,
+  started or finished, a PR opened or merged, a question Kiko has to answer.
+  Read it back first after a compaction or a resume.
+- MUST: List only this chat's work, never other sessions' PRs or issues.
+- MUST: Check live state before you list a PR or issue as open or done.
+- NEVER: Write it from a sub-agent, a session that only reviews a PR, or a
+  headless run. Never copy it into a repo.
+- SHOULD: Not mention the file in replies.
+
+Use these sections in this order, and leave out the empty ones:
+
+```markdown
+# <what this chat is about>
+
+Updated <HH:MM zone, from `date`>
+
+## Needs you
+- **<decision or action>** What you recommend.
+
+## In progress
+- **<repo#number>** What it does, and what it waits for.
+  <full url>
+
+## Not started
+- **<task>**
+
+## Done
+- **<repo#number>** What changed.
+```
+
+Keep each item to one or two plain lines. Order `Done` newest first, at most 10.

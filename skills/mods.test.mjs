@@ -25,11 +25,12 @@ const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 
 test('the marketplace is added from this checkout every time, so it never keeps a stale path', async () => {
   const { calls, run } = recorder()
-  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr, orca-tabs from /repo/mods' })
+  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr, orca-tabs, pending-panel from /repo/mods' })
   assert.deepEqual(calls, [
     'claude plugin marketplace add /repo/mods',
     `claude plugin install open-pr@${MARKETPLACE}`,
-    `claude plugin install orca-tabs@${MARKETPLACE}`
+    `claude plugin install orca-tabs@${MARKETPLACE}`,
+    `claude plugin install pending-panel@${MARKETPLACE}`
   ])
 })
 

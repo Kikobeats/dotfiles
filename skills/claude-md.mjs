@@ -35,6 +35,7 @@ const RULES = [
   'clean-code.md',
   'models.md',
   'orca.md',
+  'pending.md',
   'performance.md',
   'pr-review.md',
   'time.md'
