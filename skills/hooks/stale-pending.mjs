@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+import { promises as fs } from 'fs'
+import { homedir } from 'os'
+import { join } from 'path'
+
+const CHUNK_BYTES = 4 * 1024 * 1024
+const HEAD_BYTES = 8 * 1024 * 1024
+const REPORT_BYTES = 16 * 1024
+const NEWLINE = 10
+const MARKER = '[pending-stale '
+const BASH_CALL = '"name":"Bash"'
+const NOTIFICATION = '<task-notification>'
+const FAILED_RESULT = '"is_error":true'
+const HINTS = [BASH_CALL, NOTIFICATION, FAILED_RESULT, MARKER]
+
+const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
+const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review\b/
+const PREAMBLE_PROMPT = /^\s*(?:<local-command|<command-name>\/(?:clear|model|effort|fast|config|rename)<)/
+const HEADLESS_ENTRYPOINT = /^sdk/
+const WATCH_SUMMARY = /<summary>(?:Background command|Monitor) /
+const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/im
+
+const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'env', 'exec', 'if', 'nohup', 'then', 'time', 'until', 'while'])
+const ASSIGNMENT = /^[A-Za-z_]\w*=/
+const VALUE_FLAGS = new Set(['-R', '--repo', '--hostname', '-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache'])
+const VERBS = {
+  pr: new Set(['create', 'new', 'merge', 'close', 'reopen']),
+  mr: new Set(['create', 'new', 'for', 'merge', 'accept', 'close', 'reopen']),
+  issue: new Set(['create', 'new', 'close', 'reopen'])
+}
+const WRITE_METHOD = /^(?:POST|PUT|PATCH|DELETE)$/i
+const METHOD_FLAG = /^(?:-X|--method=?)(.*)$/
+const BODY_FLAG = /^(?:-f|-F|--field|--raw-field|--input|--form)(?:$|=|[^-])/
+const COLLECTION_OR_MERGE_PATH = /(?:^|\/)(?:(?:pulls|merge_requests|issues)|(?:pulls|merge_requests)\/\d+\/merge)\/?(?:\?.*)?$/
+const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/\d+\/?(?:\?.*)?$/
+const STATE_FIELD = /^(?:(?:-f|-F|--field=|--raw-field=))?state(?:_event)?=/
+
+const HEREDOC = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w])/g
+const TOKEN = /'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
+const SEPARATOR = /^(?:\$\(|[;|&()\n`])$/
+const BLANK = /^(?:[ \t]+|\\\n)$/
+
+const unquote = token => {
+  if (/^['"].*['"]$/s.test(token)) return token.slice(1, -1)
+  return token.startsWith('\\') ? token.slice(1) : token
+}
+
+const statementsOf = command => {
+  const statements = [[]]
+  let word = null
+  const endWord = () => {
+    if (word !== null) statements.at(-1).push(word)
+    word = null
+  }
+  for (const [token] of command.replace(HEREDOC, '$3').matchAll(TOKEN)) {
+    if (BLANK.test(token)) endWord()
+    else if (SEPARATOR.test(token)) {
+      endWord()
+      statements.push([])
+    } else {
+      word = (word ?? '') + unquote(token)
+      if (token.startsWith('"') && token.includes('$(')) {
+        statements.unshift(...statementsOf(token.slice(token.indexOf('$(') + 2, -1)))
+      }
+    }
+  }
+  endWord()
+  return statements
+}
+
+const argumentsAfterFlags = words => words.filter((word, index) => !word.startsWith('-') && !VALUE_FLAGS.has(words[index - 1]))
+
+const methodOf = words => {
+  for (const [index, word] of words.entries()) {
+    const match = word.match(METHOD_FLAG)
+    if (match) return match[1] || words[index + 1]
+  }
+  return words.some(word => BODY_FLAG.test(word)) ? 'POST' : 'GET'
+}
+
+const isApiWrite = words =>
+  WRITE_METHOD.test(methodOf(words) ?? '') &&
+  words.some(
+    word => COLLECTION_OR_MERGE_PATH.test(word) || (ITEM_PATH.test(word) && words.some(field => STATE_FIELD.test(field)))
+  )
+
+const changesState = statement => {
+  const start = statement.findIndex(word => !KEYWORDS.has(word) && !ASSIGNMENT.test(word))
+  const [tool, ...words] = start === -1 ? [] : statement.slice(start)
+  if ((tool !== 'gh' && tool !== 'glab') || words.includes('--help')) return false
+  const [noun, verb] = argumentsAfterFlags(words)
+  return noun === 'api' ? isApiWrite(words) : Boolean(VERBS[noun]?.has(verb))
+}
+
+const isStateChangingCommand = command => statementsOf(command).some(changesState)
+
+const parseEntry = text => {
+  try {
+    return JSON.parse(text) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const blocksOf = ({ message }) => (Array.isArray(message?.content) ? message.content : [])
+
+const textOf = ({ message }) =>
+  typeof message?.content === 'string'
+    ? message.content
+    : blocksOf({ message }).map(block => block.text ?? '').join('\n')
+
+const readRange = async (file, start, length) => {
+  const buffer = Buffer.alloc(length)
+  const { bytesRead } = await file.read(buffer, 0, length, start)
+  return buffer.subarray(0, bytesRead)
+}
+
+async function * chunksFromEnd (file) {
+  let position = (await file.stat()).size
+  let carry = Buffer.alloc(0)
+  while (position > 0) {
+    const length = Math.min(CHUNK_BYTES, position)
+    position -= length
+    const buffer = Buffer.concat([await readRange(file, position, length), carry])
+    const start = position === 0 ? 0 : buffer.indexOf(NEWLINE) + 1
+    if (position > 0 && start === 0) {
+      carry = buffer
+      continue
+    }
+    carry = buffer.subarray(0, start)
+    yield buffer.subarray(start)
+  }
+}
+
+const lineAt = (chunk, index) => {
+  const start = chunk.lastIndexOf(NEWLINE, index) + 1
+  const newline = chunk.indexOf(NEWLINE, index)
+  return { start, end: newline === -1 ? chunk.length : newline }
+}
+
+const hintedLinesNewestFirst = chunk => {
+  const lines = new Map()
+  for (const hint of HINTS) {
+    let match = chunk.indexOf(hint)
+    while (match !== -1) {
+      const { start, end } = lineAt(chunk, match)
+      lines.set(start, end)
+      match = chunk.indexOf(hint, end)
+    }
+  }
+  return [...lines].sort(([a], [b]) => b - a)
+}
+
+const startsBefore = (chunk, since) => {
+  for (let start = 0; start < chunk.length;) {
+    const { end } = lineAt(chunk, start)
+    const at = Date.parse(parseEntry(chunk.toString('utf8', start, end)).timestamp)
+    if (at) return at < since
+    start = end + 1
+  }
+  return false
+}
+
+const notificationIn = entry => {
+  if (entry.attachment?.type === 'queued_command') return String(entry.attachment.prompt)
+  return entry.origin?.kind === 'task-notification' ? textOf(entry) : ''
+}
+
+const readTail = async path => {
+  const file = await fs.open(path)
+  try {
+    const { size } = await file.stat()
+    const length = Math.min(REPORT_BYTES, size)
+    return (await readRange(file, size - length, length)).toString()
+  } finally {
+    await file.close()
+  }
+}
+
+const reportsClosing = async notification => {
+  if (!notification.startsWith(NOTIFICATION) || !WATCH_SUMMARY.test(notification)) return false
+  const event = notification.match(/<event>([\s\S]*?)<\/event>/)?.[1] ?? ''
+  const outputFile = notification.match(/<output-file>(.*?)<\/output-file>/)?.[1]
+  const output = outputFile ? await readTail(outputFile).catch(() => '') : ''
+  return CLOSING_LINE.test(`${event}\n${output}`)
+}
+
+const changeIn = async (entry, failed) => {
+  const call = blocksOf(entry).find(
+    block =>
+      block.type === 'tool_use' &&
+      block.name === 'Bash' &&
+      !failed.has(block.id) &&
+      isStateChangingCommand(String(block.input?.command ?? ''))
+  )
+  if (call) return call.id
+  const notification = notificationIn(entry)
+  return (await reportsClosing(notification)) ? notification.match(/<task-id>(.*?)<\/task-id>/)?.[1] : undefined
+}
+
+const latestChangeSince = async (path, since) => {
+  const failed = new Set()
+  const raised = new Set()
+  const file = await fs.open(path)
+  try {
+    for await (const chunk of chunksFromEnd(file)) {
+      for (const [start, end] of hintedLinesNewestFirst(chunk)) {
+        const line = chunk.toString('utf8', start, end)
+        const isCandidate = line.includes(BASH_CALL) ? FORGE_WORD.test(line) : true
+        if (!isCandidate) continue
+        const entry = parseEntry(line)
+        for (const block of blocksOf(entry)) if (block.is_error === true) failed.add(block.tool_use_id)
+        if (entry.isMeta || entry.attachment?.type?.startsWith('hook_')) {
+          for (const [, id] of line.matchAll(/\[pending-stale ([\w-]+)\]/g)) raised.add(id)
+        }
+        const at = Date.parse(entry.timestamp)
+        if (!(at > since)) continue
+        const id = await changeIn(entry, failed)
+        if (id) return { change: { id, at }, raised }
+      }
+      if (startsBefore(chunk, since)) break
+    }
+  } finally {
+    await file.close()
+  }
+  return { change: null, raised }
+}
+
+const isSilentSession = async path => {
+  const file = await fs.open(path)
+  try {
+    const { size } = await file.stat()
+    const tail = (await readRange(file, Math.max(0, size - CHUNK_BYTES), Math.min(CHUNK_BYTES, size))).toString()
+    const entrypoint = [...tail.matchAll(/"entrypoint":"([\w-]+)"/g)].at(-1)?.[1] ?? ''
+    if (HEADLESS_ENTRYPOINT.test(entrypoint)) return true
+    const head = (await readRange(file, 0, Math.min(HEAD_BYTES, size))).toString()
+    for (const [line] of head.matchAll(/^.*"type":"user".*$/gm)) {
+      const entry = parseEntry(line)
+      const text = textOf(entry)
+      if (entry.type !== 'user' || entry.isMeta || !text || PREAMBLE_PROMPT.test(text)) continue
+      return REVIEW_PROMPT.test(text)
+    }
+    return false
+  } finally {
+    await file.close()
+  }
+}
+
+const subagentTranscriptsSince = async (path, since) => {
+  const dir = join(path.replace(/\.jsonl$/, ''), 'subagents')
+  const names = await fs.readdir(dir, { recursive: true }).catch(() => [])
+  const paths = await Promise.all(
+    names
+      .filter(name => name.endsWith('.jsonl'))
+      .map(async name => {
+        const stats = await fs.stat(join(dir, name)).catch(() => null)
+        return stats?.mtimeMs > since ? join(dir, name) : null
+      })
+  )
+  return paths.filter(Boolean)
+}
+
+const writtenAt = async path => {
+  try {
+    return (await fs.stat(path)).mtimeMs
+  } catch (error) {
+    if (error.code === 'ENOENT') return 0
+    throw error
+  }
+}
+
+const readStdin = async () => {
+  const chunks = []
+  for await (const chunk of process.stdin) chunks.push(chunk)
+  return JSON.parse(Buffer.concat(chunks).toString())
+}
+
+const main = async () => {
+  const input = await readStdin()
+  const { session_id: sessionId, transcript_path: path, stop_hook_active: isContinuation, agent_id: agentId } = input
+  if (isContinuation || agentId || !path || !/^[\w-]+$/.test(sessionId ?? '')) return
+  if (await isSilentSession(path)) return
+
+  const configDir = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+  const pending = join(configDir, 'pending', `${sessionId}.md`)
+  const since = await writtenAt(pending)
+
+  const own = await latestChangeSince(path, since)
+  const delegated = await Promise.all(
+    (await subagentTranscriptsSince(path, since)).map(file => latestChangeSince(file, since).catch(() => ({ change: null })))
+  )
+  const latest = [own, ...delegated]
+    .map(({ change }) => change)
+    .filter(Boolean)
+    .sort((a, b) => b.at - a.at)[0]
+  if (!latest || own.raised.has(latest.id)) return
+
+  const state = since ? 'is older than' : 'does not exist, but this chat made'
+  const reason = `${pending} ${state} a change to a pull request or issue. Check live state and rewrite it now, as the pending list rule says, then stop. ${MARKER}${latest.id}]`
+  console.log(JSON.stringify({ decision: 'block', reason }))
+}
+
+await main().catch(() => {})
