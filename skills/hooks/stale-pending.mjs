@@ -152,11 +152,9 @@ const isApiWrite = words => {
   return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
 }
 
-const isWrapperPart = word => WRAPPERS.has(word) || word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)
-
 const isCommandPosition = words => {
   const lastKeyword = words.findLastIndex(word => KEYWORDS.has(word))
-  return words.slice(lastKeyword + 1).every(isWrapperPart)
+  return words.slice(lastKeyword + 1).every(word => word === 'time' || word.startsWith('-'))
 }
 
 const takesNextWord = (word, valueFlags) => {
@@ -164,6 +162,14 @@ const takesNextWord = (word, valueFlags) => {
   if (!SHORT_FLAGS.test(word)) return false
   const letters = [...word.slice(1)]
   return letters.findIndex(letter => valueFlags.has(`-${letter}`)) === letters.length - 1
+}
+
+const editsFiles = (word, valueFlags) => {
+  if (word === '--edit') return true
+  if (!SHORT_FLAGS.test(word)) return false
+  const letters = [...word.slice(1)]
+  const valueAt = letters.findIndex(letter => valueFlags.has(`-${letter}`))
+  return letters.slice(0, valueAt === -1 ? undefined : valueAt).includes('e')
 }
 
 const unwrap = words => {
@@ -178,6 +184,7 @@ const unwrap = words => {
       const [command, rest] = glued ? [glued, words.slice(index + 1)] : [words[index + 1] ?? '', words.slice(index + 2)]
       return unwrap([...command.split(/\s+/).filter(Boolean), ...rest])
     }
+    if (words[0] === 'sudo' && editsFiles(word, valueFlags)) return []
     if (takesNextWord(word, valueFlags)) index += 2
     else if (word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)) index += 1
     else break
