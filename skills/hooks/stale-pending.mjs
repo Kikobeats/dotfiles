@@ -24,7 +24,7 @@ const OUTPUT_IS_THE_REPORT = /^Background command /
 const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$/gim
 
 const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
-const TIMEOUT_VALUE_FLAGS = new Set(['-s', '--signal'])
+const TIMEOUT_VALUE_FLAGS = new Set(['-k', '-s', '--signal'])
 const WRAPPERS = new Map([
   ['env', new Set(['-u', '--unset', '-C', '--chdir', '-P', '-S', '--split-string', '-a', '--argv0'])],
   ['gtimeout', TIMEOUT_VALUE_FLAGS],

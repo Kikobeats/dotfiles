@@ -178,6 +178,8 @@ const CHANGES = [
   'env; gh pr merge 7',
   'sudo -nu me gh pr merge 7',
   'sudo --edit gh pr merge 7',
+  'timeout -k5s -s KILL gh pr merge 7',
+  'gtimeout -k5s --signal KILL gh pr merge 7',
   'sudo -nuroot gh pr merge 7',
   'sudo -uroot gh pr merge 7',
   'xargs -tI {} gh pr close {}',
