@@ -102,7 +102,7 @@ const statementsOf = command => {
       const isBlank = BLANK.test(token)
       const isSeparator = SEPARATOR.test(token)
       if (isBlank || isSeparator) endWord()
-      if (token === closer && (closer === '`' || (depth === 0 && openCases === 0))) break
+      if (token === closer && depth === 0 && openCases === 0) break
       if (isSeparator) {
         if (token.endsWith('(')) depth++
         else if (token === ')' && depth > 0) depth--
@@ -141,7 +141,7 @@ const forgeArgumentsOf = statement => {
   const words = start === -1 ? [] : statement.slice(start)
   const tool = WRAPPERS.has(words[0]) ? words.findIndex(word => FORGE_TOOL.test(word)) : 0
   const isWrapped = words.slice(0, tool).every((word, index) => isWrapperPart(word, words[index - 1]))
-  return tool >= 0 && isWrapped && FORGE_TOOL.test(words[tool]) ? words.slice(tool + 1) : []
+  return isWrapped && FORGE_TOOL.test(words[tool]) ? words.slice(tool + 1) : []
 }
 
 const changesState = statement => {
