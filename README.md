@@ -395,7 +395,9 @@ costs no more than a short one.
 
 It cannot see a change made another way: a script or alias that calls `gh`, `gh
 api graphql`, a state passed through `gh api --input`, `curl`, the web, or another
-session with no watch here. A command
+session with no watch here. A command in a branch that did not run, such as
+`false && gh pr merge 7`, still counts, because the hook reads the command and
+not the shell. A command
 that fails after its `gh` call, such as `gh pr create && false`, is not counted.
 A watch that prints the same merged or closed line again after the list was
 rewritten asks for one more rewrite, since that line can also be a second close.

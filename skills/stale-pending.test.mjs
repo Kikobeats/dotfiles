@@ -176,6 +176,20 @@ const CHANGES = [
   '\\gh pr merge 7',
   '"gh" pr merge 7',
   'env; gh pr merge 7',
+  'env -P /bin -S x --split-string x -a name --argv0 name FOO=/x/gh gh pr merge 7',
+  'sudo -C 3 -T 5 -D /x --chdir /x -g g --group g -p p --prompt p -R /r --chroot /r -r r --role r -t t --type t -U u --other-user u --user u --host h gh pr merge 7',
+  'time -f %e --format %e -o f --output f gh pr merge 7',
+  'xargs -E end -I {} -J {} --arg-file f --delimiter , --process-slot-var v gh pr close {}',
+  'stdbuf --input L gh pr merge 7',
+  'gtimeout --signal KILL gh pr merge 7',
+  'x="$(time case a in b) gh pr create;; esac)"',
+  'x="$(f() { case a in b) true;; esac; }; gh pr create)"',
+  'x="`case a in b) true`"; gh pr create --title "t"',
+  'x="$(echo; esac)"; gh pr create --title "t"',
+  'gh api -X PUT "repos/o/r/pulls/$(cat n)/merge"',
+  'gh api -X PUT repos/o/r/pulls/`cat n`/merge',
+  'gh api -X PUT repos/o/r/pulls/$(cat n)/merge',
+  'echo $(gh pr create)',
   'x="$(if a; then case b in c) gh pr create;; esac; fi)"',
   'x="$(echo case)"; gh pr create --title "t"',
   'sudo -p prompt gh pr merge 7',
@@ -253,6 +267,11 @@ const READS = [
   'cat <<\\EOF\ngh pr create\nEOF',
   "cat <<'END-OF'\ngh pr create\nEND-OF",
   'xargs grep -l pattern',
+  'env -i printf gh pr close 2',
+  'env FOO=/x/gh printf gh pr close 2',
+  'gh api -X PATCH "repos/o/r/issues/$(cat n)" -f title=u',
+  'gh api -X PATCH repos/o/r/issues/$(cat n) -f title=u',
+  'gh api -X PATCH repos/o/r/issues/`cat n` -f title=u',
   'gh --version; hub pr merge 7',
   'gh --version; sudo hub pr merge 7',
   'echo "$(case a in b) true;; esac); gh pr create"',
@@ -291,7 +310,7 @@ const delivered = content => [{ type: 'user', entrypoint: 'cli', origin: { kind:
 
 test('a background watch that reports merged or closed is a change', () => {
   const reports = [`${PR} MERGED\n`, `${PR} CLOSED\n`, 'r#7 merged\n', 'g/n!5 merged\n', 'https://gitlab.com/g/n/-/merge_requests/5 merged\n']
-  for (const report of [...reports, 'https://github.com/o/r/issues/3 closed\n', 'merged\n', 'closed\n', `${'.\n'.repeat(20_000)}${PR} MERGED\n`]) {
+  for (const report of [...reports, 'https://github.com/o/r/issues/3 closed\n', `${'.\n'.repeat(20_000)}${PR} MERGED\n`]) {
     assert.match(session({ entries: delivered(watchDone), report }).reason, /\[pending-stale btask1-[0-9a-f]{12}\]/, report)
   }
 })

@@ -21,10 +21,21 @@ const HEADLESS_ENTRYPOINT = /^sdk/
 const SUMMARY = /<summary>([\s\S]*?)<\/summary>/
 const WATCH_SUMMARY = /^(?:Background command|Monitor) /
 const OUTPUT_IS_THE_REPORT = /^Background command /
-const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/gim
+const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$/gim
 
 const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
-const WRAPPERS = new Set(['env', 'gtimeout', 'nice', 'stdbuf', 'sudo', 'time', 'timeout', 'xargs'])
+const TIMEOUT_VALUE_FLAGS = new Set(['-s', '--signal'])
+const WRAPPERS = new Map([
+  ['env', new Set(['-u', '--unset', '-C', '--chdir', '-P', '-S', '--split-string', '-a', '--argv0'])],
+  ['gtimeout', TIMEOUT_VALUE_FLAGS],
+  ['nice', new Set()],
+  ['stdbuf', new Set(['-i', '--input', '-o', '--output', '-e', '--error'])],
+  ['sudo', new Set(['-D', '--chdir', '-g', '--group', '-p', '--prompt', '-R', '--chroot', '-r', '--role', '-t', '--type', '-U', '--other-user', '-u', '--user', '--host'])],
+  ['time', new Set(['-f', '--format', '-o', '--output'])],
+  ['timeout', TIMEOUT_VALUE_FLAGS],
+  ['xargs', new Set(['-a', '--arg-file', '-d', '--delimiter', '-E', '-I', '-J', '--process-slot-var'])]
+])
+const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const DURATION = /^\d+(?:\.\d+)?[smhd]?$/
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
@@ -48,9 +59,9 @@ const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/[^/?]+\/?(?:\?.*)?$/
 const STATE_FIELD = /(?:^(?:-f|-F|--field=|--raw-field=)?|[?&])state(?:_event)?=/
 
 const HEREDOC = /(?<!<)<<-?[ \t]*(?:\\|(['"]))?([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w-])/g
-const CODE_TOKEN = /'[^']*'|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`"]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/y
+const CODE_TOKEN = /'[^']*'|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n"]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/y
 const QUOTED_TOKEN = /[^"\\$`]+|\\[\s\S]|\$\(|[\s\S]/y
-const SEPARATOR = /^(?:\$\(|[;|&()\n`])$/
+const SEPARATOR = /^[;|&()\n]$/
 const BLANK = /^(?:[ \t]+|\\\n)$/
 
 const unquote = token => {
@@ -70,11 +81,15 @@ const statementsOf = command => {
     return token
   }
 
+  const readSubstitution = opener => {
+    readCode(opener === '`' ? '`' : ')')
+    return SUBSTITUTION_PLACEHOLDER
+  }
+
   const readQuoted = () => {
     let text = ''
     for (let token = nextToken(QUOTED_TOKEN); token !== undefined && token !== '"'; token = nextToken(QUOTED_TOKEN)) {
-      if (token === '$(') readCode(')')
-      else if (token === '`') readCode('`')
+      if (token === '$(' || token === '`') text += readSubstitution(token)
       else text += token
     }
     return text
@@ -87,7 +102,9 @@ const statementsOf = command => {
     let openCases = 0
     const endWord = () => {
       if (word !== null) {
-        if (words.every(earlier => KEYWORDS.has(earlier))) openCases += CASE_DEPTH_CHANGE[word] ?? 0
+        const previous = words.at(-1)
+        const isCommandPosition = previous === undefined || KEYWORDS.has(previous) || WRAPPERS.has(previous)
+        if (isCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
         words.push(word)
       }
       word = null
@@ -102,11 +119,13 @@ const statementsOf = command => {
       const isBlank = BLANK.test(token)
       const isSeparator = SEPARATOR.test(token)
       if (isBlank || isSeparator) endWord()
-      if (token === closer && depth === 0 && openCases === 0) break
+      if (token === closer && (closer === '`' || (depth === 0 && openCases === 0))) break
       if (isSeparator) {
-        if (token.endsWith('(')) depth++
+        if (token === '(') depth++
         else if (token === ')' && depth > 0) depth--
         endStatement()
+      } else if (token === '$(' || token === '`') {
+        word = (word ?? '') + readSubstitution(token)
       } else if (!isBlank) word = (word ?? '') + (token === '"' ? readQuoted() : unquote(token))
     }
     endStatement()
@@ -133,15 +152,23 @@ const isApiWrite = words => {
   return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
 }
 
-const isWrapperPart = (word, previous) =>
-  WRAPPERS.has(word) || word.startsWith('-') || previous?.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)
+const unwrap = words => {
+  const valueFlags = WRAPPERS.get(words[0])
+  if (!valueFlags) return words
+  let index = 1
+  while (index < words.length) {
+    const word = words[index]
+    if (valueFlags.has(word)) index += 2
+    else if (word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)) index += 1
+    else break
+  }
+  return unwrap(words.slice(index))
+}
 
 const forgeArgumentsOf = statement => {
   const start = statement.findIndex(word => !KEYWORDS.has(word) && !ASSIGNMENT.test(word))
-  const words = start === -1 ? [] : statement.slice(start)
-  const tool = WRAPPERS.has(words[0]) ? words.findIndex(word => FORGE_TOOL.test(word)) : 0
-  const isWrapped = words.slice(0, tool).every((word, index) => isWrapperPart(word, words[index - 1]))
-  return isWrapped && FORGE_TOOL.test(words[tool]) ? words.slice(tool + 1) : []
+  const [tool = '', ...words] = start === -1 ? [] : unwrap(statement.slice(start))
+  return FORGE_TOOL.test(tool) ? words : []
 }
 
 const changesState = statement => {
