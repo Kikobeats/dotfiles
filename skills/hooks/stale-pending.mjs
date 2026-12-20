@@ -24,11 +24,26 @@ const OUTPUT_IS_THE_REPORT = /^Background command /
 const CLOSING_LINE = /^(?=.*(?:\/(?:pull|merge_requests|issues)\/\d+|[\w.-][#!]\d+))(?=.*\b(?:merged|closed)\b).*$|^\s*(?:merged|closed)\s*$/gim
 
 const KEYWORDS = new Set(['!', '{', 'command', 'do', 'elif', 'else', 'exec', 'if', 'nohup', 'then', 'until', 'while'])
-const WRAPPERS = new Set(['env', 'gtimeout', 'nice', 'stdbuf', 'sudo', 'time', 'timeout', 'xargs'])
+const TIMEOUT_VALUE_FLAGS = new Set(['-s', '--signal'])
+const WRAPPER_VALUE_FLAGS = new Map([
+  ['env', new Set(['-u', '-C', '--unset', '--chdir'])],
+  ['gtimeout', TIMEOUT_VALUE_FLAGS],
+  ['nice', new Set()],
+  ['stdbuf', new Set(['-i', '-o', '-e'])],
+  ['sudo', new Set(['-u', '-g', '--user', '--group'])],
+  ['time', new Set(['-o', '-f'])],
+  ['timeout', TIMEOUT_VALUE_FLAGS],
+  ['xargs', new Set(['-I', '-d', '-E', '-a'])]
+])
+const DURATION = /^\d+(?:\.\d+)?[smhd]?$/
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
 const ASSIGNMENT = /^[A-Za-z_]\w*=/
 const REPO_FLAGS = new Set(['-R', '--repo'])
+const API_VALUE_FLAGS = new Set([
+  '-X', '--method', '-f', '-F', '--field', '--raw-field', '--form', '--input', '-H', '--header', '--hostname',
+  '-q', '--jq', '-t', '--template', '-p', '--preview', '--cache', '--output'
+])
 const VERBS = {
   pr: new Set(['create', 'new', 'merge', 'close', 'reopen', 'revert']),
   mr: new Set(['create', 'new', 'for', 'merge', 'accept', 'close', 'reopen']),
@@ -42,41 +57,70 @@ const ITEM_PATH = /(?:^|\/)(?:pulls|merge_requests|issues)\/[^/?]+\/?(?:\?.*)?$/
 const STATE_FIELD = /(?:^(?:-f|-F|--field=|--raw-field=)?|[?&])state(?:_event)?=/
 
 const HEREDOC = /(?<!<)<<-?[ \t]*(?:\\|(['"]))?([A-Za-z_][\w-]*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2(?![\w-])/g
-const TOKEN = /'[^']*'|"[^"\\]*(?:\\[\s\S][^"\\]*)*"|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/g
+const CODE_TOKEN = /'[^']*'|\\[\s\S]|(?<![^\s;|&()`])#[^\n]*|\$\(|[;|&()\n`"]|[ \t]+|[^'"\\;|&()\n` \t$]+|[\s\S]/y
+const QUOTED_TOKEN = /[^"\\$`]+|\\[\s\S]|\$\(|[\s\S]/y
 const SEPARATOR = /^(?:\$\(|[;|&()\n`])$/
 const BLANK = /^(?:[ \t]+|\\\n)$/
-const SUBSTITUTION = /\\[\s\S]|\$\(([^()]*(?:\([^()]*(?:\([^()]*\)[^()]*)*\)[^()]*)*)(?:\)|"$)|`([^`\\]*(?:\\[\s\S][^`\\]*)*)`/g
 
 const unquote = token => {
   if (/^['"].*['"]$/s.test(token)) return token.slice(1, -1)
   return token.startsWith('\\') ? token.slice(1) : token
 }
 
-const substitutionsIn = quoted => [...quoted.matchAll(SUBSTITUTION)].map(([, dollar, backtick]) => dollar ?? backtick ?? '')
-
 const statementsOf = command => {
-  const statements = [[]]
-  let word = null
-  const endWord = () => {
-    if (word !== null) statements.at(-1).push(word)
-    word = null
+  const source = command.replace(HEREDOC, '$3')
+  const statements = []
+  let index = 0
+
+  const nextToken = pattern => {
+    pattern.lastIndex = index
+    const token = pattern.exec(source)?.[0]
+    index += token?.length ?? 0
+    return token
   }
-  for (const [token] of command.replace(HEREDOC, '$3').matchAll(TOKEN)) {
-    if (token.startsWith('#')) continue
-    if (BLANK.test(token)) endWord()
-    else if (SEPARATOR.test(token)) {
-      endWord()
-      statements.push([])
-    } else {
-      word = (word ?? '') + unquote(token)
-      if (token.startsWith('"')) statements.unshift(...substitutionsIn(token).flatMap(statementsOf))
+
+  const readQuoted = () => {
+    let text = ''
+    for (let token = nextToken(QUOTED_TOKEN); token !== undefined && token !== '"'; token = nextToken(QUOTED_TOKEN)) {
+      if (token === '$(') readCode(')')
+      else if (token === '`') readCode('`')
+      else text += token
     }
+    return text
   }
-  endWord()
+
+  const readCode = closer => {
+    let words = []
+    let word = null
+    let depth = 0
+    const endWord = () => {
+      if (word !== null) words.push(word)
+      word = null
+    }
+    const endStatement = () => {
+      endWord()
+      statements.push(words)
+      words = []
+    }
+    for (let token = nextToken(CODE_TOKEN); token !== undefined; token = nextToken(CODE_TOKEN)) {
+      if (token === closer && depth === 0) break
+      if (token.startsWith('#')) continue
+      if (BLANK.test(token)) endWord()
+      else if (SEPARATOR.test(token)) {
+        if (token.endsWith('(')) depth++
+        if (token === ')') depth--
+        endStatement()
+      } else word = (word ?? '') + (token === '"' ? readQuoted() : unquote(token))
+    }
+    endStatement()
+  }
+
+  readCode()
   return statements
 }
 
-const argumentsAfterFlags = words => words.filter((word, index) => !word.startsWith('-') && !REPO_FLAGS.has(words[index - 1]))
+const argumentsAfterFlags = (words, valueFlags) =>
+  words.filter((word, index) => !word.startsWith('-') && !valueFlags.has(words[index - 1]))
 
 const methodOf = words => {
   for (const [index, word] of words.entries()) {
@@ -86,23 +130,31 @@ const methodOf = words => {
   return words.some(word => BODY_FLAG.test(word)) ? 'POST' : 'GET'
 }
 
-const isApiWrite = words =>
-  WRITE_METHOD.test(methodOf(words) ?? '') &&
-  words.some(
-    word => COLLECTION_OR_MERGE_PATH.test(word) || (ITEM_PATH.test(word) && words.some(field => STATE_FIELD.test(field)))
+const isApiWrite = words => {
+  const [, endpoint] = argumentsAfterFlags(words, API_VALUE_FLAGS)
+  if (!WRITE_METHOD.test(methodOf(words) ?? '')) return false
+  return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
+}
+
+const unwrap = words => {
+  const valueFlags = WRAPPER_VALUE_FLAGS.get(words[0])
+  if (!valueFlags) return words
+  const start = words.findIndex(
+    (word, index) => index > 0 && !word.startsWith('-') && !valueFlags.has(words[index - 1]) && !ASSIGNMENT.test(word) && !DURATION.test(word)
   )
+  return start === -1 ? [] : unwrap(words.slice(start))
+}
 
 const forgeArgumentsOf = statement => {
   const start = statement.findIndex(word => !KEYWORDS.has(word) && !ASSIGNMENT.test(word))
-  const words = start === -1 ? [] : statement.slice(start)
-  const tool = WRAPPERS.has(words[0]) ? words.findIndex(word => FORGE_TOOL.test(word)) : 0
-  return FORGE_TOOL.test(words[tool] ?? '') ? words.slice(tool + 1) : []
+  const [tool = '', ...words] = start === -1 ? [] : unwrap(statement.slice(start))
+  return FORGE_TOOL.test(tool) ? words : []
 }
 
 const changesState = statement => {
   const words = forgeArgumentsOf(statement)
   if (words.some(word => NO_CHANGE_FLAGS.has(word))) return false
-  const [noun, verb] = argumentsAfterFlags(words)
+  const [noun, verb] = argumentsAfterFlags(words, REPO_FLAGS)
   return noun === 'api' ? isApiWrite(words) : Boolean(VERBS[noun]?.has(verb))
 }
 
@@ -223,11 +275,12 @@ const latestChangeSince = async (path, since) => {
         if (!isCandidate) continue
         const entry = parseEntry(line)
         for (const block of blocksOf(entry)) if (block.is_error === true) failed.add(block.tool_use_id)
+        const at = Date.parse(entry.timestamp)
+        if (!(at > since)) continue
         if (entry.isMeta || entry.attachment?.type?.startsWith('hook_')) {
           for (const [, id] of line.matchAll(/\[pending-stale ([\w-]+)\]/g)) raised.add(id)
         }
-        const at = Date.parse(entry.timestamp)
-        if (change || !(at > since)) continue
+        if (change) continue
         const id = await changeIn(entry, failed)
         if (id) change = { id, at }
       }

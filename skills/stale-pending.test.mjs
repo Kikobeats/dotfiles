@@ -174,7 +174,38 @@ const CHANGES = [
   'cat <<EOF && gh pr merge 7\nx\nEOF',
   'echo $#; gh pr merge 7',
   '\\gh pr merge 7',
-  '"gh" pr merge 7'
+  '"gh" pr merge 7',
+  'env; gh pr merge 7',
+  'x="$(cd "a" && gh pr create)"',
+  'x="$(cd "$d" && gh pr create --title "t (1)")"',
+  'x="`cd "a" && gh pr create`"',
+  'x="$((1+2))$(gh pr create)"',
+  'x="$( (cd a); gh pr create)"',
+  'timeout -s KILL 60 gh pr merge 7',
+  'timeout -k 5 1.5m gh pr merge 7',
+  'timeout --signal KILL --kill-after 5 60 gh pr merge 7',
+  'gtimeout -s 9 5 gh pr merge 7',
+  'env -u A -C /x gh pr merge 7',
+  'env --unset A --chdir /x gh pr merge 7',
+  'nice --adjustment 5 gh pr merge 7',
+  'stdbuf -i L -o L -e L gh pr merge 7',
+  'sudo -g wheel --user me --group wheel gh pr merge 7',
+  'time -o t.log -f %e gh pr merge 7',
+  'nohup timeout 5 env A=1 gh pr merge 7',
+  'echo 7 | xargs -n 1 -P 2 -L 1 -d , -E end -s 100 -a f gh pr close',
+  'gh api -H x repos/o/r/pulls -f title=a',
+  'gh api --header x repos/o/r/pulls -f title=a',
+  'gh api --hostname x repos/o/r/pulls -f title=a',
+  'gh api -q x repos/o/r/pulls -f title=a',
+  'gh api --jq x repos/o/r/pulls -f title=a',
+  'gh api -t x repos/o/r/pulls -f title=a',
+  'gh api --template x repos/o/r/pulls -f title=a',
+  'gh api -p x repos/o/r/pulls -f title=a',
+  'gh api --preview x repos/o/r/pulls -f title=a',
+  'gh api --cache x repos/o/r/pulls -f title=a',
+  'gh api --output x repos/o/r/pulls -f title=a',
+  'gh api -X POST -f title=a -F body=b --field c=d --raw-field e=f repos/o/r/pulls',
+  'glab api --form a=b --input f --method POST projects/1/issues'
 ]
 
 for (const command of CHANGES) {
@@ -212,6 +243,16 @@ const READS = [
   'cat <<\\EOF\ngh pr create\nEOF',
   "cat <<'END-OF'\ngh pr create\nEND-OF",
   'xargs grep -l pattern',
+  'echo "$( (date) ); gh pr create"',
+  'gh api -X PATCH repos/o/r/issues/3 -f title=a # not ?state=closed',
+  'timeout 60 echo gh pr merge 7',
+  'sudo -u me echo gh pr merge 7',
+  'xargs -I {} echo gh pr close {}',
+  'env grep gh pr merge f',
+  'timeout 60',
+  'gh api repos/o/r/issues/3/comments -f body=see/pulls',
+  'gh api -X POST repos/o/r/forks -H X-Ref:/issues',
+  'git commit -m "use $(echo x) then; gh pr merge 7"',
   'cat <<-EOF\n\tgh pr create\n\tEOF',
   'cat <<EOF\na\nEOFs\ngh pr create\nEOF',
   'gh api -X POST repos/o/r/forks # not repos/o/r/pulls',
@@ -259,6 +300,12 @@ test('a watch that repeats its report is one change, and another report from it 
   const repeated = [...monitorEvent(`${PR} MERGED`, 10), feedback(first.reason), ...monitorEvent(`${PR} MERGED`, 1)]
   assert.equal(session({ entries: repeated }), null)
   assert.ok(session({ entries: [...repeated, ...monitorEvent('o/r#8 merged', 0)] }))
+})
+
+test('a report repeated after the list was rewritten is raised again', () => {
+  const first = session({ entries: monitorEvent(`${PR} MERGED`, 20) })
+  const entries = [...monitorEvent(`${PR} MERGED`, 20), feedback(first.reason), ...monitorEvent(`${PR} MERGED`, 1)]
+  assert.ok(session({ entries, writtenMinutesAgo: 3 }))
 })
 
 test('the end of a monitor does not report its earlier events again', () => {

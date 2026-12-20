@@ -395,14 +395,13 @@ costs no more than a short one.
 
 It cannot see a change made another way: a script or alias that calls `gh`, `gh
 api graphql`, a state passed through `gh api --input`, `curl`, the web, or another
-session with no watch here. Behind a wrapper such as `sudo` or `xargs`, any later
-`gh` word is read as the command. A command
+session with no watch here. A command
 that fails after its `gh` call, such as `gh pr create && false`, is not counted.
 A watch that prints the same merged or closed line again after the list was
 rewritten asks for one more rewrite, since that line can also be a second close.
 
 `node skills/index.mjs` installs all of it. Running sessions pick them up when
-they restart. Run `cd skills && node --test stale-pending.test.mjs` to verify
+they restart. Run `node --test skills/stale-pending.test.mjs` to verify
 the hook, `claude plugin test mods/pending-panel` to verify the panel, and
 `node skills/pending.eval.mjs` to check when a session says it would write the
 list. The eval calls your local Claude Code, so it spends tokens.
