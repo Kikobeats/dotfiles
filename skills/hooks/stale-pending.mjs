@@ -39,7 +39,7 @@ const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[smhd]?$/i
-const ENV_STRING_WORD = /(?:[^\s"']|"[^"]*"|'[^']*')+/g
+const ENV_STRING_WORD = /(?:\\[\s\S]|[^\s"'\\]|"(?:\\[\s\S]|[^"\\])*"|'[^']*')+/g
 const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
 const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKkLlnNPSsVv')
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
