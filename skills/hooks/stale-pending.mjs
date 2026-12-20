@@ -37,6 +37,7 @@ const WRAPPERS = new Map([
 ])
 const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
+const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\d+(?:\.\d+)?[smhd]?$/
 const FORGE_TOOL = /(?:^|\/)(?:gh|glab)$/
 const NO_CHANGE_FLAGS = new Set(['--help', '-h', '--dry-run', '--web', '-w', '--disable-auto'])
@@ -152,13 +153,20 @@ const isApiWrite = words => {
   return COLLECTION_OR_MERGE_PATH.test(endpoint) || (ITEM_PATH.test(endpoint) && words.some(word => STATE_FIELD.test(word)))
 }
 
+const takesNextWord = (word, valueFlags) => {
+  if (valueFlags.has(word)) return true
+  if (!SHORT_FLAGS.test(word)) return false
+  const letters = [...word.slice(1)]
+  return letters.findIndex(letter => valueFlags.has(`-${letter}`)) === letters.length - 1
+}
+
 const unwrap = words => {
   const valueFlags = WRAPPERS.get(words[0])
   if (!valueFlags) return words
   let index = 1
   while (index < words.length) {
     const word = words[index]
-    if (valueFlags.has(word)) index += 2
+    if (takesNextWord(word, valueFlags)) index += 2
     else if (word.startsWith('-') || ASSIGNMENT.test(word) || DURATION.test(word)) index += 1
     else break
   }
