@@ -782,6 +782,48 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
+  test('a switch while the list is written shows nothing of it in the new chat, and it still opens on return', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    let switched = false
+    on('state.set', (_, e, next) => {
+      if (!switched && JSON.stringify(e).includes(`"openedSessions":["${CHAT}"]`)) {
+        switched = true
+        host.sessionId = OTHER_CHAT
+      }
+      return next(e)
+    })
+    host.save(fileOf(CHAT), '# ship the panel')
+    await start($)
+    await host.clock.advance(1)
+    expect(switched).toBe(true)
+    expect(host.opened).toBe(0)
+    expect(await shows($, /ship the panel/)).toBe(false)
+
+    host.sessionId = CHAT
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+    expect(await shows($, /ship the panel/)).toBe(true)
+  })
+
+  test('never keeps the no-prompt answer for a chat that switched away during the read', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+    host.save(fileOf(CHAT), '# loop-review r#7')
+    host.onRead = path => {
+      if (path !== TRANSCRIPT) return null
+      host.onRead = null
+      host.sessionId = OTHER_CHAT
+      return null
+    }
+    await start($)
+    await host.clock.advance(1)
+    expect(host.opened).toBe(0)
+
+    host.save(TRANSCRIPT, reviewTranscript())
+    host.sessionId = CHAT
+    await host.clock.advance(POLL_MS * 2)
+    expect(host.opened).toBe(0)
+  })
+
   test('never keeps the answer of a failed read for a chat that switched away during it', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     host.save(fileOf(CHAT), '# loop-review r#7')

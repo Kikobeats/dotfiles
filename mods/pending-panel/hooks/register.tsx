@@ -86,11 +86,6 @@ type SessionKind = 'review' | 'chat'
 
 const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? ''
 
-const kindOf = (transcriptHead: string): SessionKind => {
-  const prompt = firstPromptIn(transcriptHead)
-  return prompt !== null && REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
-}
-
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
@@ -98,11 +93,16 @@ const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>
   if (!transcriptPath) return 'chat'
   if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
   const head = await $.fs.read(transcriptPath, { offset: 0, length: TRANSCRIPT_HEAD_BYTES }).catch(() => null)
-  if (head === null) return 'chat'
-  const kind = kindOf(head)
+  const prompt = head === null ? null : firstPromptIn(head)
+  if (prompt === null) return 'chat'
+  const kind: SessionKind = REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
   known.set(sessionId, kind)
   return kind
 }
+
+const withoutOpened =
+  (sessionId: string) =>
+  (state: Pending): Pending => ({ ...state, openedSessions: state.openedSessions.filter(opened => opened !== sessionId) })
 
 const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, SessionKind>): Promise<Pending> => {
   const shown = await read($, list)
@@ -116,7 +116,12 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
     : pending
   if (isFirstList || !sameFile(shown, pending)) await update($, list, () => next)
-  if (autoOpen && isFirstList) await $.ui.open(PANE)
+  if (!autoOpen || !isFirstList) return next
+  if (pending.sessionId !== (await $.session.id())) {
+    await update($, list, withoutOpened(pending.sessionId))
+    return pending
+  }
+  await $.ui.open(PANE)
   return next
 }
 
@@ -169,6 +174,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
-    return hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const isCurrentChat = pending.sessionId === (await $.session.id())
+    return isCurrentChat && hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
   })
 }
