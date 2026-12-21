@@ -636,6 +636,16 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
+  test('reads a transcript at a Windows path', async ($, on) => {
+    const host = hostOf(on)
+    host.transcriptPath = 'C:\\Users\\kiko\\.claude\\projects\\repo\\chat-1.jsonl'
+    host.save(host.transcriptPath, SNAPSHOT + userLine('ship the panel'))
+    host.save(fileOf(CHAT), '# ship the panel')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
   test('opens as usual when the session keeps no transcript or it cannot be read', async ($, on) => {
     const host = hostOf(on)
     host.save(fileOf(CHAT), '# no transcript')
