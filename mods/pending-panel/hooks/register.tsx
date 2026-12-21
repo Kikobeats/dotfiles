@@ -86,14 +86,9 @@ type SessionKind = 'review' | 'chat'
 
 const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? ''
 
-const readTranscriptKind = async ($: EngineInterface, transcriptPath: string, sessionId: string): Promise<SessionKind | null> => {
-  if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
-  try {
-    const prompt = firstPromptIn(await $.fs.read(transcriptPath, { offset: 0, length: TRANSCRIPT_HEAD_BYTES }))
-    return prompt !== null && REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
-  } catch {
-    return 'chat'
-  }
+const kindOf = (transcriptHead: string): SessionKind => {
+  const prompt = firstPromptIn(transcriptHead)
+  return prompt !== null && REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
 }
 
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
@@ -101,8 +96,11 @@ const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>
   if (cached) return cached
   const { transcriptPath } = await $.session.info().catch(() => NO_TRANSCRIPT)
   if (!transcriptPath) return 'chat'
-  const kind = await readTranscriptKind($, transcriptPath, sessionId)
-  if (kind) known.set(sessionId, kind)
+  if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
+  const head = await $.fs.read(transcriptPath, { offset: 0, length: TRANSCRIPT_HEAD_BYTES }).catch(() => null)
+  if (head === null) return 'chat'
+  const kind = kindOf(head)
+  known.set(sessionId, kind)
   return kind
 }
 

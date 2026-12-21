@@ -768,6 +768,24 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
+  test('never keeps the answer of a failed read for a chat that switched away during it', async ($, on) => {
+    const host = withTranscript(on, reviewTranscript())
+    host.save(fileOf(CHAT), '# loop-review r#7')
+    host.onRead = path => {
+      if (path !== TRANSCRIPT) return null
+      host.onRead = null
+      host.sessionId = OTHER_CHAT
+      return { deny: `$.fs.read failed: EBUSY: ${path}` }
+    }
+    await start($)
+    await host.clock.advance(1)
+    expect(host.opened).toBe(0)
+
+    host.sessionId = CHAT
+    await host.clock.advance(POLL_MS * 2)
+    expect(host.opened).toBe(0)
+  })
+
   test('opens as usual when the session details cannot be read', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     host.onInfo = () => ({ deny: '$.session.info failed' })
