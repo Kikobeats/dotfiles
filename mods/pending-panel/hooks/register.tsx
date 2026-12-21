@@ -13,6 +13,8 @@ const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<\/comm
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
 const HUMAN_ORIGIN = 'human'
 
+const NO_TRANSCRIPT = { transcriptPath: '' } as const
+
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
 
@@ -97,7 +99,7 @@ const readTranscriptKind = async ($: EngineInterface, transcriptPath: string, se
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
-  const { transcriptPath } = await $.session.info()
+  const { transcriptPath } = await $.session.info().catch(() => NO_TRANSCRIPT)
   if (!transcriptPath) return 'chat'
   const kind = await readTranscriptKind($, transcriptPath, sessionId)
   if (kind) known.set(sessionId, kind)

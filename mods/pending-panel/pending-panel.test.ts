@@ -59,7 +59,7 @@ const hostOf = (on: On, env: Record<string, string> = { CLAUDE_CONFIG_DIR: CONFI
     denyRegister: null as string | null,
     openReply: { isPlaced: true } as OpenReply,
     onStat: null as ((path: string) => { deny: string } | null) | null,
-    onInfo: null as (() => void) | null,
+    onInfo: null as (() => { deny: string } | void) | null,
     onSessionId: null as (() => void) | null,
     onRead: null as ((path: string) => Promise<{ value: string } | { deny: string }> | { deny: string } | null) | null,
     clock: mock.clock(on),
@@ -80,7 +80,8 @@ const hostOf = (on: On, env: Record<string, string> = { CLAUDE_CONFIG_DIR: CONFI
     return { value: host.sessionId }
   })
   on('session.info', () => {
-    host.onInfo?.()
+    const override = host.onInfo?.()
+    if (override) return override
     return { value: { transcriptPath: host.transcriptPath } }
   })
   on('env.get', (_, e) => ({ value: env[e.name] }))
@@ -762,6 +763,15 @@ describe('in a review tab', () => {
     host.transcriptPath = 'C:\\Users\\kiko\\.claude\\projects\\repo\\chat-1.jsonl'
     host.save(host.transcriptPath, SNAPSHOT + userLine('ship the panel'))
     host.save(fileOf(CHAT), '# ship the panel')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
+  test('opens as usual when the session details cannot be read', async ($, on) => {
+    const host = withTranscript(on, reviewTranscript())
+    host.onInfo = () => ({ deny: '$.session.info failed' })
+    host.save(fileOf(CHAT), '# no details')
     await start($)
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
