@@ -87,12 +87,8 @@ const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? 
 const readTranscriptKind = async ($: EngineInterface, transcriptPath: string, sessionId: string): Promise<SessionKind | null> => {
   if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
   try {
-    const { size } = await $.fs.stat(transcriptPath)
-    const isWholeFile = size <= TRANSCRIPT_HEAD_BYTES
-    const head = await $.fs.read(transcriptPath, { offset: 0, length: Math.min(size, TRANSCRIPT_HEAD_BYTES) })
-    const prompt = firstPromptIn(head)
-    if (prompt !== null) return REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
-    return isWholeFile ? null : 'chat'
+    const prompt = firstPromptIn(await $.fs.read(transcriptPath, { offset: 0, length: TRANSCRIPT_HEAD_BYTES }))
+    return prompt !== null && REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
   } catch {
     return 'chat'
   }

@@ -9,6 +9,7 @@ const POLL_MS = 2000
 const EMPTY = /Nothing tracked in this chat yet/
 
 const TRANSCRIPT = '/projects/repo/chat-1.jsonl'
+const FOREIGN_TRANSCRIPT = '/projects/repo/elsewhere.jsonl'
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
 const REVIEW_URL = 'https://github.com/o/r/pull/7'
 
@@ -28,11 +29,6 @@ const QUOTED_REVIEW_TAGS = [
   `<command-message>loop-review</command-message>\n<command-args>${REVIEW_URL}</command-args>`,
   '<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>\nwhy did this skip?'
 ]
-const byteLengthOf = (text: string) => new TextEncoder().encode(text).byteLength
-const paddedTo = (bytes: number, prefix: string) => {
-  const empty = line({ type: 'system', content: '' })
-  return prefix + line({ type: 'system', content: 'x'.repeat(bytes - byteLengthOf(prefix) - byteLengthOf(empty)) })
-}
 
 type Entry = { text: string; mtimeMs: number; kind: 'file' | 'dir' | 'other' }
 type OpenReply = { isPlaced: true } | { isPlaced: false; reason: string } | { deny: string }
@@ -504,11 +500,12 @@ describe('in a review tab', () => {
   })
 
   test('opens an ordinary chat that was classified just before a switch, once it is back', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    host.transcriptPath = FOREIGN_TRANSCRIPT
     host.save(fileOf(CHAT), '# ship the panel')
     await start($)
     await host.clock.advance(1)
-    host.save(TRANSCRIPT, SNAPSHOT + CAVEAT + userLine('ship the panel'))
+    host.transcriptPath = TRANSCRIPT
     host.onRead = path => {
       if (path !== TRANSCRIPT) return null
       host.onRead = null
@@ -542,14 +539,23 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('waits for the first prompt before deciding, then opens an ordinary chat', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + CAVEAT)
-    host.save(fileOf(CHAT), '# early')
+  test('opens a chat whose transcript holds no text prompt, such as a first prompt that is only an image', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + CAVEAT + userLine([{ type: 'image', source: {} }]))
+    host.save(fileOf(CHAT), '# from a screenshot')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
+  test('checks again on every poll while the transcript belongs to another chat, then opens', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    host.transcriptPath = FOREIGN_TRANSCRIPT
+    host.save(fileOf(CHAT), '# ship the panel')
     await start($)
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(0)
 
-    host.save(TRANSCRIPT, SNAPSHOT + CAVEAT + userLine('ship the panel'))
+    host.transcriptPath = TRANSCRIPT
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
   })
@@ -585,7 +591,8 @@ describe('in a review tab', () => {
   })
 
   test('costs nothing extra per poll once decided, or while still undecided', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    host.transcriptPath = FOREIGN_TRANSCRIPT
     let stateWrites = 0
     let sessionIds = 0
     on('state.set', (_, e, next) => {
@@ -641,21 +648,6 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('waits on a transcript of exactly 256 KB with no prompt, and opens one a byte longer', async ($, on) => {
-    const exactlyTheHead = paddedTo(TRANSCRIPT_HEAD_BYTES, SNAPSHOT + CAVEAT)
-    expect(byteLengthOf(exactlyTheHead)).toBe(TRANSCRIPT_HEAD_BYTES)
-    const host = withTranscript(on, exactlyTheHead)
-    host.save(fileOf(CHAT), '# early')
-    await start($)
-    await host.clock.advance(POLL_MS)
-    expect(host.opened).toBe(0)
-
-    host.save(TRANSCRIPT, paddedTo(TRANSCRIPT_HEAD_BYTES + 1, SNAPSHOT + CAVEAT))
-    host.save(fileOf(CHAT), '# later')
-    await host.clock.advance(POLL_MS)
-    expect(host.opened).toBe(1)
-  })
-
   test('measures the transcript head in bytes, not characters', async ($, on) => {
     const accented = line({ type: 'system', content: 'é'.repeat(TRANSCRIPT_HEAD_BYTES / 2) })
     const host = withTranscript(on, SNAPSHOT + accented + REVIEW_LINE)
@@ -665,15 +657,16 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('does not open again by itself after /pending opened it before the first prompt', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+  test('does not open again by itself after /pending opened it before the chat was decided', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    host.transcriptPath = FOREIGN_TRANSCRIPT
     host.save(fileOf(CHAT), '# early')
     await start($)
     await host.clock.advance(POLL_MS)
     await $.command.run({ command: 'pending', args: '' })
     expect(host.opened).toBe(1)
 
-    host.save(TRANSCRIPT, SNAPSHOT + CAVEAT + userLine('ship the panel'))
+    host.transcriptPath = TRANSCRIPT
     host.save(fileOf(CHAT), '# ship the panel')
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
