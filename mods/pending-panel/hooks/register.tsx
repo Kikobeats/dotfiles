@@ -96,16 +96,12 @@ const readTranscriptKind = async ($: EngineInterface): Promise<SessionKind | nul
   }
 }
 
-const readSessionKind = async ($: EngineInterface, sessionId: string): Promise<SessionKind | null> => {
-  const kind = await readTranscriptKind($)
-  return (await $.session.id()) === sessionId ? kind : null
-}
-
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
-  const kind = await readSessionKind($, sessionId)
-  if (kind) known.set(sessionId, kind)
+  const kind = await readTranscriptKind($)
+  if (!kind || (await $.session.id()) !== sessionId) return null
+  known.set(sessionId, kind)
   return kind
 }
 
