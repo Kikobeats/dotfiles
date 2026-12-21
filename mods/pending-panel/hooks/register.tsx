@@ -92,7 +92,7 @@ const readTranscriptKind = async ($: EngineInterface): Promise<SessionKind | nul
     if (prompt !== null) return REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
     return isWholeFile ? null : 'chat'
   } catch {
-    return null
+    return 'chat'
   }
 }
 
@@ -109,9 +109,9 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   const shown = await read($, list)
   const pending = await readPending($, shown)
   if (autoOpen && sameFile(shown, pending)) return pending
-  if (pending.sessionId !== (await $.session.id())) return shown
   const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
   const isFirstList = isUnopened && (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
+  if (pending.sessionId !== (await $.session.id())) return shown
   const next: Pending = isFirstList
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
     : pending

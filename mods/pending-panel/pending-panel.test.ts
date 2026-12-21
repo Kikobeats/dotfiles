@@ -594,8 +594,9 @@ describe('in a review tab', () => {
       host.transcriptPath = ordinary
     }
     await start($)
-    await host.clock.advance(POLL_MS)
+    await host.clock.advance(1)
     expect(host.opened).toBe(0)
+    expect(await shows($, /loop-review r#7/)).toBe(false)
 
     host.sessionId = CHAT
     host.transcriptPath = TRANSCRIPT
@@ -604,7 +605,7 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
   })
 
-  test('opens when the session keeps no transcript, and waits while it cannot be read', async ($, on) => {
+  test('opens as usual when the session keeps no transcript or it cannot be read', async ($, on) => {
     const host = hostOf(on)
     host.save(fileOf(CHAT), '# no transcript')
     await start($)
@@ -615,7 +616,7 @@ describe('in a review tab', () => {
     host.transcriptPath = '/projects/repo/missing.jsonl'
     host.save(fileOf(OTHER_CHAT), '# unreadable')
     await host.clock.advance(POLL_MS)
-    expect(host.opened).toBe(1)
+    expect(host.opened).toBe(2)
   })
 })
 
