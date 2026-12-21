@@ -39,6 +39,7 @@ const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[smhd]?$/i
+const ENV_QUOTED_PART = /"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'/g
 const ENV_STRING_WORD = /(?:\\[\s\S]|[^\s"'\\]|"(?:\\[\s\S]|[^"\\])*"|'[^']*')+/g
 const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
 const SUDO_BOOLEAN_FLAGS = new Set('AbBEeHiKkLlnNPSsVv')
@@ -110,7 +111,7 @@ const statementsOf = command => {
     const endWord = () => {
       if (word !== null) {
         if (atCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
-        atCommandPosition = atCommandPosition && keepsCommandPosition(word)
+        atCommandPosition = (atCommandPosition && keepsCommandPosition(word)) || (word === '{' && words[0] === 'function')
         words.push(word)
       }
       word = null
@@ -174,6 +175,11 @@ const editsFiles = word => {
   return booleans.includes('e')
 }
 
+const splitEnvString = text =>
+  (text.match(ENV_STRING_WORD) ?? []).map(word =>
+    word.replace(ENV_QUOTED_PART, (_, double, single) => double ?? single)
+  )
+
 const unwrap = words => {
   const valueFlags = WRAPPERS.get(words[0])
   if (!valueFlags) return words
@@ -184,7 +190,7 @@ const unwrap = words => {
     if (splitString) {
       const [, glued] = splitString
       const [command, rest] = glued ? [glued, words.slice(index + 1)] : [words[index + 1] ?? '', words.slice(index + 2)]
-      return unwrap(['env', ...command.match(ENV_STRING_WORD) ?? [], ...rest])
+      return unwrap(['env', ...splitEnvString(command), ...rest])
     }
     if (words[0] === 'sudo' && editsFiles(word)) return []
     if (takesNextWord(word, valueFlags)) index += 2
