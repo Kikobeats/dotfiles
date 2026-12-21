@@ -330,6 +330,7 @@ const READS = [
   'echo "$(echo function { case); gh pr create"',
   'echo "$(function f case a in b) true;; esac); gh pr create"',
   'echo "$(function f case a in b) gh pr create"',
+  'echo "$(function f x { case a in b) gh pr create"',
   'echo "$(echo if -n case); gh pr create"',
   'echo "$(echo ! case); gh pr create"',
   'echo "$(echo time case); gh pr create"',
