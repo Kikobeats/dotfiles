@@ -111,7 +111,7 @@ const statementsOf = command => {
     const endWord = () => {
       if (word !== null) {
         if (atCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
-        atCommandPosition = (atCommandPosition && keepsCommandPosition(word)) || (word === '{' && words.length === 2 && words[0] === 'function')
+        atCommandPosition = (atCommandPosition && keepsCommandPosition(word)) || (word === '{' && words[0] === 'function' && !words.includes('{'))
         words.push(word)
       }
       word = null
