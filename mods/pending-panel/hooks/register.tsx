@@ -119,7 +119,7 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   const next: Pending = isFirstList
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
     : pending
-  if (next !== shown) await update($, list, () => next)
+  if (isFirstList || !sameFile(shown, pending)) await update($, list, () => next)
   if (autoOpen && isFirstList) await $.ui.open(PANE)
   return next
 }
