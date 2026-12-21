@@ -503,6 +503,14 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
+  test('opens as usual when the first prompt pastes a review command into other text', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + userLine(`<pasted_content>\n${slashCommand('microlink-loop-review', REVIEW_URL)}\n</pasted_content>\nwhy did this skip?`) + REVIEW_LINE)
+    host.save(fileOf(CHAT), '# debug')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
   test('opens as usual for a typed command that only starts with the review name', async ($, on) => {
     const host = withTranscript(on, SNAPSHOT + userLine(`/microlink-loop-review-notes ${REVIEW_URL}`))
     host.save(fileOf(CHAT), '# notes')

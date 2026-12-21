@@ -588,6 +588,11 @@ test('a typed command that only starts with the review name is held to the rule'
   }
 })
 
+test('a first prompt that pastes a review command into other text is held to the rule', () => {
+  const pasted = prompt(`<pasted_content>\n<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>\n</pasted_content>\nwhy?`)
+  assert.ok(session({ transcript: [pasted, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
 test('the pending panel tells a review session by the same rule', () => {
   const ruleOf = path => readFileSync(path, 'utf8').match(/^const (?:REVIEW|PREAMBLE)_PROMPT = .*$/gm)
   const hook = ruleOf(HOOK)

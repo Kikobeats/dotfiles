@@ -9,7 +9,7 @@ const POLL_MS = 2000
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
-const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review(?:\s|$)/
+const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<|\/(?:microlink-)?loop-review(?:\s|$))/
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
