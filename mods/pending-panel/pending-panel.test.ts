@@ -488,6 +488,41 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
   })
 
+  test('/pending records the open, so a reload that cannot tell the tab apart keeps it closed', async ($, on) => {
+    const host = withTranscript(on, reviewTranscript())
+    const written: string[] = []
+    on('state.set', (_, e, next) => {
+      written.push(JSON.stringify(e))
+      return next(e)
+    })
+    host.save(fileOf(CHAT), '# loop-review r#7')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    written.length = 0
+    await $.command.run({ command: 'pending', args: '' })
+    expect(written.some(entry => entry.includes(`"openedSessions":["${CHAT}"]`))).toBe(true)
+  })
+
+  test('opens an ordinary chat that was classified just before a switch, once it is back', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+    host.save(fileOf(CHAT), '# ship the panel')
+    await start($)
+    await host.clock.advance(1)
+    host.save(TRANSCRIPT, SNAPSHOT + CAVEAT + userLine('ship the panel'))
+    host.onRead = path => {
+      if (path !== TRANSCRIPT) return null
+      host.onRead = null
+      host.sessionId = OTHER_CHAT
+      return null
+    }
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(0)
+
+    host.sessionId = CHAT
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
   test('still opens when Kiko asks with /pending', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     host.save(fileOf(CHAT), '# loop-review r#7')
