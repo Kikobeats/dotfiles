@@ -783,25 +783,45 @@ describe('in a review tab', () => {
   })
 
   test('a switch while the list is written shows nothing of it in the new chat, and it still opens on return', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    const host = hostOf(on)
+    const otherTranscript = '/projects/repo/chat-2.jsonl'
+    const toOther = () => {
+      host.sessionId = OTHER_CHAT
+      host.transcriptPath = otherTranscript
+    }
+    host.save(otherTranscript, SNAPSHOT + userLine('fix the band'))
+    host.save(TRANSCRIPT, SNAPSHOT + userLine('ship the panel'))
+    host.save(fileOf(OTHER_CHAT), '# fix the band')
+    host.save(fileOf(CHAT), '# ship the panel')
+    let isArmed = false
     let switched = false
     on('state.set', (_, e, next) => {
-      if (!switched && JSON.stringify(e).includes(`"openedSessions":["${CHAT}"]`)) {
+      if (isArmed && !switched && new RegExp(`"openedSessions":\\[[^\\]]*"${CHAT}"`).test(JSON.stringify(e))) {
         switched = true
-        host.sessionId = OTHER_CHAT
+        toOther()
       }
       return next(e)
     })
-    host.save(fileOf(CHAT), '# ship the panel')
+    toOther()
     await start($)
-    await host.clock.advance(1)
-    expect(switched).toBe(true)
-    expect(host.opened).toBe(0)
-    expect(await shows($, /ship the panel/)).toBe(false)
-
-    host.sessionId = CHAT
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
+
+    isArmed = true
+    host.sessionId = CHAT
+    host.transcriptPath = TRANSCRIPT
+    await host.clock.advance(POLL_MS)
+    expect(switched).toBe(true)
+    expect(host.opened).toBe(1)
+    expect(await shows($, /ship the panel/)).toBe(false)
+
+    await host.clock.advance(POLL_MS * 2)
+    expect(host.opened).toBe(1)
+
+    host.sessionId = CHAT
+    host.transcriptPath = TRANSCRIPT
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(2)
     expect(await shows($, /ship the panel/)).toBe(true)
   })
 
