@@ -546,8 +546,9 @@ describe('in a review tab', () => {
   })
 
   test('waits on a transcript of exactly 256 KB with no prompt, and opens one a byte longer', async ($, on) => {
-    const host = withTranscript(on, paddedTo(TRANSCRIPT_HEAD_BYTES, SNAPSHOT + CAVEAT))
-    expect(byteLengthOf(paddedTo(TRANSCRIPT_HEAD_BYTES, SNAPSHOT + CAVEAT))).toBe(TRANSCRIPT_HEAD_BYTES)
+    const exactlyTheHead = paddedTo(TRANSCRIPT_HEAD_BYTES, SNAPSHOT + CAVEAT)
+    expect(byteLengthOf(exactlyTheHead)).toBe(TRANSCRIPT_HEAD_BYTES)
+    const host = withTranscript(on, exactlyTheHead)
     host.save(fileOf(CHAT), '# early')
     await start($)
     await host.clock.advance(POLL_MS)
