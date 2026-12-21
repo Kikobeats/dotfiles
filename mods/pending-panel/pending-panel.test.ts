@@ -760,10 +760,24 @@ describe('in a review tab', () => {
 
   test('reads a transcript at a Windows path', async ($, on) => {
     const host = hostOf(on)
-    host.transcriptPath = 'C:\\Users\\kiko\\.claude\\projects\\repo\\chat-1.jsonl'
-    host.save(host.transcriptPath, SNAPSHOT + userLine('ship the panel'))
+    const windowsTranscriptOf = (sessionId: string) => `C:\\Users\\kiko\\.claude\\projects\\repo\\${sessionId}.jsonl`
+    const served = new Map([
+      [`\\${CHAT}.jsonl`, SNAPSHOT + userLine('ship the panel')],
+      [`\\${OTHER_CHAT}.jsonl`, reviewTranscript()]
+    ])
+    host.onRead = path => {
+      const name = [...served.keys()].find(key => path.endsWith(key))
+      return name === undefined ? null : { value: served.get(name) ?? '' }
+    }
+    host.transcriptPath = windowsTranscriptOf(CHAT)
     host.save(fileOf(CHAT), '# ship the panel')
     await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+
+    host.sessionId = OTHER_CHAT
+    host.transcriptPath = windowsTranscriptOf(OTHER_CHAT)
+    host.save(fileOf(OTHER_CHAT), '# loop-review r#7')
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
   })
