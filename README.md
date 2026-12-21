@@ -130,6 +130,11 @@ the background, next to the tab you ran it from, so you stay where you are typin
 /review-claude <pr url>         # a pull request by URL, also of another repo open in Orca
 ```
 
+A Claude review always runs on Sonnet at medium effort
+(`CLAUDE_REVIEW_FLAGS` in `mods/orca-tabs/scripts/review/lib.mjs`). It does
+not follow the default that the last `/model` in any chat saved to
+`~/.claude/settings.json`.
+
 They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
 script with `node` and shows the script's last line as the answer, marked for

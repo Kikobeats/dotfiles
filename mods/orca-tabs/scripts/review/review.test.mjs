@@ -735,7 +735,7 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
 test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
   const quote = quoteFor(userInfo().shell)
   for (const [agent, commandOf] of [
-    ['claude', () => 'claude --dangerously-skip-permissions --'],
+    ['claude', () => 'claude --dangerously-skip-permissions --model sonnet --effort medium --'],
     ['grok', () => 'grok --permission-mode bypassPermissions --'],
     ['gemini', tree => {
       const real = realpathSync(tree)
