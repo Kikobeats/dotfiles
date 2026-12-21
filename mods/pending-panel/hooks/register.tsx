@@ -9,8 +9,8 @@ const POLL_MS = 2000
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
-const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review\b/
-const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>)/
+const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review(?:\s|$)/
+const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
@@ -79,19 +79,16 @@ const firstPromptIn = (head: string): string | null => {
   return null
 }
 
-const completeLinesOf = (head: string, isWholeFile: boolean): string =>
-  isWholeFile ? head : head.slice(0, head.lastIndexOf('\n') + 1)
-
 type SessionKind = 'review' | 'chat'
 
-const readSessionKind = async ($: EngineInterface): Promise<SessionKind | null> => {
+const readTranscriptKind = async ($: EngineInterface): Promise<SessionKind | null> => {
   const { transcriptPath } = await $.session.info()
   if (!transcriptPath) return 'chat'
   try {
     const { size } = await $.fs.stat(transcriptPath)
     const isWholeFile = size <= TRANSCRIPT_HEAD_BYTES
     const head = await $.fs.read(transcriptPath, { offset: 0, length: Math.min(size, TRANSCRIPT_HEAD_BYTES) })
-    const prompt = firstPromptIn(completeLinesOf(head, isWholeFile))
+    const prompt = firstPromptIn(head)
     if (prompt !== null) return REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
     return isWholeFile ? null : 'chat'
   } catch {
@@ -99,10 +96,15 @@ const readSessionKind = async ($: EngineInterface): Promise<SessionKind | null> 
   }
 }
 
+const readSessionKind = async ($: EngineInterface, sessionId: string): Promise<SessionKind | null> => {
+  const kind = await readTranscriptKind($)
+  return (await $.session.id()) === sessionId ? kind : null
+}
+
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
-  const kind = await readSessionKind($)
+  const kind = await readSessionKind($, sessionId)
   if (kind) known.set(sessionId, kind)
   return kind
 }
@@ -110,12 +112,10 @@ const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>
 const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, SessionKind>): Promise<Pending> => {
   const shown = await read($, list)
   const pending = await readPending($, shown)
-  if (sameFile(shown, pending)) return pending
+  const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
+  if (sameFile(shown, pending) && (autoOpen || !isUnopened)) return pending
   if (pending.sessionId !== (await $.session.id())) return shown
-  const isFirstList =
-    hasContent(pending) &&
-    !shown.openedSessions.includes(pending.sessionId) &&
-    (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
+  const isFirstList = isUnopened && (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
   const next: Pending = isFirstList
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
     : pending

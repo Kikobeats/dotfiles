@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOOKS_DIR } from './hooks.mjs'
@@ -571,6 +571,28 @@ test('a review typed as text is silent, whatever bookkeeping entries came first'
     const transcript = [...bookkeeping, prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
     assert.equal(session({ transcript }), null, typed)
   }
+})
+
+test('a review session stays silent after shell commands and task notices before the review', () => {
+  const review = prompt(`<command-message>microlink-loop-review</command-message>\n<command-name>/microlink-loop-review</command-name>\n<command-args>${PR}</command-args>`)
+  for (const preamble of ['<bash-input>git status</bash-input>', '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>', '<task-notification>done</task-notification>']) {
+    const transcript = [prompt(preamble), review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.equal(session({ transcript }), null, preamble)
+  }
+})
+
+test('a typed command that only starts with the review name is held to the rule', () => {
+  for (const typed of [`/microlink-loop-review-notes ${PR}`, `/loop-reviewer ${PR}`]) {
+    const transcript = [prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.ok(session({ transcript }), typed)
+  }
+})
+
+test('the pending panel tells a review session by the same rule', () => {
+  const ruleOf = path => readFileSync(path, 'utf8').match(/^const (?:REVIEW|PREAMBLE)_PROMPT = .*$/gm)
+  const hook = ruleOf(HOOK)
+  assert.equal(hook.length, 2)
+  assert.deepEqual(ruleOf(join(HOOKS_DIR, '..', '..', 'mods', 'pending-panel', 'hooks', 'register.tsx')), hook)
 })
 
 test('a working session that runs a review later is still held to the rule', () => {
