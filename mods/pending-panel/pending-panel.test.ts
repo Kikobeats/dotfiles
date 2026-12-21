@@ -605,6 +605,37 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
   })
 
+  test('never judges a chat by another transcript, even when the chat comes back during the read', async ($, on) => {
+    const host = withTranscript(on, reviewTranscript())
+    const ordinary = '/projects/repo/chat-2.jsonl'
+    host.save(ordinary, SNAPSHOT + userLine('ship the panel'))
+    host.save(fileOf(CHAT), '# loop-review r#7')
+    host.onInfo = () => {
+      host.onInfo = null
+      host.sessionId = OTHER_CHAT
+      host.transcriptPath = ordinary
+      host.onStat = path => {
+        if (path !== ordinary) return null
+        host.onStat = null
+        host.sessionId = CHAT
+        host.transcriptPath = TRANSCRIPT
+        return null
+      }
+    }
+    await start($)
+    await host.clock.advance(POLL_MS * 3)
+    expect(host.opened).toBe(0)
+  })
+
+  test('takes a prompt from a person as a prompt, whatever text it starts with', async ($, on) => {
+    const typed = userLine('<bash-input>npm test</bash-input> fails, why?', { origin: { kind: 'human' } })
+    const host = withTranscript(on, SNAPSHOT + typed + REVIEW_LINE)
+    host.save(fileOf(CHAT), '# npm test')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
   test('opens as usual when the session keeps no transcript or it cannot be read', async ($, on) => {
     const host = hostOf(on)
     host.save(fileOf(CHAT), '# no transcript')
@@ -613,7 +644,7 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
 
     host.sessionId = OTHER_CHAT
-    host.transcriptPath = '/projects/repo/missing.jsonl'
+    host.transcriptPath = '/projects/repo/chat-2.jsonl'
     host.save(fileOf(OTHER_CHAT), '# unreadable')
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(2)

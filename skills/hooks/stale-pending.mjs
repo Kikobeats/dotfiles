@@ -17,6 +17,7 @@ const HINTS = [BASH_CALL, NOTIFICATION, FAILED_RESULT, MARKER]
 const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
 const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<|\/(?:microlink-)?loop-review(?:\s|$))/
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
+const HUMAN_ORIGIN = 'human'
 const HEADLESS_ENTRYPOINT = /^sdk/
 const SUMMARY = /<summary>([\s\S]*?)<\/summary>/
 const WATCH_SUMMARY = /^(?:Background command|Monitor) /
@@ -368,7 +369,7 @@ const isSilentSession = async path => {
     for (const [line] of head.matchAll(/^.*"type":"user".*$/gm)) {
       const entry = parseEntry(line)
       const text = textOf(entry)
-      if (entry.type !== 'user' || entry.isMeta || !text || PREAMBLE_PROMPT.test(text)) continue
+      if (entry.type !== 'user' || entry.isMeta || !text || (entry.origin?.kind !== HUMAN_ORIGIN && PREAMBLE_PROMPT.test(text))) continue
       return REVIEW_PROMPT.test(text)
     }
     return false

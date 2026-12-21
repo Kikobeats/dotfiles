@@ -582,6 +582,12 @@ test('a review session stays silent after shell commands and task notices before
   }
 })
 
+test('a first prompt from a person counts, whatever text it starts with', () => {
+  const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
+  const typed = prompt('<task-notification>done</task-notification> what does this mean?', { origin: { kind: 'human' } })
+  assert.ok(session({ transcript: [typed, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
 test('a typed command that only starts with the review name is held to the rule', () => {
   for (const typed of [`/microlink-loop-review-notes ${PR}`, `/loop-reviewer ${PR}`]) {
     const transcript = [prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
@@ -595,9 +601,9 @@ test('a first prompt that pastes a review command into other text is held to the
 })
 
 test('the pending panel tells a review session by the same rule', () => {
-  const ruleOf = path => readFileSync(path, 'utf8').match(/^const (?:REVIEW|PREAMBLE)_PROMPT = .*$/gm)
+  const ruleOf = path => readFileSync(path, 'utf8').match(/^const (?:REVIEW_PROMPT|PREAMBLE_PROMPT|HUMAN_ORIGIN) = .*$/gm)
   const hook = ruleOf(HOOK)
-  assert.equal(hook.length, 2)
+  assert.equal(hook.length, 3)
   assert.deepEqual(ruleOf(join(HOOKS_DIR, '..', '..', 'mods', 'pending-panel', 'hooks', 'register.tsx')), hook)
 })
 

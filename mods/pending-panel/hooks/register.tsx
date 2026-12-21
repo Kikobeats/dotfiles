@@ -11,6 +11,7 @@ const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
 const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<|\/(?:microlink-)?loop-review(?:\s|$))/
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
+const HUMAN_ORIGIN = 'human'
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
@@ -52,7 +53,7 @@ const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending>
   }
 }
 
-type TranscriptEntry = { type?: string; isMeta?: boolean; message?: { content?: unknown } }
+type TranscriptEntry = { type?: string; isMeta?: boolean; origin?: { kind?: string }; message?: { content?: unknown } }
 
 const parseEntry = (line: string): TranscriptEntry => {
   try {
@@ -73,7 +74,7 @@ const firstPromptIn = (head: string): string | null => {
   for (const line of head.split('\n')) {
     const entry = parseEntry(line)
     const text = promptTextOf(entry)
-    if (entry.type !== 'user' || entry.isMeta || !text || PREAMBLE_PROMPT.test(text)) continue
+    if (entry.type !== 'user' || entry.isMeta || !text || (entry.origin?.kind !== HUMAN_ORIGIN && PREAMBLE_PROMPT.test(text))) continue
     return text
   }
   return null
@@ -81,9 +82,12 @@ const firstPromptIn = (head: string): string | null => {
 
 type SessionKind = 'review' | 'chat'
 
-const readTranscriptKind = async ($: EngineInterface): Promise<SessionKind | null> => {
+const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? ''
+
+const readTranscriptKind = async ($: EngineInterface, sessionId: string): Promise<SessionKind | null> => {
   const { transcriptPath } = await $.session.info()
   if (!transcriptPath) return 'chat'
+  if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
   try {
     const { size } = await $.fs.stat(transcriptPath)
     const isWholeFile = size <= TRANSCRIPT_HEAD_BYTES
@@ -99,9 +103,8 @@ const readTranscriptKind = async ($: EngineInterface): Promise<SessionKind | nul
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
-  const kind = await readTranscriptKind($)
-  if (!kind || (await $.session.id()) !== sessionId) return null
-  known.set(sessionId, kind)
+  const kind = await readTranscriptKind($, sessionId)
+  if (kind) known.set(sessionId, kind)
   return kind
 }
 
