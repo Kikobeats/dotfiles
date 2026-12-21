@@ -568,7 +568,7 @@ test('a review typed as text is silent, whatever bookkeeping entries came first'
     result(),
     { ...result(), message: { content: [...result('toolu_2').message.content, ...result('toolu_3').message.content] } }
   ]
-  for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`]) {
+  for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`, '/loop-review']) {
     const transcript = [...bookkeeping, prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
     assert.equal(session({ transcript }), null, typed)
   }
