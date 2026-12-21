@@ -238,7 +238,7 @@ const blocksOf = ({ message }) => (Array.isArray(message?.content) ? message.con
 const textOf = ({ message }) =>
   typeof message?.content === 'string'
     ? message.content
-    : blocksOf({ message }).map(block => block.text ?? '').join('\n')
+    : blocksOf({ message }).flatMap(block => (typeof block?.text === 'string' ? [block.text] : [])).join('\n')
 
 const readRange = async (file, start, length) => {
   const buffer = Buffer.alloc(length)

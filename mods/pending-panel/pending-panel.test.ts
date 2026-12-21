@@ -524,6 +524,7 @@ describe('in a review tab', () => {
       line({ type: 'progress', message: { content: 'hello' } }) +
       userLine('hello', { isMeta: true }) +
       userLine([{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'out' }]) +
+      userLine([{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'out' }, { type: 'tool_result', tool_use_id: 'toolu_3', content: 'out' }]) +
       userLine('<command-name>/model</command-name>\n<command-message>model</command-message>\n<command-args></command-args>') +
       userLine('<local-command-stdout>Set model to opus</local-command-stdout>') +
       userLine('<bash-input>git status</bash-input>') +

@@ -66,7 +66,7 @@ const promptTextOf = ({ message }: TranscriptEntry): string => {
   const content = message?.content
   if (typeof content === 'string') return content
   if (!Array.isArray(content)) return ''
-  return content.map(block => (typeof block?.text === 'string' ? block.text : '')).join('\n')
+  return content.flatMap(block => (typeof block?.text === 'string' ? [block.text] : [])).join('\n')
 }
 
 const firstPromptIn = (head: string): string | null => {
@@ -112,9 +112,9 @@ const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>
 const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, SessionKind>): Promise<Pending> => {
   const shown = await read($, list)
   const pending = await readPending($, shown)
-  const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
-  if (sameFile(shown, pending) && (autoOpen || !isUnopened)) return pending
+  if (autoOpen && sameFile(shown, pending)) return pending
   if (pending.sessionId !== (await $.session.id())) return shown
+  const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
   const isFirstList = isUnopened && (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
   const next: Pending = isFirstList
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }

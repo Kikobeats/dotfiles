@@ -565,7 +565,8 @@ test('a review typed as text is silent, whatever bookkeeping entries came first'
     prompt('<command-name>/goal</command-name>', { isMeta: true }),
     prompt('hello', { isMeta: true }),
     { type: 'progress', data: { type: 'user' }, message: { content: 'hello' } },
-    result()
+    result(),
+    { ...result(), message: { content: [...result('toolu_2').message.content, ...result('toolu_3').message.content] } }
   ]
   for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`]) {
     const transcript = [...bookkeeping, prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
