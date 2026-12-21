@@ -202,6 +202,8 @@ const CHANGES = [
   'timeout 1e2 gh pr close 7',
   "env -S '# note' gh pr close 7",
   "env -S 'A=x#y gh pr close 7'",
+  "env -S '-C \"#dir\" gh pr close 7'",
+  "env -S \"-C '#dir' gh pr close 7\"",
   'url="$(\'x\'; function f { case a in a) gh pr create;; esac; }; f)"',
   "env -S 'gh pr close 7 # note'",
   "env -S 'A=1 # note' gh pr close 7",

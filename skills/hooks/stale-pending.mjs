@@ -184,11 +184,10 @@ const editsFiles = word => {
 }
 
 const splitEnvString = text => {
-  const words = (text.match(ENV_STRING_WORD) ?? []).map(word =>
-    word.replace(ENV_QUOTED_PART, (_, double, single) => double ?? single)
-  )
-  const commentAt = words.findIndex(word => word.startsWith('#'))
-  return commentAt === -1 ? words : words.slice(0, commentAt)
+  const rawWords = text.match(ENV_STRING_WORD) ?? []
+  const commentAt = rawWords.findIndex(word => word.startsWith('#'))
+  const words = commentAt === -1 ? rawWords : rawWords.slice(0, commentAt)
+  return words.map(word => word.replace(ENV_QUOTED_PART, (_, double, single) => double ?? single))
 }
 
 const unwrap = words => {
