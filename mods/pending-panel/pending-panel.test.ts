@@ -627,6 +627,25 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
   })
 
+  test('never keeps the answer for a chat that switched to one with no transcript during the check', async ($, on) => {
+    const host = withTranscript(on, reviewTranscript())
+    host.save(fileOf(CHAT), '# loop-review r#7')
+    host.onInfo = () => {
+      host.onInfo = null
+      host.sessionId = OTHER_CHAT
+      host.transcriptPath = ''
+    }
+    await start($)
+    await host.clock.advance(1)
+    expect(host.opened).toBe(0)
+
+    host.sessionId = CHAT
+    host.transcriptPath = TRANSCRIPT
+    host.save(fileOf(CHAT), '# loop-review r#7, round 2')
+    await host.clock.advance(POLL_MS * 2)
+    expect(host.opened).toBe(0)
+  })
+
   test('takes a prompt from a person as a prompt, whatever text it starts with', async ($, on) => {
     const typed = userLine('<bash-input>npm test</bash-input> fails, why?', { origin: { kind: 'human' } })
     const host = withTranscript(on, SNAPSHOT + typed + REVIEW_LINE)

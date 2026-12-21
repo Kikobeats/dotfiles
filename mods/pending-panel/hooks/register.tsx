@@ -84,9 +84,7 @@ type SessionKind = 'review' | 'chat'
 
 const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? ''
 
-const readTranscriptKind = async ($: EngineInterface, sessionId: string): Promise<SessionKind | null> => {
-  const { transcriptPath } = await $.session.info()
-  if (!transcriptPath) return 'chat'
+const readTranscriptKind = async ($: EngineInterface, transcriptPath: string, sessionId: string): Promise<SessionKind | null> => {
   if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
   try {
     const { size } = await $.fs.stat(transcriptPath)
@@ -103,7 +101,9 @@ const readTranscriptKind = async ($: EngineInterface, sessionId: string): Promis
 const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
   const cached = known.get(sessionId)
   if (cached) return cached
-  const kind = await readTranscriptKind($, sessionId)
+  const { transcriptPath } = await $.session.info()
+  if (!transcriptPath) return 'chat'
+  const kind = await readTranscriptKind($, transcriptPath, sessionId)
   if (kind) known.set(sessionId, kind)
   return kind
 }
