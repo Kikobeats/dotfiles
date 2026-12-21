@@ -41,12 +41,24 @@ test('a number or branch is passed to gh or glab, a url is checked against the c
 
 test('the review is the prompt typed by hand, in a terminal tab of the chosen agent that leaves the focus where it was', () => {
   assert.equal(reviewPrompt(GITLAB), `/microlink-loop-review ${GITLAB}`)
-  for (const [agent, orcaAgent] of [['claude', 'claude'], ['grok', 'grok'], ['gemini', 'antigravity']]) {
+  for (const [agent, orcaAgent] of [['grok', 'grok'], ['gemini', 'antigravity']]) {
     assert.deepEqual(launchArgs({ agent, url: GITLAB, tree: '/t' }), [
       'agent', 'launch', '--agent', orcaAgent, '--worktree', 'path:/t',
       '--prompt', `/microlink-loop-review ${GITLAB}`, '--surface', 'terminal', '--json'
     ])
   }
+})
+
+test('a claude review runs on sonnet at medium effort whatever /model last saved as the default', () => {
+  assert.deepEqual(launchArgs({ agent: 'claude', url: GITLAB, tree: '/t' }), [
+    'agent', 'launch', '--agent', 'claude', '--worktree', 'path:/t',
+    '--prompt', `/microlink-loop-review ${GITLAB}`, '--model', 'sonnet', '--effort', 'medium', '--surface', 'terminal', '--json'
+  ])
+  const nextToCaller = launchArgs({ agent: 'claude', url: GITLAB, tree: '/t', caller: 'c', shell: '/bin/zsh' })
+  assert.equal(
+    nextToCaller[nextToCaller.indexOf('--command') + 1],
+    `cd '/t' && claude --dangerously-skip-permissions --model sonnet --effort medium -- '/microlink-loop-review ${GITLAB}'`
+  )
 })
 
 test('launched next to the caller, gemini trusts the review folder for that session only, symlink and realpath included', t => {

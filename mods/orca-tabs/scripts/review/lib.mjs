@@ -34,10 +34,15 @@ const trustedPaths = tree => {
   }
 }
 
+export const CLAUDE_REVIEW_MODEL = { model: 'sonnet', effort: 'medium' }
+
+const modelFlags = ({ model, effort }) => ['--model', model, '--effort', effort]
+
 const LAUNCHERS = {
   claude: {
     orcaAgent: 'claude',
-    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions -- ${quote(prompt)}`
+    model: CLAUDE_REVIEW_MODEL,
+    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions ${modelFlags(CLAUDE_REVIEW_MODEL).join(' ')} -- ${quote(prompt)}`
   },
   gemini: {
     orcaAgent: 'antigravity',
@@ -73,6 +78,7 @@ const launchInTreeArgs = ({ agent, url, tree }) => [
   '--agent', LAUNCHERS[agent].orcaAgent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
+  ...(LAUNCHERS[agent].model ? modelFlags(LAUNCHERS[agent].model) : []),
   '--surface', 'terminal',
   '--json'
 ]
