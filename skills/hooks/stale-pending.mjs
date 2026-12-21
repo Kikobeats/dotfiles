@@ -39,6 +39,7 @@ const SUBSTITUTION_PLACEHOLDER = '$()'
 const CASE_DEPTH_CHANGE = { case: 1, esac: -1 }
 const SHORT_FLAGS = /^-[^-]/
 const DURATION = /^\+?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?[smhd]?$/i
+const QUOTING_TOKEN = /^["'\\]/
 const ENV_QUOTED_PART = /"((?:\\[\s\S]|[^"\\])*)"|'([^']*)'/g
 const ENV_STRING_WORD = /(?:\\[\s\S]|[^\s"'\\]|"(?:\\[\s\S]|[^"\\])*"|'[^']*')+/g
 const ENV_SPLIT_STRING = /^(?:-[iv0]*S|--split-string=?)(.*)$/s
@@ -108,13 +109,17 @@ const statementsOf = command => {
     let depth = 0
     let openCases = 0
     let atCommandPosition = true
+    let wordWasQuoted = false
+    let isFunctionStatement = false
     const endWord = () => {
       if (word !== null) {
         if (atCommandPosition) openCases = Math.max(0, openCases + (CASE_DEPTH_CHANGE[word] ?? 0))
-        atCommandPosition = (atCommandPosition && keepsCommandPosition(word)) || (word === '{' && words[0] === 'function' && !words.includes('{'))
+        if (words.length === 0) isFunctionStatement = word === 'function' && !wordWasQuoted
+        atCommandPosition = (atCommandPosition && keepsCommandPosition(word)) || (word === '{' && isFunctionStatement && !words.includes('{'))
         words.push(word)
       }
       word = null
+      wordWasQuoted = false
     }
     const endStatement = () => {
       endWord()
@@ -134,7 +139,10 @@ const statementsOf = command => {
         endStatement()
       } else if (token === '$(' || token === '`') {
         word = (word ?? '') + readSubstitution(token)
-      } else if (!isBlank) word = (word ?? '') + (token === '"' ? readQuoted() : unquote(token))
+      } else if (!isBlank) {
+        wordWasQuoted = wordWasQuoted || QUOTING_TOKEN.test(token)
+        word = (word ?? '') + (token === '"' ? readQuoted() : unquote(token))
+      }
     }
     endStatement()
   }
@@ -175,10 +183,13 @@ const editsFiles = word => {
   return booleans.includes('e')
 }
 
-const splitEnvString = text =>
-  (text.match(ENV_STRING_WORD) ?? []).map(word =>
+const splitEnvString = text => {
+  const words = (text.match(ENV_STRING_WORD) ?? []).map(word =>
     word.replace(ENV_QUOTED_PART, (_, double, single) => double ?? single)
   )
+  const commentAt = words.findIndex(word => word.startsWith('#'))
+  return commentAt === -1 ? words : words.slice(0, commentAt)
+}
 
 const unwrap = words => {
   const valueFlags = WRAPPERS.get(words[0])
