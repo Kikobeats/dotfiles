@@ -15,7 +15,7 @@ const FAILED_RESULT = '"is_error":true'
 const HINTS = [BASH_CALL, NOTIFICATION, FAILED_RESULT, MARKER]
 
 const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
-const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<|\/(?:microlink-)?loop-review(?:\s|$))/
+const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<\/command-message>\s*<command-name>\/(?:microlink-)?loop-review<\/command-name>(?:\s*<command-args>[\s\S]*<\/command-args>)?\s*$|\/(?:microlink-)?loop-review(?:\s|$))/
 const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
 const HUMAN_ORIGIN = 'human'
 const HEADLESS_ENTRYPOINT = /^sdk/

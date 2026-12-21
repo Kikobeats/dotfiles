@@ -588,6 +588,11 @@ test('a first prompt from a person counts, whatever text it starts with', () => 
   assert.ok(session({ transcript: [typed, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
 })
 
+test('a first prompt that starts by quoting the review command tag is held to the rule', () => {
+  const quoted = prompt('<command-message>loop-review</command-message> is what the tab shows, why?', { origin: { kind: 'human' } })
+  assert.ok(session({ transcript: [quoted, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
 test('a typed command that only starts with the review name is held to the rule', () => {
   for (const typed of [`/microlink-loop-review-notes ${PR}`, `/loop-reviewer ${PR}`]) {
     const transcript = [prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')

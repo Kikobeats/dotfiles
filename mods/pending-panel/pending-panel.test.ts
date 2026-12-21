@@ -59,6 +59,7 @@ const hostOf = (on: On, env: Record<string, string> = { CLAUDE_CONFIG_DIR: CONFI
     openReply: { isPlaced: true } as OpenReply,
     onStat: null as ((path: string) => { deny: string } | null) | null,
     onInfo: null as (() => void) | null,
+    onSessionId: null as (() => void) | null,
     onRead: null as ((path: string) => Promise<{ value: string } | { deny: string }> | { deny: string } | null) | null,
     clock: mock.clock(on),
     save: (path: string, text: string, mtimeMs?: number) =>
@@ -73,7 +74,10 @@ const hostOf = (on: On, env: Record<string, string> = { CLAUDE_CONFIG_DIR: CONFI
     return { value: { command: e.name } }
   })
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: host.sessionId }))
+  on('session.id', () => {
+    host.onSessionId?.()
+    return { value: host.sessionId }
+  })
   on('session.info', () => {
     host.onInfo?.()
     return { value: { transcriptPath: host.transcriptPath } }
@@ -423,6 +427,17 @@ describe('in a review tab', () => {
     return host
   }
 
+  const switchAwayAndBack = (host: ReturnType<typeof hostOf>, otherTranscript: string) => () => {
+    host.onInfo = null
+    host.sessionId = OTHER_CHAT
+    host.transcriptPath = otherTranscript
+    host.onSessionId = () => {
+      host.onSessionId = null
+      host.sessionId = CHAT
+      host.transcriptPath = TRANSCRIPT
+    }
+  }
+
   test('never opens by itself when the chat started with /microlink-loop-review', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     host.save(fileOf(CHAT), '# loop-review r#7')
@@ -489,7 +504,6 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
 
     host.save(TRANSCRIPT, SNAPSHOT + CAVEAT + userLine('ship the panel'))
-    host.save(fileOf(CHAT), '# ship the panel')
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
   })
@@ -506,6 +520,15 @@ describe('in a review tab', () => {
   test('opens as usual when the first prompt pastes a review command into other text', async ($, on) => {
     const host = withTranscript(on, SNAPSHOT + userLine(`<pasted_content>\n${slashCommand('microlink-loop-review', REVIEW_URL)}\n</pasted_content>\nwhy did this skip?`) + REVIEW_LINE)
     host.save(fileOf(CHAT), '# debug')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
+  })
+
+  test('opens as usual when the first prompt starts by quoting the review command tag', async ($, on) => {
+    const quoted = userLine('<command-message>loop-review</command-message> is what the tab shows, why?', { origin: { kind: 'human' } })
+    const host = withTranscript(on, SNAPSHOT + quoted + REVIEW_LINE)
+    host.save(fileOf(CHAT), '# quoted')
     await start($)
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
@@ -610,21 +633,25 @@ describe('in a review tab', () => {
     const ordinary = '/projects/repo/chat-2.jsonl'
     host.save(ordinary, SNAPSHOT + userLine('ship the panel'))
     host.save(fileOf(CHAT), '# loop-review r#7')
-    host.onInfo = () => {
-      host.onInfo = null
-      host.sessionId = OTHER_CHAT
-      host.transcriptPath = ordinary
-      host.onStat = path => {
-        if (path !== ordinary) return null
-        host.onStat = null
-        host.sessionId = CHAT
-        host.transcriptPath = TRANSCRIPT
-        return null
-      }
-    }
+    host.onInfo = switchAwayAndBack(host, ordinary)
     await start($)
+    await host.clock.advance(1)
+    expect(host.sessionId).toBe(CHAT)
+    expect(host.opened).toBe(0)
     await host.clock.advance(POLL_MS * 3)
     expect(host.opened).toBe(0)
+  })
+
+  test('decides an ordinary chat on the next poll after a switch away and back during the read', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
+    host.save(fileOf(CHAT), '# ship the panel')
+    host.onInfo = switchAwayAndBack(host, '/projects/repo/chat-2.jsonl')
+    await start($)
+    await host.clock.advance(1)
+    expect(host.sessionId).toBe(CHAT)
+    expect(host.opened).toBe(0)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
   })
 
   test('never keeps the answer for a chat that switched to one with no transcript during the check', async ($, on) => {
