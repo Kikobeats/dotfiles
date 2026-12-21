@@ -113,7 +113,7 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   const pending = await readPending($, shown)
   const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
   const isUndecided = isUnopened && !known.has(pending.sessionId)
-  if (autoOpen && sameFile(shown, pending) && !isUndecided) return pending
+  if (sameFile(shown, pending) && !isUndecided) return pending
   const isFirstList = isUnopened && (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
   if (pending.sessionId !== (await $.session.id())) return shown
   const next: Pending = isFirstList
