@@ -19,7 +19,8 @@ export const HOOKS = {
     {
       hooks: [
         { type: 'command', command: nodeCommand('unwatched-prs.mjs'), timeout: 20 },
-        { type: 'command', command: nodeCommand('orphan-shells.mjs'), timeout: 10 }
+        { type: 'command', command: nodeCommand('orphan-shells.mjs'), timeout: 10 },
+        { type: 'command', command: nodeCommand('stale-pending.mjs'), timeout: 10 }
       ]
     }
   ]

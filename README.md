@@ -380,8 +380,31 @@ one, or after you close it, run `/pending`. The command calls no model. Chats wi
 only questions, review sessions, sub-agents and headless runs keep no list. Lists
 are never deleted, so remove old ones by hand.
 
-`node skills/index.mjs` installs both. Running sessions pick them up when they
-restart. Run `claude plugin test mods/pending-panel` to verify the panel, and
+`skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`
+hook: when a turn ends and the session changed a pull request or issue after
+its list was last written (or has no list), Claude is told once to rewrite it
+from live state. A change is a `gh` or `glab` command that did not fail and
+that creates, merges, closes, reopens or reverts a pull request, creates,
+closes or reopens an issue, does the same through `api` (a write that only edits a title or body
+does not count), or a background watch that reports merged or closed. The
+session's subagents count. It blocks once per change, never while
+`stop_hook_active` is set, and stays quiet for sub-agents, headless runs,
+sessions that start with `/microlink-loop-review`, and input it cannot read. It
+reads the transcript from the end back to the list's last write, so a long chat
+costs no more than a short one.
+
+It cannot see a change made another way: a script or alias that calls `gh`, `gh
+api graphql`, a state passed through `gh api --input`, `curl`, the web, or another
+session with no watch here. A command in a branch that did not run, such as
+`false && gh pr merge 7`, still counts, because the hook reads the command and
+not the shell. A command
+that fails after its `gh` call, such as `gh pr create && false`, is not counted.
+A watch that prints the same merged or closed line again after the list was
+rewritten asks for one more rewrite, since that line can also be a second close.
+
+`node skills/index.mjs` installs all of it. Running sessions pick them up when
+they restart. Run `node --test skills/stale-pending.test.mjs` to verify
+the hook, `claude plugin test mods/pending-panel` to verify the panel, and
 `node skills/pending.eval.mjs` to check when a session says it would write the
 list. The eval calls your local Claude Code, so it spends tokens.
 
