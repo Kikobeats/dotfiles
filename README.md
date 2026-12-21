@@ -131,7 +131,7 @@ the background, next to the tab you ran it from, so you stay where you are typin
 ```
 
 A Claude review always runs on Sonnet at medium effort
-(`CLAUDE_REVIEW_MODEL` in `mods/orca-tabs/scripts/review/lib.mjs`). It does
+(`CLAUDE_REVIEW_FLAGS` in `mods/orca-tabs/scripts/review/lib.mjs`). It does
 not follow the default that the last `/model` in any chat saved to
 `~/.claude/settings.json`.
 
