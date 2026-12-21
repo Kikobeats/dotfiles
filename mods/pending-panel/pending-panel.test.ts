@@ -539,9 +539,9 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('opens a chat whose transcript holds no text prompt, such as a first prompt that is only an image', async ($, on) => {
-    const host = withTranscript(on, SNAPSHOT + CAVEAT + userLine([{ type: 'image', source: {} }]))
-    host.save(fileOf(CHAT), '# from a screenshot')
+  test('opens a chat whose transcript holds no prompt in its head', async ($, on) => {
+    const host = withTranscript(on, SNAPSHOT + CAVEAT)
+    host.save(fileOf(CHAT), '# early')
     await start($)
     await host.clock.advance(POLL_MS)
     expect(host.opened).toBe(1)
@@ -737,6 +737,15 @@ describe('in a review tab', () => {
     host.save(fileOf(CHAT), '# loop-review r#7, round 2')
     await host.clock.advance(POLL_MS * 2)
     expect(host.opened).toBe(0)
+  })
+
+  test('takes a first prompt from a person that is only an image as an ordinary chat', async ($, on) => {
+    const image = userLine([{ type: 'image', source: {} }], { origin: { kind: 'human' } })
+    const host = withTranscript(on, SNAPSHOT + image + REVIEW_LINE)
+    host.save(fileOf(CHAT), '# from a screenshot')
+    await start($)
+    await host.clock.advance(POLL_MS)
+    expect(host.opened).toBe(1)
   })
 
   test('takes a prompt from a person as a prompt, whatever text it starts with', async ($, on) => {

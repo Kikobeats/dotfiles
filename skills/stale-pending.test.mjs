@@ -600,6 +600,12 @@ test('a first prompt that quotes the review command tags is held to the rule', (
   }
 })
 
+test('a first prompt from a person that is only an image is held to the rule', () => {
+  const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
+  const image = prompt([{ type: 'image', source: {} }], { origin: { kind: 'human' } })
+  assert.ok(session({ transcript: [image, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
 test('a typed command that only starts with the review name is held to the rule', () => {
   for (const typed of [`/microlink-loop-review-notes ${PR}`, `/loop-reviewer ${PR}`]) {
     const transcript = [prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')

@@ -369,7 +369,7 @@ const isSilentSession = async path => {
     for (const [line] of head.matchAll(/^.*"type":"user".*$/gm)) {
       const entry = parseEntry(line)
       const text = textOf(entry)
-      if (entry.type !== 'user' || entry.isMeta || !text || (entry.origin?.kind !== HUMAN_ORIGIN && PREAMBLE_PROMPT.test(text))) continue
+      if (entry.type !== 'user' || entry.isMeta || (entry.origin?.kind !== HUMAN_ORIGIN && (!text || PREAMBLE_PROMPT.test(text)))) continue
       return REVIEW_PROMPT.test(text)
     }
     return false

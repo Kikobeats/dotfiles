@@ -74,7 +74,7 @@ const firstPromptIn = (head: string): string | null => {
   for (const line of head.split('\n')) {
     const entry = parseEntry(line)
     const text = promptTextOf(entry)
-    if (entry.type !== 'user' || entry.isMeta || !text || (entry.origin?.kind !== HUMAN_ORIGIN && PREAMBLE_PROMPT.test(text))) continue
+    if (entry.type !== 'user' || entry.isMeta || (entry.origin?.kind !== HUMAN_ORIGIN && (!text || PREAMBLE_PROMPT.test(text)))) continue
     return text
   }
   return null
