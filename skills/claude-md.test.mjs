@@ -154,16 +154,17 @@ const PENDING_REQUIRES = [
   ['starts each item with its day and time', /MUST: Start each item with the day of the month and local time it last changed\s+state[^.]*from `date` or from the event itself for a merge/],
   ['keeps the day on today too', /Always include the day, today too/],
   ['keeps the time of an unchanged item', /Keep an item's time when you rewrite the file and its state did not change/],
-  ['measures a done item with date', /add how long it took[^.]*computed with `date`, waiting\s+included/],
+  ['records the start of an item that leaves In progress', /leaves `In progress` for any section but `Done`, end it\s+with `· started <22nd HH:MM>`, the time it went into `In progress`\. Keep that\s+through later moves until `Done`/],
+  ['measures a done item from its start with date', /add how long it took: from its `started`\s+time, or without one[^.]*computed with `date`, waiting included\. Drop `started`/],
   ['never guesses a duration', /Leave the duration out when the start was not recorded; never guess/],
   ['forbids tables', /Never use a table/],
   ['makes the PR name the link', /make that name the link\. Add no\s+second `PR ↗` link/],
   ['forbids bare URLs', /NEVER: Show a bare URL\. Write a short link named for where it goes/],
-  ['keeps a link on its item line', /on the same line, never on\s+a line of its own/]
+  ['keeps any other link on its item line', /Put any other link at the end of the item's text, on the same line,\s+never on a line of its own/]
 ]
 
 const PENDING_FORBIDS = [
-  ['line holding only a URL', /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m],
+  ['line holding only a URL', /^\s*(<full url>|https?:\/\/\S+|\[[^\]]*\]\([^)]*\))\s*$/m],
   ['table', /^\|/m],
   ['separate Updated line', /^Updated /m]
 ]

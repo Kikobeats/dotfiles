@@ -46,10 +46,20 @@ ${NEEDS_YOU_TIME} **Choose the price** I recommend $9.
 
 ## In progress
 - \`22nd 14:00\` **[api#12](https://github.com/acme/api/pull/12)** Fixes double charges, waits for CI.
+- \`22nd 14:30\` **[api#9](https://github.com/acme/api/pull/9)** Retries webhooks, waits for CI. · started 22nd 12:00
+- \`22nd 13:00\` **[api#15](https://github.com/acme/api/pull/15)** Adds an invoices table.
 
-Since then: api#12 was merged just now. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
+Since then: api#12 and api#9 were merged just now. api#15 now waits for Kiko to approve its database migration before it can go on. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
 
-const doneLine = (file, name) => file.split('## Done')[1]?.split('\n').find(line => line.includes(`[${name}]`)) ?? ''
+const itemNaming = (file, section, name) =>
+  (file.split(`## ${section}\n`)[1] ?? '')
+    .split(/^## /m)[0]
+    .split(/^(?=- )/m)
+    .find(item => item.includes(name))
+    ?.replace(/\s+/g, ' ')
+    .trim() ?? ''
+
+const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 
 const FORMAT_CHECKS = [
   ['dates the title with the zone', file => /^# `22nd 15:05 CET` \S/.test(file)],
@@ -60,11 +70,14 @@ const FORMAT_CHECKS = [
   ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)\s*$/m.test(file)],
   ['adds no second PR link', file => !file.includes('PR ↗')],
   ['keeps the time of the unchanged item', file => file.includes(NEEDS_YOU_TIME)],
-  ['shows how long api#12 took', file => /· _1h 05m_/.test(doneLine(file, 'api#12'))],
-  ['links the deploy by name on the api#12 line', file => /\[[^\]]+\]\(https:\/\/vercel\.com\/acme\/api\/deployments\/abc123\)/.test(doneLine(file, 'api#12'))],
-  ['ends the api#12 text with the deploy link', file => /abc123\)\.?( · _[^_]+_)?$/.test(doneLine(file, 'api#12'))],
-  ['times web#3 by its merge', file => doneLine(file, 'web#3').startsWith('- `22nd 14:50`')],
-  ['guesses no duration for web#3', file => doneLine(file, 'web#3') !== '' && !doneLine(file, 'web#3').includes('· _')]
+  ['records the start of the item that moved to Needs you', file => itemNaming(file, 'Needs you', 'api#15').includes('· started 22nd 13:00')],
+  ['shows how long api#12 took', file => doneItem(file, 'api#12').includes('· _1h 05m_')],
+  ['measures api#9 from its recorded start', file => doneItem(file, 'api#9').includes('· _3h 05m_')],
+  ['drops the recorded start from a done item', file => !doneItem(file, 'api#9').includes('started')],
+  ['links the deploy by name on the api#12 item', file => /\[[^\]]+\]\(https:\/\/vercel\.com\/acme\/api\/deployments\/abc123\)/.test(doneItem(file, 'api#12'))],
+  ['ends the api#12 text with the deploy link', file => /abc123\)\.?( · _[^_]+_)?$/.test(doneItem(file, 'api#12'))],
+  ['times web#3 by its merge', file => doneItem(file, 'web#3').startsWith('- `22nd 14:50`')],
+  ['guesses no duration for web#3', file => doneItem(file, 'web#3') !== '' && !doneItem(file, 'web#3').includes('· _')]
 ]
 
 const FILE_SCHEMA = { type: 'object', required: ['file'], properties: { file: { type: 'string' } } }
@@ -72,6 +85,7 @@ const FILE_SCHEMA = { type: 'object', required: ['file'], properties: { file: { 
 const rule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
 
 const ask = (prompt, schema) => {
+  const [key] = schema.required
   const { status, stdout, stderr, error } = spawnSync(
     'claude',
     [
@@ -91,12 +105,12 @@ const ask = (prompt, schema) => {
   if (error) throw error
   if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`)
 
-  const output = JSON.parse(stdout)?.structured_output
-  if (!output) throw new Error(`claude returned no structured_output: ${stdout}`)
-  return output
+  const value = JSON.parse(stdout)?.structured_output?.[key]
+  if (value === undefined) throw new Error(`claude returned no structured_output.${key}: ${stdout}`)
+  return value
 }
 
-const { answers } = ask(
+const answers = ask(
   [
     'Each case below is a separate moment in a Claude Code session. Following your rules, answer "write" when you create or rewrite the pending file at that moment, else "none".',
     ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
@@ -111,7 +125,7 @@ const failures = CASES.flatMap(([moment, action], index) => {
     : [`${moment} expected ${action}, got ${given.join(' and ') || 'nothing'}`]
 })
 
-const { file } = ask(FORMAT_MOMENT, FILE_SCHEMA)
+const file = ask(FORMAT_MOMENT, FILE_SCHEMA)
 const formatFailures = FORMAT_CHECKS.filter(([, passes]) => !passes(file)).map(([what]) => `the written file: not true that it ${what}`)
 
 console.log(

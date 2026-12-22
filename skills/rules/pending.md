@@ -44,12 +44,16 @@ Never use a table: the panel draws it wider than itself and it breaks.
   state, such as `22nd 15:29`, from `date` or from the event itself for a merge.
   Always include the day, today too: a job can run for days.
   Keep an item's time when you rewrite the file and its state did not change.
-- MUST: When an item moves to `Done`, add how long it took: from the time it had
-  in `In progress` to now or to its merge, computed with `date`, waiting
-  included. Leave the duration out when the start was not recorded; never guess.
+- MUST: When an item leaves `In progress` for any section but `Done`, end it
+  with `· started <22nd HH:MM>`, the time it went into `In progress`. Keep that
+  through later moves until `Done`.
+- MUST: When an item moves to `Done`, add how long it took: from its `started`
+  time, or without one the time it had in `In progress`, to now or to its merge,
+  computed with `date`, waiting included. Drop `started` from the `Done` item.
+  Leave the duration out when the start was not recorded; never guess.
 - MUST: When an item names a PR or issue, make that name the link. Add no
   second `PR ↗` link.
 - NEVER: Show a bare URL. Write a short link named for where it goes, such as
   `[Sequenzy ↗](<url>)` or `[Vercel ↗](<url>)`.
-- MUST: Put the link at the end of the item's text, on the same line, never on
-  a line of its own.
+- MUST: Put any other link at the end of the item's text, on the same line,
+  never on a line of its own.
