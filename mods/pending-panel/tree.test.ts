@@ -411,7 +411,6 @@ describe('keeping the panel current', () => {
     const host = liveHost(on)
     host.files.set(DRAFT, '# Draft')
     on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
-    await open($)
     let release = () => {}
     const gate = new Promise<void>(resolve => (release = resolve))
     let held = () => {}
