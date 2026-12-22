@@ -165,6 +165,7 @@ describe('the parent of a new tab', () => {
       "cat <<'EOF' > orca.md\norca terminal list\nEOF\norca terminal create",
       'cat <<A <<B\norca terminal list\nA\norca terminal list\nB\norca terminal create',
       'cat <<-EOF\n\torca terminal list\n\tEOF\norca terminal create',
+      'cat <<END-OF\nnotes\nEND-OF\norca terminal create',
       'cat <<\\EOF\norca terminal list\nEOF\norca terminal create',
       'echo $((1<<n))\norca terminal create',
       'echo "$((1<<n))"\norca terminal create\n',
