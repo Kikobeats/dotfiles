@@ -27,14 +27,16 @@ if (override) {
   return
 }
 if (name !== 'orca') {
-  return reply({ title: process.env.TITLE || 'Pagó: the "slow" step', ...(name === 'gh' && { url: args[2] }) })
+  const body = 'x'.repeat(Number(process.env.BODY_BYTES || 0))
+  return reply({ title: process.env.TITLE || 'Pagó: the "slow" step', body, ...(name === 'gh' && { url: args[2] }) })
 }
 if (args[0] === 'repo') {
   return reply({ ok: true, result: { repos: [
     { id: 'none', path: '/none' },
     { id: 'gw', path: '/gateway', gitRemoteIdentity: { canonicalKey: 'github.com/microlinkhq/gateway' } },
     { id: 'api', path: '/api', gitRemoteIdentity: { canonicalKey: 'gitlab.com/microlink/api' } },
-    { id: 'self', path: '/self', gitRemoteIdentity: { canonicalKey: 'git.acme.dev/group/sub/app' } }
+    { id: 'self', path: '/self', gitRemoteIdentity: { canonicalKey: 'git.acme.dev/group/sub/app' } },
+    { id: 'dots', path: '/dotfiles', gitRemoteIdentity: { canonicalKey: 'github.com/Kikobeats/Dotfiles' } }
   ] } })
 }
 if (args[1] === 'create' && args.includes('id:' + process.env.FAIL_REPO)) {
@@ -310,4 +312,24 @@ test('refuses a moved GitLab issue', t => {
   assert.equal(result.status, 1)
   assert.match(result.stderr, /issues\/404 was moved to another project/)
   assert.equal(createsOf(result).length, 0)
+})
+
+test('starts one agent for each of two issues in the same repo', t => {
+  const result = orcaIssue(t, [GATEWAY, GATEWAY.replace('669', '670')])
+  assert.equal(createsOf(result).length, 2)
+})
+
+test('finds a repo whose remote is written with capitals', t => {
+  const [create] = createsOf(orcaIssue(t, ['https://github.com/kikobeats/dotfiles/issues/1']))
+  assert.equal(valueOf(create, '--repo'), 'id:dots')
+})
+
+test('drops accents without splitting the word', t => {
+  const [create] = createsOf(orcaIssue(t, [GATEWAY], { TITLE: 'Añadir métricas' }))
+  assert.equal(valueOf(create, '--name'), '669-anadir-metricas')
+})
+
+test('reads a reply larger than the default output buffer', t => {
+  const result = orcaIssue(t, [GATEWAY], { BODY_BYTES: String(2 * 1024 * 1024) })
+  assert.equal(result.status, 0, result.stderr)
 })
