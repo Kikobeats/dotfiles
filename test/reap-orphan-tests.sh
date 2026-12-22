@@ -305,6 +305,8 @@ for spelling in scratch scratch/. ./scratch; do
   (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$spelling" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
   check "an existing scratch root spelled $spelling is found" output_has "would kill pid $shell_in_scratch "
 done
+(cd "$sandbox" && CDPATH="$sandbox" REAP_ORPHAN_TESTS_SCRATCH_ROOT=scratch /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+check "CDPATH does not break a relative scratch root" output_has "would kill pid $shell_in_scratch "
 for link in gone-absolute gone-relative; do
   (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
   check "a bare $link link name to a deleted scratch root is followed" output_has "would kill pid $left_behind "

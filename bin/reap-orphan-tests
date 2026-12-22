@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CDPATH
 PATH="$PATH:/usr/sbin"
 
 DEFAULT_OLDER_THAN_MINUTES=30
