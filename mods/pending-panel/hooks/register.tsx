@@ -168,6 +168,7 @@ const syncTree = async ($: EngineInterface): Promise<void> => {
   const listed = await $.process.run(['orca', 'terminal', 'list', '--limit', ORCA_LIST_LIMIT, '--json'], { timeoutMs: ORCA_TIMEOUT_MS })
   if (listed.exitCode !== 0) return
   const tabs = tabsIn(listed.stdout)
+  if (tabs.length === 0) return
   const links = await Promise.all(
     tabs.map(async ({ handle }) => [handle, (await $.fs.read(`${dir}/tabs/${handle}`).catch(() => '')).trim()] as const)
   )

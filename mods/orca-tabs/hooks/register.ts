@@ -1,6 +1,4 @@
-import type { Register } from 'claude-code'
-
-import { codeIn } from './shell'
+import type { EngineInterface, Register } from 'claude-code'
 
 type OrcaCommand = {
   name: string
@@ -14,15 +12,21 @@ type Answer = { ok: boolean; text: string }
 
 const SCRIPT_TIMEOUT_MS = 300_000
 const FAILED_EXIT_CODE = 1
-const ORCA = /\borca\b/
-const LAUNCH = /\borca\s+(?:agent\s+launch|terminal\s+(?:create|split)|worktree\s+create)\b/
-const LISTING = /\borca\s+terminal\s+(?:list|show)\b/
+const LAUNCH = /\borca[\s\\]+(?:agent[\s\\]+launch|terminal[\s\\]+(?:create|split)|worktree[\s\\]+create)\b/
 const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
+const LIST_TABS = ['orca', 'terminal', 'list', '--limit', '10000', '--json']
+const LIST_TIMEOUT_MS = 5000
 
-export const launchedTabs = (command: string, output: string, self: string): string[] => {
-  const commands = codeIn(command)
-  if (!LAUNCH.test(commands) || LISTING.test(commands)) return []
-  return [...new Set(output.match(HANDLE))].filter(handle => handle !== self && !command.includes(handle))
+export const launchedTabs = (output: string, existing: ReadonlySet<string>): string[] =>
+  [...new Set(output.match(HANDLE))].filter(handle => !existing.has(handle))
+
+const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string> | null> => {
+  try {
+    const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })
+    return exitCode === 0 && JSON.parse(stdout).ok ? new Set(stdout.match(HANDLE)) : null
+  } catch {
+    return null
+  }
 }
 
 const reviewIn = (agent: string): OrcaCommand => ({
@@ -71,14 +75,17 @@ export const register: Register = on => {
   })
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    if (!LAUNCH.test(e.command)) return next(e)
+    const self = await $.env.get('ORCA_TERMINAL_HANDLE')
+    const home = await $.env.get('HOME')
+    const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`)
+    if (!self || !dir) return next(e)
+    const existing = await openTabs($)
     const ran = await next(e)
-    if (!ORCA.test(e.command)) return ran
     try {
-      const self = await $.env.get('ORCA_TERMINAL_HANDLE')
-      const home = await $.env.get('HOME')
-      const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`)
+      if (!existing) throw new Error('orca did not list the open tabs')
       const output = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
-      if (self && dir) await Promise.all(launchedTabs(e.command, output, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+      await Promise.all(launchedTabs(output, existing).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
     } catch (error) {
       $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
     }

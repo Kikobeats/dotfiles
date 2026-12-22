@@ -115,9 +115,9 @@ describe('the tab tree', () => {
     expect(tabsIn(JSON.stringify({ result: { terminals: [tab('a', 'x'), { ...tab('b', 'y'), connected: false }] } }))).toEqual([tab('a', 'x')])
   })
 
-  test('names a tab as orca does when it has no title, and by its pane when split', () => {
-    const terminals = [{ ...tab('a', 'x'), title: null }, { ...tab('b', 'shared'), paneTitle: 'right pane' }, { handle: 7, connected: true }]
-    expect(tabsIn(JSON.stringify({ result: { terminals } })).map(({ title }) => title)).toEqual(['(untitled)', 'right pane'])
+  test('names a tab as orca does when it has no title, and by its tab title when a pane is renamed', () => {
+    const terminals = [{ ...tab('a', 'x'), title: null }, { ...tab('b', 'rev: r#1'), paneTitle: 'right pane' }, { handle: 7, connected: true }]
+    expect(tabsIn(JSON.stringify({ result: { terminals } })).map(({ title }) => title)).toEqual(['(untitled)', 'rev: r#1'])
     expect(tabsIn(JSON.stringify({ result: { terminals: {} } }))).toEqual([])
   })
 
@@ -280,6 +280,14 @@ describe('keeping the panel current', () => {
     await open($)
     await open($)
     expect(host.treeWrites).toBe(1)
+    await open($)
+    expect(await drawn($, /shell/)).toBe(true)
+  })
+
+  test('keeps the tree when orca answers something unreadable', async ($, on) => {
+    const host = liveHost(on)
+    host.list = async call => (call === 0 ? listing([tab('a', 'main'), tab('b', 'shell')]) : { value: { ...listing([]).value, stdout: '{"ok":false}' } })
+    await open($)
     await open($)
     expect(await drawn($, /shell/)).toBe(true)
   })

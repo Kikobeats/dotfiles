@@ -2,7 +2,7 @@ import type { TabRow } from '../types'
 
 export type Tab = { handle: string; title: string; worktreePath: string; connected: boolean }
 
-type ListedTab = Omit<Tab, 'title'> & { title: string | null; paneTitle?: string | null }
+type ListedTab = Omit<Tab, 'title'> & { title: string | null }
 
 export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
   new Map(
@@ -21,7 +21,7 @@ export const tabsIn = (stdout: string): Tab[] => {
     return JSON.parse(stdout)
       .result.terminals
       .filter((tab: ListedTab) => tab?.connected && typeof tab.handle === 'string')
-      .map(({ handle, title, paneTitle, worktreePath }: ListedTab) => ({ handle, title: paneTitle ?? title ?? '(untitled)', worktreePath, connected: true }))
+      .map(({ handle, title, worktreePath }: ListedTab) => ({ handle, title: title ?? '(untitled)', worktreePath, connected: true }))
   } catch {
     return []
   }
