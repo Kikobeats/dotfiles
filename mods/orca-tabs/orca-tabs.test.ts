@@ -156,7 +156,8 @@ describe('the parent of a new tab', () => {
     const shapes = [
       { outcome: { kind: 'terminal', handle: CHILD } },
       { launch: { outcome: { handle: CHILD } } },
-      { terminal: { processId: 1, handle: CHILD } },
+      { terminal: { processId: 1, handle: CHILD, surface: 'visible' } },
+      { worktree: {}, startupTerminal: { spawned: true, handle: CHILD, surface: 'background' } },
       { split: { handle: CHILD, tabId: 't' } },
       { agentTerminalHandle: CHILD }
     ]
@@ -170,12 +171,24 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs(output, new Set())).toEqual([CHILD])
   })
 
+  test('is not a tab that show or read describes, only one a create made', () => {
+    const shown = answer({ terminal: { handle: OTHER, connected: true, preview: '' } })
+    const read = answer({ terminal: { handle: OTHER, tail: [] } })
+    expect(launchedTabs(`${shown}\n${read}`, new Set())).toEqual([])
+  })
+
+  test('is found after a line that only starts with a brace, and every one a reply names', () => {
+    const both = answer({ startupTerminal: { handle: CHILD }, agentTerminalHandle: OTHER })
+    expect(launchedTabs(`{info} starting\n${both}`, new Set())).toEqual([CHILD, OTHER])
+    expect(launchedTabs(both.replaceAll('\n', '\r\n'), new Set())).toEqual([CHILD, OTHER])
+  })
+
   test('is never an open tab, a path or a reply that does not parse', () => {
-    expect(launchedTabs(answer({ terminal: { handle: OTHER } }), new Set([OTHER]))).toEqual([])
-    expect(launchedTabs(answer({ terminal: { handle: 'term_/../../x' } }), new Set())).toEqual([])
-    expect(launchedTabs(answer({ terminal: { handle: 'x/term_1' } }), new Set())).toEqual([])
+    expect(launchedTabs(answer({ terminal: { handle: OTHER, surface: 'visible' } }), new Set([OTHER]))).toEqual([])
+    expect(launchedTabs(answer({ terminal: { handle: 'term_/../../x', surface: 'visible' } }), new Set())).toEqual([])
+    expect(launchedTabs(answer({ terminal: { handle: 'x/term_1', surface: 'visible' } }), new Set())).toEqual([])
     expect(launchedTabs('{\n  nope\n}\nnull', new Set())).toEqual([])
-    expect(launchedTabs(`log: ${JSON.stringify({ result: { terminal: { handle: CHILD } } })}`, new Set())).toEqual([])
+    expect(launchedTabs(`log: ${JSON.stringify({ result: { split: { handle: CHILD } } })}`, new Set())).toEqual([])
     expect(launchedTabs('', new Set())).toEqual([])
   })
 
@@ -199,7 +212,7 @@ describe('the parent of a new tab', () => {
   })
 
   test('is never a tab that was already open, whatever prints it', async ($, on) => {
-    const output = `${reply}\n${JSON.stringify({ result: { terminal: { handle: OTHER } } })}`
+    const output = `${reply}\n${JSON.stringify({ result: { split: { handle: OTHER } } })}`
     const { written } = await runBash($, on, { command: 'orca terminal create --json; cat old.log', ran: { result: { stdout: output } } })
     expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
   })
