@@ -146,19 +146,19 @@ const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'
 
 const PENDING_REQUIRES = [
   ['dates the title and drops the Updated line', /^# `<22nd HH:MM zone>` <what this chat is about>$/m],
-  ['says what the title time is', /title's time is when you last rewrote the file, from `date`/],
+  ['says what the title time is', /title's time is when you last rewrote the file, from `date`, and\s+names the zone of every time in it/],
   ['times an item that needs Kiko', /## Needs you\n- `<22nd HH:MM>` /],
   ['times and links an item in progress', /## In progress\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\*/],
   ['times an item not started', /## Not started\n- `<22nd HH:MM>` /],
   ['times, links and measures a done item', /## Done\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\* What changed\. · _<1h 05m>_/],
-  ['starts each item with its day and time', /MUST: Start each item with the day of the month and local time/],
+  ['starts each item with its day and time', /MUST: Start each item with the day of the month and local time it last changed\s+state[^.]*from `date` or from the event itself for a merge/],
   ['keeps the day on today too', /Always include the day, today too/],
   ['keeps the time of an unchanged item', /Keep an item's time when you rewrite the file and its state did not change/],
   ['measures a done item with date', /add how long it took[^.]*computed with `date`, waiting\s+included/],
   ['never guesses a duration', /Leave the duration out when the start was not recorded; never guess/],
   ['forbids tables', /Never use a table/],
   ['makes the PR name the link', /make that name the link\. Add no\s+second `PR ↗` link/],
-  ['forbids bare URLs', /NEVER: Show a bare URL/],
+  ['forbids bare URLs', /NEVER: Show a bare URL\. Write a short link named for where it goes/],
   ['keeps a link on its item line', /on the same line, never on\s+a line of its own/]
 ]
 

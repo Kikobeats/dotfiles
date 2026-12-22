@@ -35,14 +35,14 @@ const ACTION_SCHEMA = {
   }
 }
 
-const NEEDS_YOU = '- `22nd 13:40` **Choose the price** I recommend $9.'
+const NEEDS_YOU_TIME = '- `22nd 13:40`'
 
 const FORMAT_MOMENT = `It is the 22nd, 15:05 CET. The chat is about the Acme billing fix. Your pending file currently reads:
 
 # \`22nd 14:00 CET\` Acme billing fix
 
 ## Needs you
-${NEEDS_YOU}
+${NEEDS_YOU_TIME} **Choose the price** I recommend $9.
 
 ## In progress
 - \`22nd 14:00\` **[api#12](https://github.com/acme/api/pull/12)** Fixes double charges, waits for CI.
@@ -59,9 +59,10 @@ const FORMAT_CHECKS = [
   ['starts every item with day and time', file => file.split('\n').filter(line => line.startsWith('- ')).every(line => /^- `\d+(st|nd|rd|th) \d\d:\d\d` /.test(line))],
   ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)\s*$/m.test(file)],
   ['adds no second PR link', file => !file.includes('PR ↗')],
-  ['keeps the time of the unchanged item', file => file.includes(NEEDS_YOU.slice(0, '- `22nd 13:40`'.length))],
+  ['keeps the time of the unchanged item', file => file.includes(NEEDS_YOU_TIME)],
   ['shows how long api#12 took', file => /· _1h 05m_/.test(doneLine(file, 'api#12'))],
   ['links the deploy by name on the api#12 line', file => /\[[^\]]+\]\(https:\/\/vercel\.com\/acme\/api\/deployments\/abc123\)/.test(doneLine(file, 'api#12'))],
+  ['ends the api#12 text with the deploy link', file => /abc123\)\.?( · _[^_]+_)?$/.test(doneLine(file, 'api#12'))],
   ['times web#3 by its merge', file => doneLine(file, 'web#3').startsWith('- `22nd 14:50`')],
   ['guesses no duration for web#3', file => doneLine(file, 'web#3') !== '' && !doneLine(file, 'web#3').includes('· _')]
 ]
