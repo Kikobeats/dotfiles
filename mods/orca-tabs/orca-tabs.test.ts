@@ -119,6 +119,7 @@ describe('the parent of a new tab', () => {
     { command = 'orca agent launch --agent claude --json', ran = { result: { stdout: reply, stderr: '' } } as Ran, env = HOME_ENV as Record<string, string>, listing = {} as Listing }
   ) => {
     const written: [string, string][] = []
+    const conditions: unknown[] = []
     const status: unknown[] = []
     const steps: string[] = []
     on('env.get', (_, e) => {
@@ -134,18 +135,19 @@ describe('the parent of a new tab', () => {
     })
     on('fs.write', (_, e) => {
       written.push([e.path, e.text])
-      return { value: undefined }
+      conditions.push(e.ifVersion)
+      return { value: { isSet: true, version: 1 } }
     })
     on('ui.status', (_, e) => {
       status.push(e)
       return { value: undefined }
     })
-    on('tool.call', () => {
+    on('tool.run', () => {
       steps.push('bash')
       return ran
     })
     await $.tool.call({ tool: 'Bash', command })
-    return { written, status, steps }
+    return { written, conditions, status, steps }
   }
 
   test('is every handle in the output that was not there before', () => {
@@ -176,6 +178,11 @@ describe('the parent of a new tab', () => {
     const output = `${reply}\n${JSON.stringify({ result: { send: { handle: OTHER } } })}`
     const { written } = await runBash($, on, { command: 'orca terminal create --json; cat old.log', ran: { result: { stdout: output } } })
     expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
+  })
+
+  test('never replaces a parent already recorded', async ($, on) => {
+    const { conditions } = await runBash($, on, {})
+    expect(conditions).toEqual([0])
   })
 
   test('goes under the home when no config folder is set', async ($, on) => {

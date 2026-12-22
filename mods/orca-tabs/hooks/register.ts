@@ -71,7 +71,7 @@ export const register: Register = on => {
     return next(e)
   })
 
-  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+  on('tool.run', { tool: 'Bash' }, async ($, e, next) => {
     if (!LAUNCH.test(e.command)) return next(e)
     const self = await $.env.get('ORCA_TERMINAL_HANDLE')
     const home = await $.env.get('HOME')
@@ -82,7 +82,7 @@ export const register: Register = on => {
     const ran = await next(e)
     try {
       const output = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
-      await Promise.all(launchedTabs(output, await listing).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+      await Promise.all(launchedTabs(output, await listing).map(child => $.fs.write(`${dir}/tabs/${child}`, self, { ifVersion: 0 })))
     } catch (error) {
       $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
     }
