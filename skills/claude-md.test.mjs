@@ -152,4 +152,6 @@ test('pending.md names a link instead of showing its URL', () => {
   assert.doesNotMatch(rule, /^\|/m)
   assert.match(rule, /Leave the duration out when the start was not recorded; never guess/)
   assert.match(rule, /Always include the day, today too/)
+  assert.match(rule, /^# `<22nd HH:MM zone>` <what this chat is about>$/m)
+  assert.doesNotMatch(rule, /^Updated /m)
 })

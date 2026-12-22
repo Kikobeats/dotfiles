@@ -20,9 +20,7 @@ one per chat. Read the variable with Bash, and create the folder when missing.
 Use these sections in this order, and leave out the empty ones:
 
 ```markdown
-# <what this chat is about>
-
-Updated <HH:MM zone, from `date`>
+# `<22nd HH:MM zone>` <what this chat is about>
 
 ## Needs you
 - `<22nd HH:MM>` **<decision or action>** What you recommend.
