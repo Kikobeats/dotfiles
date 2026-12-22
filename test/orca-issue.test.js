@@ -18,19 +18,29 @@ const name = path.basename(process.argv[1])
 const args = process.argv.slice(2)
 fs.appendFileSync(process.env.CALLS, JSON.stringify([name, ...args]) + '\\n')
 const reply = value => console.log(JSON.stringify(value))
+const override = JSON.parse(process.env.OVERRIDE || '{}')[name === 'orca' ? args[1] : name]
+if (override) {
+  process.stdout.write(override.stdout || '')
+  process.stderr.write(override.stderr || '')
+  if (override.signal) process.kill(process.pid, override.signal)
+  process.exitCode = override.status || 0
+  return
+}
 if (name !== 'orca') return reply({ title: process.env.TITLE || 'Pagó: the "slow" step' })
 if (args[0] === 'repo') {
   return reply({ ok: true, result: { repos: [
     { id: 'none', path: '/none' },
     { id: 'gw', path: '/gateway', gitRemoteIdentity: { canonicalKey: 'github.com/microlinkhq/gateway' } },
-    { id: 'api', path: '/api', gitRemoteIdentity: { canonicalKey: 'gitlab.com/microlink/api' } }
+    { id: 'api', path: '/api', gitRemoteIdentity: { canonicalKey: 'gitlab.com/microlink/api' } },
+    { id: 'self', path: '/self', gitRemoteIdentity: { canonicalKey: 'git.acme.dev/group/sub/app' } }
   ] } })
 }
 if (args[1] === 'create' && args.includes('id:' + process.env.FAIL_REPO)) {
   reply({ ok: false, error: { message: 'no space' } })
   process.exit(1)
 }
-reply({ ok: true, result: { worktree: { id: 'wt', path: '/workspaces/one' } } })
+const launch = { worktreeId: 'wt', outcome: { kind: 'terminal', handle: 'term' }, prompt: { outcome: 'handed-to-terminal' } }
+reply({ ok: true, result: { worktree: { id: 'wt', path: '/workspaces/one' }, launch } })
 `
 
 const orcaIssue = (t, args, env = {}) => {
@@ -46,6 +56,14 @@ const orcaIssue = (t, args, env = {}) => {
   const lines = fs.readFileSync(calls, 'utf8').trim().split('\n').filter(Boolean)
   return { ...result, calls: lines.map(line => JSON.parse(line)) }
 }
+
+const answering = (command, override, args = [GATEWAY]) => t =>
+  orcaIssue(t, args, { OVERRIDE: JSON.stringify({ [command]: override }) })
+
+const created = result => answering('create', { stdout: JSON.stringify({ ok: true, result }) })
+
+const WORKTREE = { id: 'wt', path: '/workspaces/one' }
+const delivered = outcome => ({ worktreeId: 'wt', prompt: { outcome } })
 
 const createsOf = ({ calls }) => calls.filter(([, , action]) => action === 'create')
 const valueOf = (call, flag) => call[call.indexOf(flag) + 1]
@@ -112,6 +130,13 @@ test('a dry run starts nothing', t => {
 for (const [name, args, message] of [
   ['no URL', [], /missing an issue URL/],
   ['a pull request URL', ['https://github.com/microlinkhq/gateway/pull/1'], /not an issue URL/],
+  ['a merge request URL', ['https://gitlab.com/microlink/api/-/merge_requests/1'], /not an issue URL/],
+  ['a word that is not a URL', ['669'], /not an issue URL: 669/],
+  ['a plain http URL', [GATEWAY.replace('https', 'http')], /not an issue URL/],
+  ['a GitLab URL without the /-/ Orca needs', ['https://gitlab.com/microlink/api/issues/404'], /not an issue URL/],
+  ['a GitHub Enterprise URL', ['https://ghe.acme.dev/a/b/issues/1'], /not an issue URL/],
+  ['a GitHub URL with a GitLab path', ['https://github.com/a/b/-/issues/1'], /not an issue URL/],
+  ['a URL with text after the number', [`${GATEWAY}/events`], /not an issue URL/],
   ['a repo Orca does not have', [GATEWAY, 'https://github.com/a/b/issues/1'], /github\.com\/a\/b is not in Orca/],
   ['an effort without a model', [GATEWAY, '--effort', 'high'], /--effort needs --model/],
   ['an unknown option', [GATEWAY, '--nope'], /Unknown option/]
@@ -123,3 +148,137 @@ for (const [name, args, message] of [
     assert.equal(createsOf(result).length, 0)
   })
 }
+
+for (const [name, url, apiPath] of [
+  ['a work item', 'https://gitlab.com/microlink/api/-/work_items/404', 'projects/microlink%2Fapi/issues/404'],
+  ['an incident', 'https://gitlab.com/microlink/api/-/issues/incident/404/', 'projects/microlink%2Fapi/issues/404'],
+  ['a self-managed subgroup', 'https://git.acme.dev/group/sub/app/-/issues/7', 'projects/group%2Fsub%2Fapp/issues/7']
+]) {
+  test(`reads ${name} from its GitLab host`, t => {
+    const result = orcaIssue(t, [url])
+    assert.equal(result.status, 0, result.stderr)
+    const [glab] = result.calls.filter(([command]) => command === 'glab')
+    assert.deepEqual(glab, ['glab', 'api', apiPath, '--hostname', new URL(url).host])
+    assert.equal(valueOf(createsOf(result)[0], '--reference'), url.replace(/\/$/, ''))
+  })
+}
+
+test('asks orca for its repos and gh for the title, both as JSON', t => {
+  const { calls } = orcaIssue(t, [GATEWAY])
+  assert.deepEqual(calls.slice(0, 2), [
+    ['orca', 'repo', 'list', '--json'],
+    ['gh', 'issue', 'view', GATEWAY, '--json', 'title']
+  ])
+  assert.deepEqual(calls.at(-1), ['orca', 'worktree', 'set', '--worktree', 'id:wt', '--display-name', '#669 Pagó: the "slow" step', '--json'])
+})
+
+test('starts one agent for two spellings of an issue', t => {
+  const result = orcaIssue(t, [GATEWAY, `${GATEWAY}/`, `${GATEWAY}#issuecomment-1`, GATEWAY.replace('microlinkhq', 'MicrolinkHQ')])
+  assert.equal(createsOf(result).length, 1)
+})
+
+test('cuts a long title without leaving a hyphen at either end', t => {
+  const [create] = createsOf(orcaIssue(t, [GATEWAY], { TITLE: `[${'a'.repeat(38)} tail]` }))
+  assert.equal(valueOf(create, '--name'), `669-${'a'.repeat(38)}`)
+})
+
+test('runs the orca CLI that ORCA_CLI_COMMAND names', t => {
+  const result = orcaIssue(t, [GATEWAY], { ORCA_CLI_COMMAND: 'orca-dev' })
+  assert.match(result.stderr, /^orca-issue: orca-dev is not installed/)
+})
+
+test('reports a CLI that cannot be run', t => {
+  const result = orcaIssue(t, [GATEWAY], { ORCA_CLI_COMMAND: os.tmpdir() })
+  assert.match(result.stderr, /EACCES/)
+  assert.equal(result.status, 1)
+})
+
+for (const [name, override, reason] of [
+  ['the message of a JSON error', { stdout: '{"ok":false,"error":{"message":"runtime down"}}', stderr: 'noise' }, /failed: runtime down\n/],
+  ['stderr when there is no JSON', { stderr: 'no auth\n', status: 1 }, /failed: no auth\n/],
+  ['stdout when stderr is empty', { stdout: 'plain words', status: 1 }, /failed: plain words\n/],
+  ['the exit code of a silent failure', { status: 3 }, /failed: exit code 3\n/],
+  ['the signal that killed it', { signal: 'SIGKILL' }, /failed: SIGKILL\n/],
+  ['a failing exit with a JSON body', { stdout: '{"ok":true}', status: 1 }, /failed: \{"ok":true\}/],
+  ['output that is not JSON', { stdout: 'oops' }, /failed: oops\n/]
+]) {
+  test(`reports ${name}`, t => {
+    const result = answering('gh', override)(t)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, reason)
+    assert.equal(createsOf(result).length, 0)
+  })
+}
+
+for (const outcome of ['journaled', 'handed-to-terminal']) {
+  test(`succeeds when the prompt was ${outcome}`, t => {
+    const result = created({ worktree: WORKTREE, launch: delivered(outcome) })(t)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(result.stderr, '')
+  })
+}
+
+for (const [outcome, launch] of [
+  ['not-delivered', delivered('not-delivered')],
+  ['unconfirmed', delivered('unconfirmed')],
+  ['not reported', { worktreeId: 'wt' }]
+]) {
+  test(`fails, and still names the workspace, when the prompt was ${outcome}`, t => {
+    const result = created({ worktree: WORKTREE, launch })(t)
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, new RegExp(`prompt was ${outcome}: check /workspaces/one before`))
+    assert.equal(result.calls.at(-1)[2], 'set')
+  })
+}
+
+test('succeeds on an agent that started even if Orca could not show its workspace', t => {
+  const result = created({ launch: { worktreeId: 'repo::/path', prompt: { outcome: 'journaled' } } })(t)
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /\n {2}repo::\/path\n/)
+  assert.equal(valueOf(result.calls.at(-1), '--worktree'), 'id:repo::/path')
+})
+
+test('accepts an older Orca reply that has no launch', t => {
+  const result = created({ worktree: WORKTREE })(t)
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(valueOf(result.calls.at(-1), '--worktree'), 'id:wt')
+})
+
+for (const [name, result] of [
+  ['the launch', { worktree: WORKTREE, launch: { ...delivered('journaled'), warning: 'setup skipped' } }],
+  ['an older host', { worktree: WORKTREE, warning: 'setup skipped' }]
+]) {
+  test(`passes on a warning from ${name}`, t => {
+    const run = created(result)(t)
+    assert.equal(run.status, 0)
+    assert.match(run.stderr, /issues\/669: warning: setup skipped/)
+  })
+}
+
+test('passes on what orca writes to stderr when it succeeds', t => {
+  const stdout = JSON.stringify({ ok: true, result: { worktree: WORKTREE } })
+  const result = answering('create', { stdout, stderr: 'warning: setup did not run\n' })(t)
+  assert.equal(result.stderr, 'warning: setup did not run\n')
+})
+
+test('reports a display name that could not be set, after printing the workspace', t => {
+  const result = answering('set', { stderr: 'gone', status: 1 })(t)
+  assert.equal(result.status, 1)
+  assert.match(result.stdout, /\/workspaces\/one/)
+  assert.match(result.stderr, /orca worktree set failed: gone/)
+})
+
+for (const flag of ['--help', '-h']) {
+  test(`${flag} prints the usage and calls nothing`, t => {
+    const result = orcaIssue(t, [flag])
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /^Usage: orca-issue/)
+    assert.deepEqual(result.calls, [])
+  })
+}
+
+test('-n is a dry run that names the model and effort', t => {
+  const result = orcaIssue(t, [GATEWAY, '-n', '--model', 'm', '--effort', 'high'])
+  assert.match(result.stdout, /\(claude, m, high\)/)
+  assert.equal(createsOf(result).length, 0)
+})

@@ -8,7 +8,10 @@ const ORCA = process.env.ORCA_CLI_COMMAND || 'orca'
 const DEFAULT_AGENT = 'claude'
 const SLUG_MAX_CHARS = 40
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
-const ISSUE_PATH = /^\/(.+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)\/?$/
+const GITHUB_HOST = 'github.com'
+const GITHUB_ISSUE_PATH = /^\/([^/]+\/[^/]+)\/issues\/(\d+)\/?$/
+const GITLAB_ISSUE_PATH = /^\/(.+?)\/-\/(?:issues(?:\/incident)?|work_items)\/(\d+)\/?$/
+const DELIVERED_PROMPTS = new Set(['journaled', 'handed-to-terminal'])
 
 const USAGE = `Usage: orca-issue <issue url>... [options]
 
@@ -42,8 +45,10 @@ const parseJson = text => {
   }
 }
 
+const report = (url, message) => console.error(`orca-issue: ${url}: ${message}`)
+
 const run = (command, args) => {
-  const { error, status, stdout, stderr } = spawnSync(command, args, {
+  const { error, status, signal, stdout, stderr } = spawnSync(command, args, {
     encoding: 'utf8',
     maxBuffer: MAX_OUTPUT_BYTES
   })
@@ -51,8 +56,9 @@ const run = (command, args) => {
   const output = parseJson(stdout)
   if (status !== 0 || output === undefined || output.ok === false) {
     const reason = output?.error?.message || stderr.trim() || stdout.trim()
-    throw new Error(`${command} ${args[0]} ${args[1]} failed: ${reason || `exit code ${status}`}`)
+    throw new Error(`${command} ${args[0]} ${args[1]} failed: ${reason || (signal ?? `exit code ${status}`)}`)
   }
+  process.stderr.write(stderr)
   return output
 }
 
@@ -60,14 +66,17 @@ const orca = args => run(ORCA, [...args, '--json']).result
 
 const parseIssueUrl = input => {
   const url = URL.parse(input)
-  const match = url?.protocol === 'https:' && ISSUE_PATH.exec(url.pathname)
+  const issuePath = url?.host === GITHUB_HOST ? GITHUB_ISSUE_PATH : GITLAB_ISSUE_PATH
+  const match = url?.protocol === 'https:' && issuePath.exec(url.pathname)
   if (!match) throw new Error(`not an issue URL: ${input}`)
   const [, slug, number] = match
-  return { host: url.host, slug, number, url: `${url.origin}${url.pathname}` }
+  return { host: url.host, slug, number, url: `${url.origin}${url.pathname.replace(/\/$/, '')}` }
 }
 
+const issueKey = ({ host, slug, number }) => `${host}/${slug}#${number}`.toLowerCase()
+
 const fetchTitle = ({ host, slug, number, url }) =>
-  host === 'github.com'
+  host === GITHUB_HOST
     ? run('gh', ['issue', 'view', url, '--json', 'title']).title
     : run('glab', ['api', `projects/${encodeURIComponent(slug)}/issues/${number}`, '--hostname', host]).title
 
@@ -87,8 +96,7 @@ const slugify = text =>
     .slice(0, SLUG_MAX_CHARS)
     .replace(/^-|-$/g, '')
 
-const toPlan = (input, repos) => {
-  const issue = parseIssueUrl(input)
+const toPlan = (issue, repos) => {
   const repo = findRepo(repos, issue)
   const title = fetchTitle(issue)
   return {
@@ -113,9 +121,19 @@ const createArgs = ({ url, repo, workspace }, { agent, model, effort, prompt, ac
 ]
 
 const start = (plan, options) => {
-  const { worktree } = orca(createArgs(plan, options))
-  console.log(`${plan.displayName}\n  ${worktree.path}`)
-  orca(['worktree', 'set', '--worktree', `id:${worktree.id}`, '--display-name', plan.displayName])
+  const result = orca(createArgs(plan, options))
+  const { worktree, launch } = result
+  const id = launch?.worktreeId ?? worktree.id
+  const location = worktree?.path ?? id
+  console.log(`${plan.displayName}\n  ${location}`)
+  const warning = launch?.warning ?? result.warning
+  if (warning) report(plan.url, `warning: ${warning}`)
+  if (launch && !DELIVERED_PROMPTS.has(launch.prompt?.outcome)) {
+    const outcome = launch.prompt?.outcome ?? 'not reported'
+    report(plan.url, `the agent started but its prompt was ${outcome}: check ${location} before running this again`)
+    process.exitCode = 1
+  }
+  orca(['worktree', 'set', '--worktree', `id:${id}`, '--display-name', plan.displayName])
 }
 
 const describe = ({ displayName, repo, workspace }, { agent, model, effort }) =>
@@ -127,8 +145,9 @@ const main = () => {
   if (positionals.length === 0) throw new Error(`missing an issue URL\n\n${USAGE}`)
   if (options.effort && !options.model) throw new Error('--effort needs --model')
 
+  const issues = new Map(positionals.map(parseIssueUrl).map(issue => [issueKey(issue), issue]))
   const { repos } = orca(['repo', 'list'])
-  const plans = [...new Set(positionals)].map(input => toPlan(input, repos))
+  const plans = [...issues.values()].map(issue => toPlan(issue, repos))
   for (const plan of plans) {
     if (options['dry-run']) {
       console.log(describe(plan, options))
@@ -137,7 +156,7 @@ const main = () => {
     try {
       start(plan, options)
     } catch (error) {
-      console.error(`orca-issue: ${plan.url}: ${error.message}`)
+      report(plan.url, error.message)
       process.exitCode = 1
     }
   }
