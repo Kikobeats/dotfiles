@@ -1,11 +1,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Pending } from '../types'
+import type { Pending, Plan, TabRow, View } from '../types'
+import { linkedTitle, reviewUrlsIn, tabsIn, treeOf } from './tree'
 
-const COMMAND = 'pending'
-const PANE = { id: 'pending', title: 'Pending' } as const
+const COMMAND = 'mission-control'
+const PANE = { id: 'pending', title: 'Mission control' } as const
 const POLL_MS = 2000
+const TREE_POLL_MS = 10_000
+const ORCA_TIMEOUT_MS = 5000
+const ORCA_LIST_LIMIT = '10000'
+const UNNAMED_TAB = 'tab'
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
@@ -17,6 +22,23 @@ const NO_TRANSCRIPT = { transcriptPath: '' } as const
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
+
+const NO_ROWS: readonly TabRow[] = []
+const tree = atom({ plugin: 'pending-panel', key: 'tree' } as const, NO_ROWS, { shape: 'tree-2' })
+
+const NO_PLAN: Plan = { sessionId: '', text: '' }
+const plan = atom({ plugin: 'pending-panel', key: 'plan' } as const, NO_PLAN, { shape: 'plan-1' })
+const view = atom({ plugin: 'pending-panel', key: 'view' } as const, 'goal' as View)
+
+const VIEWS: readonly { id: View; label: string }[] = [
+  { id: 'goal', label: 'Goal' },
+  { id: 'plan', label: 'Plan' }
+]
+
+const FENCE_OR_TITLE = /^( {0,3}(`{3,}(?![^`\n]*`)|~{3,})[\s\S]*?(?:^ {0,3}\2[`~]*[ \t]*\r?$|(?![\s\S])))|^# +([^\r\n]+)/gm
+
+const upright = (markdown: string): string =>
+  markdown.replace(FENCE_OR_TITLE, (_, fence?: string, __?: string, title?: string) => fence ?? `**${title?.replaceAll('**', '')}**`)
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -125,13 +147,64 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   return next
 }
 
-type SyncQueue = {
-  tail: Promise<unknown>
+const reviewRecords = async ($: EngineInterface): Promise<string[]> => {
+  const home = await $.env.get('HOME')
+  const dir = (await $.env.get('ORCA_TABS_STATE_DIR')) || (home && `${home}/.cache/orca-tabs`)
+  if (!dir) return []
+  const entries = await $.fs.list(`${dir}/reviews`).catch(() => [])
+  const claims = entries.filter(({ name, kind }) => kind === 'file' && name.endsWith('.json'))
+  return Promise.all(claims.map(({ name }) => $.fs.read(`${dir}/reviews/${name}`).catch(() => '')))
+}
+
+const switchTo = async ($: EngineInterface, handle: string): Promise<void> => {
+  const switched = await $.process.run(['orca', 'terminal', 'switch', '--terminal', handle], { timeoutMs: ORCA_TIMEOUT_MS }).catch(() => null)
+  if (switched?.exitCode !== 0) $.ui.status('pending-panel: that tab could not be opened')
+}
+
+const syncTree = async ($: EngineInterface): Promise<void> => {
+  const self = await $.env.get('ORCA_TERMINAL_HANDLE')
+  const dir = await configDir($)
+  if (!self || !dir) return
+  const listed = await $.process.run(['orca', 'terminal', 'list', '--limit', ORCA_LIST_LIMIT, '--json'], { timeoutMs: ORCA_TIMEOUT_MS })
+  if (listed.exitCode !== 0) return
+  const tabs = tabsIn(listed.stdout)
+  if (tabs.length === 0) return
+  const links = await Promise.all(
+    tabs.map(async ({ handle }) => [handle, (await $.fs.read(`${dir}/tabs/${handle}`).catch(() => '')).trim()] as const)
+  )
+  const next = treeOf(tabs, new Map(links), self, reviewUrlsIn(await reviewRecords($)))
+  if (JSON.stringify(next) !== JSON.stringify(await read($, tree))) await update($, tree, () => next)
+}
+
+const planPaths = (dir: string, sessionId: string): string[] => [
+  `${dir}/pending/${sessionId}.plan.md`,
+  `${dir}/plans/${sessionId}-drafts/plan-for-review.md`
+]
+
+const readPlan = async ($: EngineInterface, paths: readonly string[]): Promise<string> => {
+  for (const path of paths) {
+    if (await $.fs.exists(path).catch(() => false)) return (await $.fs.read(path).catch(() => '')).trim()
+  }
+  return ''
+}
+
+const syncPlan = async ($: EngineInterface): Promise<void> => {
+  const sessionId = (await read($, list)).sessionId
+  const dir = await configDir($)
+  if (!sessionId || !dir) return
+  const next: Plan = { sessionId, text: await readPlan($, planPaths(dir, sessionId)) }
+  const shown = await read($, plan)
+  if (next.text !== shown.text || (next.text && next.sessionId !== shown.sessionId)) await update($, plan, () => next)
+}
+
+type Lane = { tail: Promise<unknown> }
+
+type SyncQueue = Lane & {
   isPollQueued: boolean
   known: Map<string, SessionKind>
 }
 
-const enqueue = <T,>(queue: SyncQueue, task: () => Promise<T>): Promise<T> => {
+const enqueue = <T,>(queue: Lane, task: () => Promise<T>): Promise<T> => {
   const next = queue.tail.then(task)
   queue.tail = next.catch(() => {})
   return next
@@ -148,23 +221,50 @@ const poll = ($: EngineInterface, queue: SyncQueue): void => {
 
 export const register: Register = on => {
   const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false, known: new Map() }
+  const treeLane: Lane = { tail: Promise.resolve() }
   let timer: Timer | null = null
+  let treeTimer: Timer | null = null
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: "Show this chat's pending list in a panel on the right" }).catch(() => {})
+    await $.command.register({ name: COMMAND, description: "Show this chat's list, tabs and plan in a panel on the right" }).catch(() => {})
     if (e.isInteractive) {
       timer?.cancel()
       poll($, queue)
       timer = $.clock.every(POLL_MS, () => poll($, queue))
+      treeTimer?.cancel()
+      const refresh = (): void => {
+        void enqueue(treeLane, () => syncTree($)).catch(() => {})
+        void enqueue(queue, () => syncPlan($)).catch(() => {})
+      }
+      refresh()
+      treeTimer = $.clock.every(TREE_POLL_MS, refresh)
     }
     return next(e)
   })
 
+  on('tool.call', { tool: 'ExitPlanMode' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) return ran
+    try {
+      const { plan: approved, isAgent } = ran.result as { plan?: string | null; isAgent?: boolean }
+      const dir = await configDir($)
+      if (approved && !isAgent && dir) {
+        await $.fs.write(`${dir}/pending/${await $.session.id()}.plan.md`, approved)
+        await enqueue(queue, () => syncPlan($))
+      }
+    } catch (error) {
+      $.ui.status(`pending-panel: could not keep the plan: ${error}`)
+    }
+    return ran
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: COMMAND }, async $ => {
+    await enqueue(treeLane, () => syncTree($)).catch(() => {})
     const pending = await enqueue(queue, () => sync($, false, queue.known))
+    await enqueue(queue, () => syncPlan($)).catch(() => {})
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
-    return { text: hasContent(pending) ? 'Pending panel opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
+    return { text: hasContent(pending) ? 'Mission control opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
   }).catch((_, __, next) => ({
     text: `${COMMAND}: ${next.error.message ?? next.error.kind}`,
     isTextDisplayOnly: true as const,
@@ -172,9 +272,54 @@ export const register: Register = on => {
   }))
 
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
-    const { Markdown, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
-    const isCurrentChat = pending.sessionId === (await $.session.id())
-    return isCurrentChat && hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const sessionId = await $.session.id()
+    const isCurrentChat = pending.sessionId === sessionId
+    const listText = isCurrentChat && hasContent(pending) ? pending.text : ''
+    const rows = await read($, tree)
+    const followed = await read($, plan)
+    const planText = followed.sessionId === sessionId ? followed.text : ''
+    if (!listText && !planText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
+    const shown = planText ? await read($, view) : 'goal'
+    const switcher = planText && (
+      <Box flexDirection="row" marginBottom={1}>
+        {VIEWS.map(({ id, label }) =>
+          id === shown ? <Text bold inverse>[ {label} ]</Text> : <Button key={id} plain label={`[ ${label} ]`} onPress={() => update($, view, () => id)} />
+        )}
+      </Box>
+    )
+    if (shown === 'plan') {
+      return (
+        <Box flexDirection="column">
+          {switcher}
+          <Markdown text={upright(planText)} />
+        </Box>
+      )
+    }
+    return (
+      <Box flexDirection="column">
+        {switcher}
+        {listText && <Markdown text={upright(listText)} />}
+        {rows.length > 0 && (
+          <Box marginTop={1} marginBottom={1}>
+            <Text bold>Tabs</Text>
+          </Box>
+        )}
+        {rows.map(({ handle, lead, title, isSelf, url }) => {
+          const { name, ref } = linkedTitle(title, url)
+          const label = name || UNNAMED_TAB
+          return (
+            <Box flexDirection="row">
+              <Text dimColor>{lead}</Text>
+              {isSelf ? <Text bold>{label}</Text> : <Button key={handle} plain label={label} onPress={() => switchTo($, handle)} />}
+              {ref && <Text> </Text>}
+              {ref && <Link href={url} label={ref} />}
+              {isSelf && <Text bold> ← this chat</Text>}
+            </Box>
+          )
+        })}
+      </Box>
+    )
   })
 }

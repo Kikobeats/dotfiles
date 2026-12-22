@@ -4,6 +4,7 @@ import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
 
@@ -347,7 +348,11 @@ export const main = agent => {
       attempt(() => openTrees({ repo, list: () => readOrca(run, ['worktree', 'list', '--limit', MAX_WORKTREES, '--json']) }), 'cannot list Orca worktrees'),
     create: spec => createTree({ ...spec, caller, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
     prepare: trustFolder,
-    launch: spec => orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell })),
+    launch: spec => {
+      const reply = orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell }))
+      recordParent(launchedHandle(reply))
+      return reply
+    },
     claim: url =>
       attempt(
         () =>

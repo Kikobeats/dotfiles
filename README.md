@@ -381,7 +381,7 @@ and Codex no longer have `/open-pr`. Run `claude plugin test mods/open-pr`,
 `cd skills && node --test mods.test.mjs linked-skills.test.mjs pstack.test.mjs`
 to verify.
 
-## Pending panel
+## Mission control
 
 Each Claude Code chat keeps a short list of what needs you, what is in progress,
 what is not started and what is done, in a panel on the right. Two parts make it:
@@ -392,14 +392,33 @@ what is not started and what is done, in a panel on the right. Two parts make it
   opens the panel when the list first appears, and redraws it after each change.
   A resumed chat opens with its list. It does not open by itself in a review
   tab, a chat whose first prompt is `/microlink-loop-review` or `/loop-review`,
-  even when that tab writes a list; `/pending` still shows it there. It looks for
+  even when that tab writes a list; `/mission-control` still shows it there. It looks for
   that prompt in the first 256 KB of the transcript, and opens as usual when the
   transcript cannot be read or holds no prompt there.
 
 The panel opens by itself in a terminal at least 144 columns wide. In a narrower
-one, or after you close it, run `/pending`. The command calls no model. Chats with
+one, or after you close it, run `/mission-control`. The command calls no model. Chats with
 only questions, review sessions, sub-agents and headless runs keep no list. Lists
 are never deleted, so remove old ones by hand.
+
+Below the list, the panel draws this chat's tab family: the tab that started
+it, the tabs it started, and the other tabs of the workspace, with `← this chat`
+on the current one. Orca records no parent for a tab, so `mods/orca-tabs` writes
+one to `~/.claude/tabs/<child terminal handle>` when a tab is opened by
+`/fork-tab`, `/review-*`, or an `orca agent launch`, `orca terminal create|split`
+or `orca worktree create` run from Bash (only a tab that was not open before
+the command ran, read from the launch's `--json` reply). Tabs opened before that, or by hand,
+show at the top level. Those records are never deleted. The tree refreshes every 10 seconds and is left out when
+there is only one tab. Press a tab's name to switch to it. In a review tab,
+`rev:` switches to the tab and `repo#number` opens the pull request, read from
+the review claims in
+`~/.cache/orca-tabs/reviews`.
+
+When the chat followed a plan, a `[ Goal ] [ Plan ]` switcher shows at the top.
+The plan is the one approved in plan mode, kept in
+`~/.claude/pending/<session id>.plan.md`, or else the draft in
+`~/.claude/plans/<session id>-drafts/plan-for-review.md`. A subagent's plan is
+not kept.
 
 `skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends and the session changed a pull request or issue after

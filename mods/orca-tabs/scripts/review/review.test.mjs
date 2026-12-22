@@ -30,6 +30,8 @@ const review = (over = {}) =>
 
 const entry = agent => join(import.meta.dirname, agent, 'start.mjs')
 
+const CALLER_TAB = 'term_caller'
+
 const sandbox = t => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-run-')))
   t.after(() => rmSync(dir, { recursive: true }))
@@ -50,7 +52,14 @@ const sandbox = t => {
     return spawnSync(process.execPath, args, {
       cwd,
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ORCA_WORKTREE_ID: caller, ORCA_TABS_STATE_DIR: join(dir, 'state') }
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH}`,
+        ORCA_WORKTREE_ID: caller,
+        ORCA_TABS_STATE_DIR: join(dir, 'state'),
+        ORCA_TERMINAL_HANDLE: CALLER_TAB,
+        CLAUDE_CONFIG_DIR: join(dir, 'claude')
+      }
     })
   }
   const run = (cwd, target) => runAs('claude', cwd, target)
@@ -757,6 +766,7 @@ test('started from an Orca tab, the review opens next to it and runs in the pull
     assert.ok(sent.includes(` && ${commandOf(tree)} '/microlink-loop-review ${GITHUB}'\n`), sent)
     assert.doesNotMatch(sent, /--focus/)
     assert.match(sent, /--terminal\nterm_9\n/)
+    assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_9'), 'utf8'), CALLER_TAB)
   }
 })
 
@@ -1204,12 +1214,14 @@ test('a claim is written under the default reviews cache', t => {
   mkdirSync(home)
   fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
   fake('orca', `echo '${ORCA_OK}'`)
-  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home }
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home, ORCA_TERMINAL_HANDLE: CALLER_TAB }
+  delete env.CLAUDE_CONFIG_DIR
   delete env.ORCA_TABS_STATE_DIR
   const result = spawnSync(process.execPath, [entry('claude'), `--target=${GITHUB}`], { cwd: here, encoding: 'utf8', env })
   assert.equal(result.stderr, '')
   assert.equal(result.status, 0, result.stdout)
   assert.equal(readdirSync(join(home, '.cache', 'orca-tabs', 'reviews')).some(name => name.endsWith('.json')), true)
+  assert.equal(readFileSync(join(home, '.claude', 'tabs', 'term_1'), 'utf8'), CALLER_TAB)
 })
 
 test('a claim state path that is a file stops with one line and does not launch', t => {

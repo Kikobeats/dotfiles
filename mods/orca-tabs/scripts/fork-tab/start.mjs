@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { userInfo } from 'node:os'
 
+import { recordParent } from '../parent.mjs'
 import { createArgs, forkCommand, isSessionId, optionsOf } from './lib.mjs'
 
 const fail = message => {
@@ -38,4 +39,5 @@ const command = forkCommand({ sessionId: options.session, prompt: options.prompt
 const reply = orcaReply(createArgs({ command, cwd }))
 if (!reply?.ok) fail(`orca terminal create failed: ${reply?.error?.message ?? 'unexpected reply'}`)
 
+recordParent(reply.result?.terminal?.handle)
 console.log(`Forked session ${options.session} into a new Orca tab, in ${cwd}.`)
