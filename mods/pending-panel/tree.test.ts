@@ -414,14 +414,17 @@ describe('keeping the panel current', () => {
     await open($)
     let release = () => {}
     const gate = new Promise<void>(resolve => (release = resolve))
+    let held = () => {}
+    const reading = new Promise<void>(resolve => (held = resolve))
     let isHeld = true
     host.exists = path => {
       if (!isHeld || !path.endsWith('.plan.md')) return null
       isHeld = false
+      held()
       return gate.then(() => false)
     }
     const slow = open($)
-    await settle()
+    await reading
     const approved = $.tool.call({ tool: 'ExitPlanMode' })
     await settle()
     release()
