@@ -34,7 +34,7 @@ Updated <HH:MM zone, from `date`>
 - **<task>**
 
 ## Done
-- **<repo#number>** What changed.
+- **<repo#number>** What changed. [PR ↗](<url>)
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
