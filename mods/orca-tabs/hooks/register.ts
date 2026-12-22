@@ -34,9 +34,8 @@ export const launchedTabs = (output: string, existing: ReadonlySet<string>): str
 
 const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string>> => {
   const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })
-  const { ok, result } = JSON.parse(stdout)
-  if (exitCode !== 0 || !ok) throw new Error('orca did not list the open tabs')
-  return new Set(result.terminals.map(({ handle }: { handle: string }) => handle))
+  if (exitCode !== 0) throw new Error('orca did not list the open tabs')
+  return new Set(JSON.parse(stdout).result.terminals.map(({ handle }: { handle: string }) => handle))
 }
 
 const reviewIn = (agent: string): OrcaCommand => ({
