@@ -33,6 +33,8 @@ const VIEWS: readonly { id: View; label: string }[] = [
   { id: 'plan', label: 'Plan' }
 ]
 
+const upright = (markdown: string): string => markdown.replace(/^# +(.+)$/gm, '**$1**')
+
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
 const hasContent = (pending: Pending): boolean => pending.text.trim().length > 0
@@ -271,7 +273,7 @@ export const register: Register = on => {
     if (!listText && !planText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
     const shown = planText ? await read($, view) : 'goal'
     const switcher = planText && (
-      <Box flexDirection="row">
+      <Box flexDirection="row" marginBottom={1}>
         {VIEWS.map(({ id, label }) =>
           id === shown ? <Text bold inverse>[ {label} ]</Text> : <Button key={id} plain label={`[ ${label} ]`} onPress={() => update($, view, () => id)} />
         )}
@@ -281,14 +283,14 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column">
           {switcher}
-          <Markdown text={planText} />
+          <Markdown text={upright(planText)} />
         </Box>
       )
     }
     return (
       <Box flexDirection="column">
         {switcher}
-        {listText && <Markdown text={listText} />}
+        {listText && <Markdown text={upright(listText)} />}
         {rows.length > 0 && <Text bold>Tabs</Text>}
         {rows.map(({ handle, lead, title, isSelf, url }) => {
           const { name, ref } = linkedTitle(title, url)

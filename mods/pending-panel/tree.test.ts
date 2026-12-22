@@ -107,7 +107,7 @@ describe('the plan view', () => {
     const ui = await $.ui.mount(PANE)
     expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
     await ui.press({ key: 'plan' })
-    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeDefined()
+    expect((await ui.find({ type: 'Markdown', text: /Ship it/ }))?.props).toMatchObject({ text: '**Ship it**' })
     await ui.press({ key: 'goal' })
     expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
     await ui.unmount()
