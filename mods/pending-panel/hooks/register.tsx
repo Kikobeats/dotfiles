@@ -9,6 +9,8 @@ const PANE = { id: 'pending', title: 'Mission control' } as const
 const POLL_MS = 2000
 const TREE_POLL_MS = 10_000
 const ORCA_TIMEOUT_MS = 5000
+const ORCA_LIST_LIMIT = '10000'
+const UNNAMED_TAB = 'tab'
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
@@ -33,7 +35,10 @@ const VIEWS: readonly { id: View; label: string }[] = [
   { id: 'plan', label: 'Plan' }
 ]
 
-const upright = (markdown: string): string => markdown.replace(/^# +(.+)$/gm, '**$1**')
+const FENCE_OR_TITLE = /^( {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\2|(?![\s\S])))|^# +([^\r\n]+)/gm
+
+const upright = (markdown: string): string =>
+  markdown.replace(FENCE_OR_TITLE, (_, fence?: string, __?: string, title?: string) => fence ?? `**${title?.replaceAll('**', '')}**`)
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -151,15 +156,15 @@ const reviewRecords = async ($: EngineInterface): Promise<string[]> => {
 }
 
 const switchTo = async ($: EngineInterface, handle: string): Promise<void> => {
-  const switched = await $.process.run(['orca', 'terminal', 'switch', '--terminal', handle], { timeoutMs: ORCA_TIMEOUT_MS })
-  if (switched.exitCode !== 0) $.ui.status('pending-panel: that tab could not be opened')
+  const switched = await $.process.run(['orca', 'terminal', 'switch', '--terminal', handle], { timeoutMs: ORCA_TIMEOUT_MS }).catch(() => null)
+  if (switched?.exitCode !== 0) $.ui.status('pending-panel: that tab could not be opened')
 }
 
 const syncTree = async ($: EngineInterface): Promise<void> => {
   const self = await $.env.get('ORCA_TERMINAL_HANDLE')
   const dir = await configDir($)
   if (!self || !dir) return
-  const listed = await $.process.run(['orca', 'terminal', 'list', '--json'], { timeoutMs: ORCA_TIMEOUT_MS })
+  const listed = await $.process.run(['orca', 'terminal', 'list', '--limit', ORCA_LIST_LIMIT, '--json'], { timeoutMs: ORCA_TIMEOUT_MS })
   if (listed.exitCode !== 0) return
   const tabs = tabsIn(listed.stdout)
   const links = await Promise.all(
@@ -190,13 +195,14 @@ const syncPlan = async ($: EngineInterface): Promise<void> => {
   if (next.text !== shown.text || (next.text && next.sessionId !== shown.sessionId)) await update($, plan, () => next)
 }
 
-type SyncQueue = {
-  tail: Promise<unknown>
+type Lane = { tail: Promise<unknown> }
+
+type SyncQueue = Lane & {
   isPollQueued: boolean
   known: Map<string, SessionKind>
 }
 
-const enqueue = <T,>(queue: SyncQueue, task: () => Promise<T>): Promise<T> => {
+const enqueue = <T,>(queue: Lane, task: () => Promise<T>): Promise<T> => {
   const next = queue.tail.then(task)
   queue.tail = next.catch(() => {})
   return next
@@ -213,6 +219,7 @@ const poll = ($: EngineInterface, queue: SyncQueue): void => {
 
 export const register: Register = on => {
   const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false, known: new Map() }
+  const treeLane: Lane = { tail: Promise.resolve() }
   let timer: Timer | null = null
   let treeTimer: Timer | null = null
 
@@ -224,7 +231,7 @@ export const register: Register = on => {
       timer = $.clock.every(POLL_MS, () => poll($, queue))
       treeTimer?.cancel()
       const refresh = (): void => {
-        void syncTree($).catch(() => {})
+        void enqueue(treeLane, () => syncTree($)).catch(() => {})
         void enqueue(queue, () => syncPlan($)).catch(() => {})
       }
       refresh()
@@ -237,11 +244,11 @@ export const register: Register = on => {
     const ran = await next(e)
     if (ran.deny !== undefined || ran.isError) return ran
     try {
-      const approved = (ran.result as { plan?: string | null }).plan
+      const { plan: approved, isAgent } = ran.result as { plan?: string | null; isAgent?: boolean }
       const dir = await configDir($)
-      if (approved && dir) {
+      if (approved && !isAgent && dir) {
         await $.fs.write(`${dir}/pending/${await $.session.id()}.plan.md`, approved)
-        await syncPlan($)
+        await enqueue(queue, () => syncPlan($))
       }
     } catch (error) {
       $.ui.status(`pending-panel: could not keep the plan: ${error}`)
@@ -250,9 +257,9 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('command.run', { command: COMMAND }, async $ => {
-    await syncTree($).catch(() => {})
+    await enqueue(treeLane, () => syncTree($)).catch(() => {})
     const pending = await enqueue(queue, () => sync($, false, queue.known))
-    await syncPlan($).catch(() => {})
+    await enqueue(queue, () => syncPlan($)).catch(() => {})
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
     return { text: hasContent(pending) ? 'Mission control opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
@@ -297,13 +304,15 @@ export const register: Register = on => {
           </Box>
         )}
         {rows.map(({ handle, lead, title, isSelf, url }) => {
-          const { name, ref } = linkedTitle(title, url)
+          const linked = linkedTitle(title, url)
+          const { ref } = linked
+          const name = linked.name || UNNAMED_TAB
           return (
             <Box flexDirection="row">
               <Text dimColor>{lead}</Text>
-              {name && !isSelf && <Button key={handle} plain label={name} onPress={() => switchTo($, handle)} />}
-              {name && isSelf && <Text bold>{name}</Text>}
-              {name && ref && <Text> </Text>}
+              {!isSelf && <Button key={handle} plain label={name} onPress={() => switchTo($, handle)} />}
+              {isSelf && <Text bold>{name}</Text>}
+              {ref && <Text> </Text>}
               {ref && <Link href={url} label={ref} />}
               {isSelf && <Text bold> ← this chat</Text>}
             </Box>

@@ -34,7 +34,7 @@ const withStubOrca = (reply, run) => {
       return execFileSync(process.execPath, [START, ...args], {
         encoding: 'utf8',
         cwd: dir,
-        env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }
+        env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ORCA_TERMINAL_HANDLE: 'term_caller', CLAUDE_CONFIG_DIR: join(dir, 'claude') }
       })
     } catch (error) {
       return error.stdout
@@ -46,7 +46,8 @@ const withStubOrca = (reply, run) => {
     return args[args.indexOf('--command') + 1]
   }
   try {
-    run({ dir, start, sentCommand })
+    const parentOf = child => readFileSync(join(dir, 'claude', 'tabs', child), 'utf8')
+    run({ dir, start, sentCommand, parentOf })
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -86,6 +87,13 @@ test('start.mjs hands the prompt to orca unexpanded', () => {
   withStubOrca({ ok: true }, ({ start, sentCommand }) => {
     assert.match(start(['--session', SESSION, `--prompt=${HOSTILE_PROMPT}\n`]), new RegExp(`^Forked session ${SESSION} into a new Orca tab`))
     assert.equal(sentCommand(), forkCommand({ sessionId: SESSION, prompt: HOSTILE_PROMPT, shell: userInfo().shell }))
+  })
+})
+
+test('start.mjs records this tab as the parent of the fork', () => {
+  withStubOrca({ ok: true, result: { terminal: { handle: 'term_fork' } } }, ({ start, parentOf }) => {
+    start(['--session', SESSION])
+    assert.equal(parentOf('term_fork'), 'term_caller')
   })
 })
 

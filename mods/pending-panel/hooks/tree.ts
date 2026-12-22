@@ -2,6 +2,8 @@ import type { TabRow } from '../types'
 
 export type Tab = { handle: string; title: string; worktreePath: string; connected: boolean }
 
+type ListedTab = Omit<Tab, 'title'> & { title: string | null; paneTitle?: string | null }
+
 export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
   new Map(
     records.flatMap(record => {
@@ -17,7 +19,10 @@ export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
 export const tabsIn = (stdout: string): Tab[] => {
   try {
     const terminals = JSON.parse(stdout)?.result?.terminals
-    return Array.isArray(terminals) ? terminals.filter((tab: Tab) => tab?.connected && typeof tab.handle === 'string') : []
+    if (!Array.isArray(terminals)) return []
+    return terminals
+      .filter((tab: ListedTab) => tab?.connected && typeof tab.handle === 'string')
+      .map(({ handle, title, paneTitle, worktreePath }: ListedTab) => ({ handle, title: paneTitle ?? title ?? '(untitled)', worktreePath, connected: true }))
   } catch {
     return []
   }
@@ -25,16 +30,22 @@ export const tabsIn = (stdout: string): Tab[] => {
 
 const PULL_REQUEST = /\/([^/]+?)\/(?:-\/merge_requests|pull)\/(\d+)/
 
-export const linkedTitle = (title: string, url: string): { name: string; ref: string } => {
+const refOf = (url: string): string => {
   const [, repo, number] = url.match(PULL_REQUEST) ?? []
-  if (!repo) return { name: title, ref: '' }
-  const ref = `${repo.toLowerCase()}#${number}`
-  return { name: title.replace(new RegExp(`\\s*${ref.replace(/\./g, '\\.')}(?!\\d)`, 'i'), '').trim(), ref }
+  return repo ? `${repo.toLowerCase()}#${number}` : ''
+}
+
+const mentionOf = (ref: string): RegExp => new RegExp(`\\s*(?<![\\w.-])${ref.replaceAll('.', '\\.')}(?!\\d)`, 'i')
+
+export const linkedTitle = (title: string, url: string): { name: string; ref: string } => {
+  const ref = refOf(url)
+  return { name: ref ? title.replace(mentionOf(ref), '').trim() : title, ref }
 }
 
 const reviewedBy = (title: string, urls: ReadonlyMap<string, string>): string => {
   if (!title.startsWith('rev:')) return ''
-  return [...urls.values()].find(url => linkedTitle(title, url).name !== title) ?? ''
+  const named = new Set([...urls.values()].filter(url => refOf(url) && mentionOf(refOf(url)).test(title)))
+  return named.size === 1 ? [...named].join() : ''
 }
 
 export const treeOf = (

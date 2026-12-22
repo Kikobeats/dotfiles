@@ -394,7 +394,8 @@ it, the tabs it started, and the other tabs of the workspace, with `← this cha
 on the current one. Orca records no parent for a tab, so `mods/orca-tabs` writes
 one to `~/.claude/tabs/<child terminal handle>` when a tab is opened by
 `/fork-tab`, `/review-*`, or an `orca agent launch`, `orca terminal create|split`
-or `orca worktree create` run from Bash. Tabs opened before that, or by hand,
+or `orca worktree create` run from Bash (not one only quoted in a prompt, and
+not a tab the command names). Tabs opened before that, or by hand,
 show at the top level. The tree refreshes every 10 seconds and is left out when
 there is only one tab. Press a tab's name to switch to it. In a review tab,
 `rev:` switches to the tab and `repo#number` opens the pull request, read from
@@ -404,7 +405,8 @@ the review claims in
 When the chat followed a plan, a `[ Goal ] [ Plan ]` switcher shows at the top.
 The plan is the one approved in plan mode, kept in
 `~/.claude/pending/<session id>.plan.md`, or else the draft in
-`~/.claude/plans/<session id>-drafts/plan-for-review.md`.
+`~/.claude/plans/<session id>-drafts/plan-for-review.md`. A subagent's plan is
+not kept.
 
 `skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends and the session changed a pull request or issue after

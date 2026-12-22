@@ -16,8 +16,17 @@ const LAUNCH = /\borca\s+(?:agent\s+launch|terminal\s+(?:create|split)|worktree\
 const LISTING = /\borca\s+terminal\s+(?:list|show)\b/
 const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 
-export const launchedTabs = (command: string, stdout: string, self: string): string[] =>
-  LAUNCH.test(command) && !LISTING.test(command) ? [...new Set(stdout.match(HANDLE))].filter(handle => handle !== self) : []
+const HEREDOC_BODY = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3\b/g
+const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
+
+const commandsIn = (command: string): string =>
+  command.replace(HEREDOC_BODY, '$1').replace(QUOTED, quoted => (quoted.includes('$(') ? quoted : '""'))
+
+export const launchedTabs = (command: string, output: string, self: string): string[] => {
+  const commands = commandsIn(command)
+  if (!LAUNCH.test(commands) || LISTING.test(commands)) return []
+  return [...new Set(output.match(HANDLE))].filter(handle => handle !== self && !command.includes(handle))
+}
 
 const reviewIn = (agent: string): OrcaCommand => ({
   name: `review-${agent}`,
@@ -70,8 +79,8 @@ export const register: Register = on => {
     try {
       const self = await $.env.get('ORCA_TERMINAL_HANDLE')
       const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
-      const { stdout } = ran.result as { stdout: string }
-      if (self) await Promise.all(launchedTabs(e.command, stdout, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+      const output = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
+      if (self) await Promise.all(launchedTabs(e.command, output, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
     } catch (error) {
       $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
     }

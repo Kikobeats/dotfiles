@@ -350,7 +350,7 @@ export const main = agent => {
     prepare: trustFolder,
     launch: spec => {
       const reply = orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell }))
-      if (reply.ok) recordParent(launchedHandle(reply))
+      recordParent(launchedHandle(reply))
       return reply
     },
     claim: url =>

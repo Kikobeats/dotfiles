@@ -119,16 +119,64 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs('git log', reply, SELF)).toEqual([])
   })
 
-  test('is written after a launch from Bash', async ($, on) => {
+  test('is never a tab the command names, such as the one a split or a send points at', () => {
+    const OTHER = 'term_00000000-0000-4000-8000-000000000003'
+    const output = `${reply}\n${JSON.stringify({ result: { send: { handle: OTHER } } })}`
+    expect(launchedTabs(`orca terminal create --json && orca terminal send --terminal ${OTHER} --text hi`, output, SELF)).toEqual([CHILD])
+  })
+
+  test('is not taken from a launch that is only quoted', () => {
+    expect(launchedTabs('grep -rn "orca terminal create" logs', reply, SELF)).toEqual([])
+    expect(launchedTabs("rg 'orca agent launch' docs", reply, SELF)).toEqual([])
+  })
+
+  test('survives a prompt that names orca terminal list, quoted or in a heredoc', () => {
+    expect(launchedTabs('orca agent launch --prompt "do not run orca terminal list"', reply, SELF)).toEqual([CHILD])
+    const heredoc = `orca agent launch --prompt "$(cat <<'EOF'\nrun orca terminal show first\nEOF\n)" --json`
+    expect(launchedTabs(heredoc, reply, SELF)).toEqual([CHILD])
+  })
+
+  test('is found inside a quoted command substitution', () => {
+    expect(launchedTabs('a="$(date)"; h="$(orca terminal create --json)"; echo "$h"', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('a="$(date)"; orca terminal create; echo "x"', reply, SELF)).toEqual([CHILD])
+  })
+
+  const runBash = async ($: Engine, on: On, ran: { result: unknown; isError?: true; text?: string }, env: Record<string, string>) => {
     const written: [string, string][] = []
-    const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: SELF }
+    const status: unknown[] = []
     on('env.get', (_, e) => ({ value: env[e.name] }))
     on('fs.write', (_, e) => {
       written.push([e.path, e.text])
       return { value: undefined }
     })
-    on('tool.call', () => ({ result: { stdout: reply, stderr: '' } }))
+    on('ui.status', (_, e) => {
+      status.push(e)
+      return { value: undefined }
+    })
+    on('tool.call', () => ran)
     await $.tool.call({ tool: 'Bash', command: 'orca agent launch --agent claude --json' })
+    return { written, status }
+  }
+
+  test('is written after a launch from Bash', async ($, on) => {
+    const { written } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: SELF })
     expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
+  })
+
+  test('goes under the home when no config folder is set', async ($, on) => {
+    const { written } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { HOME: '/h', ORCA_TERMINAL_HANDLE: SELF })
+    expect(written).toEqual([[`/h/.claude/tabs/${CHILD}`, SELF]])
+  })
+
+  test('is kept when a later step of the command fails', async ($, on) => {
+    const ran = { isError: true as const, result: `Exit code 1\n${reply}`, text: `Exit code 1\n${reply}` }
+    const { written, status } = await runBash($, on, ran, { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: SELF })
+    expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
+    expect(status).toEqual([])
+  })
+
+  test('is not written outside Orca', async ($, on) => {
+    const { written } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { CLAUDE_CONFIG_DIR: '/c' })
+    expect(written).toEqual([])
   })
 })
