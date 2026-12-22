@@ -45,6 +45,24 @@ the tree, since removing it loses nothing. Cached
 clones (`_clone`) are kept for the next review. Run
 `./test/loop-review-prune.sh` to verify.
 
+## Start an agent on an issue
+
+`orca-issue` starts an agent in a new Orca workspace for a GitHub or GitLab
+issue. It finds the repo from the URL, so it runs from any folder:
+
+```bash
+orca-issue https://github.com/microlinkhq/gateway/issues/669 --agent claude --model claude-opus-5-6 --effort high
+orca-issue <url> <url> <url>             # one agent per issue
+orca-issue <url> --prompt "Only measure" # extra instructions
+orca-issue <url> --dry-run               # print the plan, start nothing
+```
+
+The workspace has no parent, so it does not depend on the chat you run it from.
+`--agent` is `claude` unless you say otherwise, and without `--model` the agent
+uses its own default. Running it twice for one issue starts two agents. The repo
+must be in Orca already, and it needs `gh` or `glab` to read the title. Run
+`node --test test/orca-issue.test.js` to verify.
+
 ## Orphaned process cleanup
 
 When a test runner dies before its workers (an agent's 2-minute command

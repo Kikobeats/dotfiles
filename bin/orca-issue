@@ -1,0 +1,151 @@
+#!/usr/bin/env node
+'use strict'
+
+const { spawnSync } = require('node:child_process')
+const { parseArgs } = require('node:util')
+
+const ORCA = process.env.ORCA_CLI_COMMAND || 'orca'
+const DEFAULT_AGENT = 'claude'
+const SLUG_MAX_CHARS = 40
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
+const ISSUE_PATH = /^\/(.+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)\/?$/
+
+const USAGE = `Usage: orca-issue <issue url>... [options]
+
+Starts one agent per GitHub or GitLab issue, each in its own Orca workspace
+with no parent, in the repo the URL belongs to.
+
+  --agent <id>       agent to start (default: ${DEFAULT_AGENT})
+  --model <id>       model for the agent (default: the agent's own)
+  --effort <level>   reasoning effort, needs --model
+  --prompt <text>    extra instructions, added after the issue URL
+  --activate         switch Orca to the new workspace
+  -n, --dry-run      print what would be started, start nothing
+  -h, --help         show this help
+`
+
+const OPTIONS = {
+  agent: { type: 'string', default: DEFAULT_AGENT },
+  model: { type: 'string' },
+  effort: { type: 'string' },
+  prompt: { type: 'string' },
+  activate: { type: 'boolean', default: false },
+  'dry-run': { type: 'boolean', short: 'n', default: false },
+  help: { type: 'boolean', short: 'h', default: false }
+}
+
+const parseJson = text => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+const run = (command, args) => {
+  const { error, status, stdout, stderr } = spawnSync(command, args, {
+    encoding: 'utf8',
+    maxBuffer: MAX_OUTPUT_BYTES
+  })
+  if (error) throw new Error(error.code === 'ENOENT' ? `${command} is not installed` : error.message)
+  const output = parseJson(stdout)
+  if (status !== 0 || output === undefined || output.ok === false) {
+    const reason = output?.error?.message || stderr.trim() || stdout.trim()
+    throw new Error(`${command} ${args[0]} ${args[1]} failed: ${reason || `exit code ${status}`}`)
+  }
+  return output
+}
+
+const orca = args => run(ORCA, [...args, '--json']).result
+
+const parseIssueUrl = input => {
+  const url = URL.parse(input)
+  const match = url?.protocol === 'https:' && ISSUE_PATH.exec(url.pathname)
+  if (!match) throw new Error(`not an issue URL: ${input}`)
+  const [, slug, number] = match
+  return { host: url.host, slug, number, url: `${url.origin}${url.pathname}` }
+}
+
+const fetchTitle = ({ host, slug, number, url }) =>
+  host === 'github.com'
+    ? run('gh', ['issue', 'view', url, '--json', 'title']).title
+    : run('glab', ['api', `projects/${encodeURIComponent(slug)}/issues/${number}`, '--hostname', host]).title
+
+const findRepo = (repos, { host, slug }) => {
+  const key = `${host}/${slug}`.toLowerCase()
+  const repo = repos.find(({ gitRemoteIdentity }) => gitRemoteIdentity?.canonicalKey?.toLowerCase() === key)
+  if (!repo) throw new Error(`${host}/${slug} is not in Orca: add it with \`${ORCA} repo add --path <checkout>\``)
+  return repo
+}
+
+const slugify = text =>
+  text
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/\p{M}/gu, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .slice(0, SLUG_MAX_CHARS)
+    .replace(/^-|-$/g, '')
+
+const toPlan = (input, repos) => {
+  const issue = parseIssueUrl(input)
+  const repo = findRepo(repos, issue)
+  const title = fetchTitle(issue)
+  return {
+    url: issue.url,
+    repo,
+    workspace: [issue.number, slugify(title)].filter(Boolean).join('-'),
+    displayName: `#${issue.number} ${title}`
+  }
+}
+
+const createArgs = ({ url, repo, workspace }, { agent, model, effort, prompt, activate }) => [
+  'worktree', 'create',
+  '--repo', `id:${repo.id}`,
+  '--name', workspace,
+  '--reference', url,
+  '--no-parent',
+  '--agent', agent,
+  ...(model ? ['--model', model] : []),
+  ...(effort ? ['--effort', effort] : []),
+  '--prompt', [`Address ${url}`, prompt].filter(Boolean).join('\n\n'),
+  ...(activate ? ['--activate'] : [])
+]
+
+const start = (plan, options) => {
+  const { worktree } = orca(createArgs(plan, options))
+  console.log(`${plan.displayName}\n  ${worktree.path}`)
+  orca(['worktree', 'set', '--worktree', `id:${worktree.id}`, '--display-name', plan.displayName])
+}
+
+const describe = ({ displayName, repo, workspace }, { agent, model, effort }) =>
+  `${displayName}\n  ${repo.path} -> ${workspace} (${[agent, model, effort].filter(Boolean).join(', ')})`
+
+const main = () => {
+  const { values: options, positionals } = parseArgs({ options: OPTIONS, allowPositionals: true })
+  if (options.help) return process.stdout.write(USAGE)
+  if (positionals.length === 0) throw new Error(`missing an issue URL\n\n${USAGE}`)
+  if (options.effort && !options.model) throw new Error('--effort needs --model')
+
+  const { repos } = orca(['repo', 'list'])
+  const plans = [...new Set(positionals)].map(input => toPlan(input, repos))
+  for (const plan of plans) {
+    if (options['dry-run']) {
+      console.log(describe(plan, options))
+      continue
+    }
+    try {
+      start(plan, options)
+    } catch (error) {
+      console.error(`orca-issue: ${plan.url}: ${error.message}`)
+      process.exitCode = 1
+    }
+  }
+}
+
+try {
+  main()
+} catch (error) {
+  console.error(`orca-issue: ${error.message}`)
+  process.exitCode = 1
+}
