@@ -38,6 +38,7 @@ const RULES = [
   'pending.md',
   'performance.md',
   'pr-review.md',
+  'processes.md',
   'time.md'
 ]
 

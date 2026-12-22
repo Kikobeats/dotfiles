@@ -5,6 +5,7 @@ reap="$(cd "$(dirname "$0")/../bin" && pwd)/reap-orphan-tests"
 sandbox="$(cd "$(mktemp -d)" && pwd -P)"
 export REAP_ORPHAN_TESTS_SCOPE="$sandbox/"
 export REAP_ORPHAN_TESTS_LOG="$sandbox/reap.log"
+export REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch"
 
 cleanup() {
   pkill -9 -f "$sandbox/" 2>/dev/null || true
@@ -243,6 +244,68 @@ check "an unwritable log still escalates to SIGKILL" dead "$nolog_stubborn"
 check "an unwritable log still reaps later candidates" dead "$nolog_worker"
 check "an unwritable log is reported" grep -qF "cannot write /dev/null/reap.log" "$sandbox/stderr"
 check "an unwritable log does not fail the run" [ "$status" -eq 0 ]
+
+scratch="$sandbox/scratch/session/mut/core0"
+sibling="$sandbox/scratch-sibling"
+mkdir -p "$scratch" "$sibling"
+idle_script "$scratch/node_modules/vitest/vitest.mjs"
+idle_script "$scratch/node_modules/vitest/dist/workers/forks.js"
+
+runner_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/vitest.mjs" run)"
+shell_in_scratch="$(cd "$scratch" && orphan sleep 300)"
+worker_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
+next_to_scratch="$(cd "$sibling" && orphan sleep 300)"
+cd "$scratch"
+sleep 300 &
+attached_in_scratch=$!
+cd - >/dev/null
+sleep 1
+
+/bin/bash "$reap" >"$sandbox/output"
+check "scratch processes younger than 2 hours are kept by default" eval 'alive "$runner_in_scratch" && alive "$shell_in_scratch"'
+
+/bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a dry run names an orphaned test runner in the scratch root" output_has "would kill pid $runner_in_scratch "
+check "a dry run names an orphan that is not node in the scratch root" output_has "would kill pid $shell_in_scratch "
+check "a dry run keeps a sibling folder that shares the root's prefix" eval '! output_has "pid $next_to_scratch "'
+check "a dry run keeps a scratch process whose parent is alive" eval '! output_has "pid $attached_in_scratch "'
+/bin/bash "$reap" --dry-run --older-than 0 --scratch-older-than 0 >"$sandbox/output"
+check "a process that is both a test worker and in scratch is listed once" [ "$(grep -c "would kill pid $worker_in_scratch " "$sandbox/output")" -eq 1 ]
+check "a dry run kills no scratch process" eval 'alive "$runner_in_scratch" && alive "$shell_in_scratch"'
+
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/missing" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
+check "a missing scratch root reaps nothing" eval 'alive "$shell_in_scratch" && [ ! -s "$sandbox/output" ]'
+
+: >"$REAP_ORPHAN_TESTS_LOG"
+ln -s "$sandbox/scratch" "$sandbox/scratch-link"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch-link" /bin/bash "$reap" --older-than 0 --scratch-older-than 0 >"$sandbox/output"
+check "an orphaned test runner in the scratch root is killed" dead "$runner_in_scratch"
+check "an orphan that is not node in the scratch root is killed" dead "$shell_in_scratch"
+check "an orphan next to the scratch root is kept" alive "$next_to_scratch"
+check "a scratch process whose parent is alive is kept" alive "$attached_in_scratch"
+check "a process that is both a test worker and in scratch is logged once" [ "$(grep -c "killed pid $worker_in_scratch " "$REAP_ORPHAN_TESTS_LOG")" -eq 1 ]
+kill "$next_to_scratch" "$attached_in_scratch" 2>/dev/null || true
+
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+cat <<'LIST'
+  $me   201     1    02:00:00 sleep 1
+  $me   202     1    01:59:59 sleep 2
+LIST
+EOF
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p201\\nfcwd\\nn$sandbox/scratch/a\\np202\\nfcwd\\nn$sandbox/scratch/b\\n'
+EOF
+chmod +x "$sandbox/fakebin/lsof"
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "a scratch process 2 hours old is reaped" output_has "would kill pid 201 after 2h00m"
+check "a scratch process a second under 2 hours is kept" eval '! output_has "pid 202 "'
+rm "$sandbox/fakebin/lsof"
+
+bad_status=0
+"$reap" --scratch-older-than soon >/dev/null 2>&1 || bad_status=$?
+check "a non-numeric scratch age exits 2" [ "$bad_status" -eq 2 ]
 
 listed_options="$(sed -n '/^NODE_VALUE_OPTIONS=/,/)"$/p' "$reap" | tr ' \\' '\n\n' | grep -E '^-' | sed 's/)"$//' | sort -u)"
 help_options="$(node --help | awk '/^  -/ { spec = $0; sub(/^ +/, "", spec); split(spec, columns, /  +/); spec = columns[1]; if (spec !~ /[^[]=/) next; sub(/=.*/, "", spec); n = split(spec, parts, /, */); for (i = 1; i <= n; i++) if (parts[i] ~ /^-/) print parts[i] }' | sort -u)"
