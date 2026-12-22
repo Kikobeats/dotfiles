@@ -52,7 +52,7 @@ timeout, a closed terminal, a `SIGKILL`), the workers are reparented to
 launchd and run until reboot. One stuck in a busy loop burns a full core for
 hours. `node --test` sets no timeout by default, so nothing stops it.
 
-A launch agent runs `reap-orphan-tests` every 5 minutes. It kills a process
+A launch agent runs `reap-orphan-tests` every 5 minutes. It kills a test process
 only when its parent is launchd, it has run for 30 minutes or more, and it is
 a `node --test` worker, an ava, jest or vitest (tinypool) worker, or a Chrome
 for Testing left by puppeteer. Daemons and test runs whose runner is still
@@ -62,7 +62,8 @@ It also kills any process, whatever it runs, when its parent is launchd, it has
 run for 2 hours or more, and its working directory is inside
 `/private/tmp/claude-<uid>`, where coding agents keep throwaway files. That
 catches a test runner stranded by an ad-hoc script, which is not a worker. A
-server you leave running from there on purpose is killed too.
+server or a detached job (`nohup`) you leave running from there on purpose is
+killed too.
 
 Each kill gets `SIGTERM`, then `SIGKILL` after 5
 seconds, and a line in `~/Library/Logs/reap-orphan-tests.log`.

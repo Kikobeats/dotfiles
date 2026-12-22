@@ -273,6 +273,9 @@ check "a dry run keeps a scratch process whose parent is alive" eval '! output_h
 check "a process that is both a test worker and in scratch is listed once" [ "$(grep -c "would kill pid $worker_in_scratch " "$sandbox/output")" -eq 1 ]
 check "a dry run kills no scratch process" eval 'alive "$runner_in_scratch" && alive "$shell_in_scratch"'
 
+PATH=/bin:/usr/bin /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "scratch processes are found when lsof's folder is not in PATH" output_has "would kill pid $shell_in_scratch "
+
 REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/missing" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
 check "a missing scratch root reaps nothing" eval 'alive "$shell_in_scratch" && [ ! -s "$sandbox/output" ]'
 
@@ -301,6 +304,27 @@ chmod +x "$sandbox/fakebin/lsof"
 PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
 check "a scratch process 2 hours old is reaped" output_has "would kill pid 201 after 2h00m"
 check "a scratch process a second under 2 hours is kept" eval '! output_has "pid 202 "'
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run -s 119 >"$sandbox/output"
+check "-s is the short form of --scratch-older-than" output_has "would kill pid 202 "
+
+own_scratch="/private/tmp/claude-$me"
+mkdir -p "$own_scratch"
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+cat <<'LIST'
+  $me   301     1    03:00:00 sleep 1
+  $me   302     1    03:00:00 sleep 2
+  $me   303     1       31:00 node /elsewhere/node_modules/ava/lib/worker/base.js
+LIST
+EOF
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p301\\nfcwd\\nn$own_scratch/a\\np302\\nfcwd\\nn$own_scratch\\n'
+EOF
+REAP_ORPHAN_TESTS_SCOPE= REAP_ORPHAN_TESTS_SCRATCH_ROOT= PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "the default scratch root is the user's /private/tmp/claude-<uid>" output_has "would kill pid 301 "
+check "a process working in the scratch root itself is not inside it" eval '! output_has "pid 302 "'
+check "an unscoped run reaps test processes anywhere" output_has "would kill pid 303 "
 rm "$sandbox/fakebin/lsof"
 
 bad_status=0
