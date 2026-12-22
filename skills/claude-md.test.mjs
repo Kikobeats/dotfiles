@@ -148,5 +148,5 @@ test('pending.md names a link instead of showing its URL', () => {
   assert.match(rule, /NEVER: Show a bare URL/)
   assert.doesNotMatch(rule, /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m)
   assert.match(rule, /on the same line, never on\s+a line of its own/)
-  assert.match(rule, /What changed\. \[PR ↗\]\(<url>\)/)
+  assert.match(rule, /\*\*\[<repo#number>\]\(<url>\)\*\* What changed/)
 })

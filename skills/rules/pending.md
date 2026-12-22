@@ -28,18 +28,20 @@ Updated <HH:MM zone, from `date`>
 - **<decision or action>** What you recommend.
 
 ## In progress
-- **<repo#number>** What it does, and what it waits for. [PR ↗](<url>)
+- **[<repo#number>](<url>)** What it does, and what it waits for.
 
 ## Not started
 - **<task>**
 
 ## Done
-- **<repo#number>** What changed. [PR ↗](<url>)
+- **[<repo#number>](<url>)** What changed.
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
 
+- MUST: When an item names a PR or issue, make that name the link. Add no
+  second `PR ↗` link.
 - NEVER: Show a bare URL. Write a short link named for where it goes, such as
-  `[Sequenzy ↗](<url>)`, `[PR ↗](<url>)` or `[Vercel ↗](<url>)`.
+  `[Sequenzy ↗](<url>)` or `[Vercel ↗](<url>)`.
 - MUST: Put the link at the end of the item's text, on the same line, never on
   a line of its own.
