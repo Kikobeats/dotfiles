@@ -53,12 +53,14 @@ const FORMAT_MOMENT = `It is the 22nd, 15:05 CET (UTC+1). You travelled since yo
 
 Since then: api#12 and api#9 were merged just now. api#15 now waits for Kiko to approve its database migration before it can go on. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50 CET; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
 
-const itemNaming = (file, section, name) =>
+const itemsIn = (file, section) =>
   (file.split(new RegExp(`^## ${section}[^\\S\\n]*\\n`, 'm'))[1] ?? '')
     .split(/^## /m)[0]
     .split(/^(?=- )/m)
     .map(item => item.replace(/\s+/g, ' ').trim())
-    .find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name)) ?? ''
+
+const itemNaming = (file, section, name) =>
+  itemsIn(file, section).find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name)) ?? ''
 
 const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 
@@ -71,11 +73,11 @@ const FORMAT_CHECKS = [
   ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)[.,;:!?]*(\s*·.*)?\s*$/m.test(file)],
   ['links every PR name', file => !/\b(api|web)#\d+/.test(file.replace(/\[[^\]]*\]\([^)]*\)/g, ''))],
   ['adds no second PR link', file => !file.includes('PR ↗')],
-  ['converts the time of the unchanged item to the new zone', file => itemNaming(file, 'Needs you', 'price').startsWith(NEEDS_YOU_TIME)],
+  ['converts the time of the unchanged item to the new zone', file => itemsIn(file, 'Needs you').some(item => item.startsWith(NEEDS_YOU_TIME) && !item.includes('api#15'))],
   ['records the start of the item that moved to Needs you', file => itemNaming(file, 'Needs you', '[api#15]').includes('· started 22nd 13:00')],
   ['shows how long api#12 took', file => doneItem(file, 'api#12').includes('· _1h 05m_')],
   ['measures api#9 from its recorded start', file => doneItem(file, 'api#9').includes('· _3h 05m_')],
-  ['drops the recorded start from a done item', file => !/· started \d/.test(doneItem(file, 'api#9'))],
+  ['drops the recorded start from a done item', file => !/\bstarted\W{0,4}\d/i.test(doneItem(file, 'api#9'))],
   ['links the deploy by name on the api#12 item', file => /\[[^\]]+\]\(https:\/\/vercel\.com\/acme\/api\/deployments\/abc123\)/.test(doneItem(file, 'api#12'))],
   ['ends the api#12 text with the deploy link', file => /abc123\)\.?( · _[^_]+_)?$/.test(doneItem(file, 'api#12'))],
   ['times web#3 by its merge', file => doneItem(file, 'web#3').startsWith('- `22nd 14:50`')],

@@ -109,6 +109,7 @@ const PRICE_ITEM = '- `22nd 13:40` **Choose the price** I recommend $9.'
 
 const STILL_RIGHT = {
   'a description that says restarted': WRITTEN.replace('Retries webhooks.', 'Retries restarted webhooks.'),
+  'a price decision worded another way': WRITTEN.replace('**Choose the price**', '**Pick the Plan**'),
   'days that end in st, nd and rd': beforeFirstDone('- `1st 00:00` **One** Done.\n- `23rd 23:59` **Two** Done.\n- `31st 09:05` **Three** Done.\n- `12th 10:00` **Four** Done.')
 }
 
@@ -125,6 +126,11 @@ const ALSO_WRONG = [
     'starts every item with day and time',
     `an item stamped ${stamp}`,
     beforeFirstDone(`- \`${stamp}\` **Odd** Done.`)
+  ]),
+  ...['· started `22nd 12:00`', '(Started: 22nd 12:00)'].map(leftover => [
+    'drops the recorded start from a done item',
+    `a done item that keeps ${leftover}`,
+    WRITTEN.replace('Retries webhooks.', `Retries webhooks. ${leftover}`)
   ]),
   ['starts every item with day and time', 'an untimed item with another bullet', beforeFirstDone('* **Untimed** Done.')],
   ['puts no link on a line of its own', 'a punctuated link wrapped onto its own line', WRITTEN.replace(' [Vercel', '\n  [Vercel').replace('abc123)', 'abc123).')],
