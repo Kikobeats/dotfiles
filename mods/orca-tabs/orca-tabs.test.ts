@@ -125,8 +125,10 @@ describe('the parent of a new tab', () => {
       steps.push('env')
       return { value: env[e.name] }
     })
-    on('process.run', (_, e) => {
+    on('process.run', async (_, e) => {
       steps.push(e.argv.join(' '))
+      for (let turn = 0; turn < 200; turn++) await null
+      steps.push('listed')
       if (listing.deny) return { deny: listing.deny }
       return { value: { exitCode: listing.exitCode ?? 0, stdout: listing.stdout ?? listed, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     })
@@ -165,9 +167,9 @@ describe('the parent of a new tab', () => {
     })
   }
 
-  test('is read from the open tabs before the command runs', async ($, on) => {
+  test('waits for the list of open tabs before the command runs', async ($, on) => {
     const { steps } = await runBash($, on, {})
-    expect(steps.filter(step => step !== 'env')).toEqual(['orca terminal list --limit 10000 --json', 'bash'])
+    expect(steps.filter(step => step !== 'env')).toEqual(['orca terminal list --limit 10000 --json', 'listed', 'bash'])
   })
 
   test('is never a tab that was already open, whatever prints it', async ($, on) => {
