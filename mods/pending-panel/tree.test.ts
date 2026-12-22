@@ -14,6 +14,83 @@ const PANE_PROPS = {
   props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
 } as const
 
+const listing = (terminals: object[], exitCode = 0) => ({
+  value: { exitCode, stdout: exitCode ? '' : JSON.stringify({ result: { terminals } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
+})
+
+const liveHost = (on: On) => {
+  const host = {
+    clock: mock.clock(on),
+    env: { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' } as Record<string, string>,
+    sessionId: 's',
+    files: new Map<string, string>(),
+    entries: [] as { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number; isLink: boolean }[],
+    reads: [] as string[],
+    probes: [] as string[],
+    listed: [] as string[],
+    lists: 0,
+    treeWrites: 0,
+    status: 0,
+    argv: [] as string[][],
+    isSwitchRefused: false,
+    list: (async () => listing([tab('a', 'main'), tab('b', 'shell')])) as (call: number) => Promise<ReturnType<typeof listing>>,
+    exists: null as ((path: string) => Promise<boolean> | null) | null
+  }
+  on('command.register', (_, e) => ({ value: { command: e.name } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('session.id', () => ({ value: host.sessionId }))
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
+  on('env.get', (_, e) => ({ value: host.env[e.name] }))
+  on('fs.stat', () => ({ deny: 'ENOENT' }))
+  on('fs.list', (_, e) => {
+    host.listed.push(e.path)
+    return { value: host.entries }
+  })
+  on('fs.exists', async (_, e) => {
+    host.probes.push(e.path)
+    return { value: (await host.exists?.(e.path)) ?? host.files.has(e.path) }
+  })
+  on('fs.read', (_, e) => {
+    host.reads.push(e.path)
+    return host.files.has(e.path) ? { value: host.files.get(e.path) ?? '' } : { deny: 'ENOENT' }
+  })
+  on('fs.write', (_, e) => {
+    host.files.set(e.path, e.text)
+    return { value: undefined }
+  })
+  on('state.set', (_, e, next) => {
+    if (JSON.stringify(e).includes('"tree"')) host.treeWrites++
+    return next(e)
+  })
+  on('ui.status', () => {
+    host.status++
+    return { value: undefined }
+  })
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('process.run', async (_, e) => {
+    host.argv.push([...e.argv])
+    if (e.argv[2] !== 'switch') return host.list(host.lists++)
+    return host.isSwitchRefused ? { deny: 'orca is gone' } : listing([])
+  })
+  return host
+}
+
+type Live = Parameters<Parameters<typeof test>[1]>[0]
+
+const begin = ($: Live) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
+const open = ($: Live) => $.command.run({ command: 'mission-control', args: '' })
+const look = async ($: Live) => $.ui.mount(PANE_PROPS)
+const drawn = async ($: Live, text: RegExp) => {
+  const ui = await look($)
+  const found = (await ui.find({ type: 'Text', text })) ?? (await ui.find({ type: 'Button', text })) ?? (await ui.find({ type: 'Markdown', text }))
+  await ui.unmount()
+  return found !== undefined
+}
+const DRAFT = '/c/plans/s-drafts/plan-for-review.md'
+const settle = async () => {
+  for (let turn = 0; turn < 200; turn++) await null
+}
+
 describe('the tab tree', () => {
   test('draws children under their parent and marks this chat, from any tab of the family', () => {
     const tabs = [tab('a', 'main'), tab('b', 'orch: api'), tab('c', 'rev: api#1'), tab('d', 'orch: www', '/w/www')]
@@ -77,100 +154,53 @@ describe('the tab tree', () => {
   })
 
   test('each tab of the panel links to its tab and to its pull request', async ($, on) => {
-    mock.clock(on)
-    const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' }
-    const ran: string[][] = []
-    on('command.register', (_, e) => ({ value: { command: e.name } }))
-    on('session.id', () => ({ value: 's' }))
-    on('session.info', () => ({ value: { transcriptPath: '' } }))
-    on('env.get', (_, e) => ({ value: env[e.name] }))
-    on('fs.stat', () => ({ deny: 'ENOENT' }))
-    on('fs.list', () => ({ value: [{ name: 'x.json', kind: 'file', size: 1, mtimeMs: 1, isLink: false }] }))
-    on('fs.read', (_, e) => {
-      if (e.path === '/c/tabs/b') return { value: 'a\n' }
-      if (e.path === '/s/reviews/x.json') return { value: '{"handle":"b","url":"https://github.com/o/r/pull/1"}' }
-      return { deny: 'ENOENT' }
-    })
-    on('process.run', (_, e) => {
-      ran.push([...e.argv])
-      return { value: { exitCode: 0, stdout: JSON.stringify({ result: { terminals: [tab('a', 'main'), tab('b', 'rev: r#1')] } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-    })
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-    await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE_PROPS)
+    const host = liveHost(on)
+    host.list = async () => listing([tab('a', 'main'), tab('b', 'rev: r#1')])
+    host.entries = [{ name: 'x.json', kind: 'file', size: 1, mtimeMs: 1, isLink: false }]
+    host.files.set('/c/tabs/b', 'a\n')
+    host.files.set('/s/reviews/x.json', '{"handle":"b","url":"https://github.com/o/r/pull/1"}')
+    await open($)
+    const ui = await look($)
     expect((await ui.find({ type: 'Link' }))?.props).toMatchObject({ href: 'https://github.com/o/r/pull/1', label: 'r#1' })
     expect(await ui.find({ type: 'Button', text: /r#1/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /└─/ })).toBeDefined()
     await ui.press({ key: 'b' })
-    expect(ran.at(-1)).toEqual(['orca', 'terminal', 'switch', '--terminal', 'b'])
+    expect(host.argv.at(-1)).toEqual(['orca', 'terminal', 'switch', '--terminal', 'b'])
     await ui.unmount()
   })
 })
 
 describe('the tree in the panel', () => {
-  const orca = (on: On, titles: () => string[], switching: () => object) => {
-    const clock = mock.clock(on)
-    const lists: string[][] = []
-    const status: unknown[] = []
-    on('command.register', (_, e) => ({ value: { command: e.name } }))
-    on('session.id', () => ({ value: 's' }))
-    on('session.info', () => ({ value: { transcriptPath: '' } }))
-    on('env.get', (_, e) => ({ value: ({ CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', HOME: '/h' } as Record<string, string>)[e.name] }))
-    on('fs.stat', () => ({ deny: 'ENOENT' }))
-    on('fs.list', () => ({ deny: 'ENOENT' }))
-    on('fs.read', () => ({ deny: 'ENOENT' }))
-    on('ui.status', (_, e) => {
-      status.push(e)
-      return { value: undefined }
-    })
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-    on('process.run', (_, e) => {
-      if (e.argv[2] === 'switch') return switching() as never
-      lists.push([...e.argv])
-      const terminals = titles().map((title, index) => tab('abcd'[index]!, title))
-      return { value: { exitCode: 0, stdout: JSON.stringify({ result: { terminals } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-    })
-    return { clock, lists, status }
-  }
-
   test('asks orca for every tab, not only the first page', async ($, on) => {
-    const host = orca(on, () => ['main', 'shell'], () => ({ deny: 'no' }))
-    await $.command.run({ command: 'mission-control', args: '' })
-    expect(host.lists[0]).toEqual(['orca', 'terminal', 'list', '--limit', '10000', '--json'])
+    const host = liveHost(on)
+    await open($)
+    expect(host.argv[0]).toEqual(['orca', 'terminal', 'list', '--limit', '10000', '--json'])
   })
 
   test('says when a tab cannot be opened, and keeps a button for a tab named only by its pull request', async ($, on) => {
-    const host = orca(on, () => ['main', ''], () => ({ deny: 'orca is gone' }))
-    await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE_PROPS)
+    const host = liveHost(on)
+    host.list = async () => listing([tab('a', 'main'), tab('b', '')])
+    host.isSwitchRefused = true
+    await open($)
+    const ui = await look($)
     expect((await ui.find({ type: 'Button' }))?.props).toMatchObject({ label: 'tab' })
     await ui.press({ key: 'b' })
-    expect(host.status).toHaveLength(1)
+    expect(host.status).toBe(1)
     await ui.unmount()
   })
 })
 
-describe('the plan view', () => {
-  const host = (on: On, files: Map<string, string>) => {
-    mock.clock(on)
-    on('command.register', (_, e) => ({ value: { command: e.name } }))
-    on('session.id', () => ({ value: 's' }))
-    on('session.info', () => ({ value: { transcriptPath: '' } }))
-    on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/c' : undefined }))
-    on('fs.stat', () => ({ deny: 'ENOENT' }))
-    on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
-    on('fs.read', (_, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
-    on('fs.write', (_, e) => {
-      files.set(e.path, e.text)
-      return { value: undefined }
-    })
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-  }
+const withoutTabs = (on: On) => {
+  const host = liveHost(on)
+  delete host.env.ORCA_TERMINAL_HANDLE
+  return host
+}
 
+describe('the plan view', () => {
   test('switches between the goal and a drafted plan', async ($, on) => {
-    host(on, new Map([['/c/plans/s-drafts/plan-for-review.md', '# Ship it']]))
-    await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE_PROPS)
+    withoutTabs(on).files.set(DRAFT, '# Ship it')
+    await open($)
+    const ui = await look($)
     expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
     await ui.press({ key: 'plan' })
     expect((await ui.find({ type: 'Markdown', text: /Ship it/ }))?.props).toMatchObject({ text: '**Ship it**' })
@@ -180,77 +210,50 @@ describe('the plan view', () => {
   })
 
   test('keeps the plan approved in plan mode, over an older draft', async ($, on) => {
-    const files = new Map([['/c/plans/s-drafts/plan-for-review.md', '# Draft']])
-    host(on, files)
+    const host = withoutTabs(on)
+    host.files.set(DRAFT, '# Draft')
     on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
-    await $.command.run({ command: 'mission-control', args: '' })
+    await open($)
     await $.tool.call({ tool: 'ExitPlanMode' })
-    expect(files.get('/c/pending/s.plan.md')).toBe('# Approved')
-    const ui = await $.ui.mount(PANE_PROPS)
+    expect(host.files.get('/c/pending/s.plan.md')).toBe('# Approved')
+    const ui = await look($)
     await ui.press({ key: 'plan' })
     expect(await ui.find({ type: 'Markdown', text: /Approved/ })).toBeDefined()
     await ui.unmount()
   })
 
   test('shows no switcher without a plan', async ($, on) => {
-    host(on, new Map())
-    await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE_PROPS)
+    withoutTabs(on)
+    await open($)
+    const ui = await look($)
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
   })
 })
 
 describe('the plan the chat followed', () => {
-  const host = (on: On, ran: object) => {
-    const written: string[] = []
-    mock.clock(on)
-    on('session.id', () => ({ value: 's' }))
-    on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/c' : undefined }))
-    on('fs.write', (_, e) => {
-      written.push(e.path)
-      return { value: undefined }
-    })
-    on('tool.call', () => ran as never)
-    return written
-  }
-
   test('is not replaced by the plan of a subagent', async ($, on) => {
-    const written = host(on, { result: { plan: '# Sub', isAgent: true } })
+    const host = liveHost(on)
+    on('tool.call', () => ({ result: { plan: '# Sub', isAgent: true } }))
     await $.tool.call({ tool: 'ExitPlanMode' })
-    expect(written).toEqual([])
+    expect([...host.files.keys()]).toEqual([])
   })
 
   test('is not kept when the plan is rejected or the call fails', async ($, on) => {
+    const host = liveHost(on)
     let ran: object = { deny: 'keep planning' }
-    const written: string[] = []
-    mock.clock(on)
-    on('fs.write', (_, e) => {
-      written.push(e.path)
-      return { value: undefined }
-    })
-    on('env.get', () => ({ value: '/c' }))
-    on('session.id', () => ({ value: 's' }))
     on('tool.call', () => ran as never)
     await $.tool.call({ tool: 'ExitPlanMode' })
     ran = { isError: true, result: { plan: '# No', isAgent: false }, text: 'failed' }
     await $.tool.call({ tool: 'ExitPlanMode' })
-    expect(written).toEqual([])
+    expect([...host.files.keys()]).toEqual([])
   })
 
   test('shows headings upright and leaves fenced code and bold alone', async ($, on) => {
     const draft = ['# Fix **all**', '', '```inline``` text', '', '# After inline', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
-    mock.clock(on)
-    on('command.register', (_, e) => ({ value: { command: e.name } }))
-    on('session.id', () => ({ value: 's' }))
-    on('session.info', () => ({ value: { transcriptPath: '' } }))
-    on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/c' : undefined }))
-    on('fs.stat', () => ({ deny: 'ENOENT' }))
-    on('fs.exists', (_, e) => ({ value: e.path.endsWith('plan-for-review.md') }))
-    on('fs.read', () => ({ value: draft }))
-    on('ui.open', () => ({ value: { isPlaced: true } }))
-    await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE_PROPS)
+    withoutTabs(on).files.set(DRAFT, draft)
+    await open($)
+    const ui = await look($)
     await ui.press({ key: 'plan' })
     expect((await ui.find({ type: 'Markdown' }))?.props).toMatchObject({
       text: draft.replace('# Fix **all**', '**Fix all**').replace('# After inline', '**After inline**').replace('# Last', '**Last**')
@@ -258,77 +261,6 @@ describe('the plan the chat followed', () => {
     await ui.unmount()
   })
 })
-
-const listing = (terminals: object[], exitCode = 0) => ({
-  value: { exitCode, stdout: exitCode ? '' : JSON.stringify({ result: { terminals } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
-})
-
-const liveHost = (on: On) => {
-  const host = {
-    clock: mock.clock(on),
-    env: { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' } as Record<string, string>,
-    sessionId: 's',
-    files: new Map<string, string>(),
-    entries: [] as { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number; isLink: boolean }[],
-    reads: [] as string[],
-    probes: [] as string[],
-    listed: [] as string[],
-    lists: 0,
-    treeWrites: 0,
-    status: 0,
-    list: (async () => listing([tab('a', 'main'), tab('b', 'shell')])) as (call: number) => Promise<ReturnType<typeof listing>>,
-    exists: null as ((path: string) => Promise<boolean> | null) | null
-  }
-  on('command.register', (_, e) => ({ value: { command: e.name } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('session.id', () => ({ value: host.sessionId }))
-  on('session.info', () => ({ value: { transcriptPath: '' } }))
-  on('env.get', (_, e) => ({ value: host.env[e.name] }))
-  on('fs.stat', () => ({ deny: 'ENOENT' }))
-  on('fs.list', (_, e) => {
-    host.listed.push(e.path)
-    return { value: host.entries }
-  })
-  on('fs.exists', async (_, e) => {
-    host.probes.push(e.path)
-    return { value: (await host.exists?.(e.path)) ?? host.files.has(e.path) }
-  })
-  on('fs.read', (_, e) => {
-    host.reads.push(e.path)
-    return host.files.has(e.path) ? { value: host.files.get(e.path) ?? '' } : { deny: 'ENOENT' }
-  })
-  on('fs.write', (_, e) => {
-    host.files.set(e.path, e.text)
-    return { value: undefined }
-  })
-  on('state.set', (_, e, next) => {
-    if (JSON.stringify(e).includes('"tree"')) host.treeWrites++
-    return next(e)
-  })
-  on('ui.status', () => {
-    host.status++
-    return { value: undefined }
-  })
-  on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('process.run', async () => host.list(host.lists++))
-  return host
-}
-
-type Live = Parameters<Parameters<typeof test>[1]>[0]
-
-const begin = ($: Live) => $.session.start({ cwd: '/repo', surface: 'terminal', isInteractive: true })
-const open = ($: Live) => $.command.run({ command: 'mission-control', args: '' })
-const look = async ($: Live) => $.ui.mount(PANE_PROPS)
-const drawn = async ($: Live, text: RegExp) => {
-  const ui = await look($)
-  const found = (await ui.find({ type: 'Text', text })) ?? (await ui.find({ type: 'Button', text })) ?? (await ui.find({ type: 'Markdown', text }))
-  await ui.unmount()
-  return found !== undefined
-}
-const DRAFT = '/c/plans/s-drafts/plan-for-review.md'
-const settle = async () => {
-  for (let turn = 0; turn < 200; turn++) await null
-}
 
 describe('keeping the panel current', () => {
   test('lists the tabs at start and every ten seconds, with one timer after a second start', async ($, on) => {
