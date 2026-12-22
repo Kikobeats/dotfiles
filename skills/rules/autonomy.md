@@ -11,12 +11,13 @@ or merge.
    its repo:
 
    ```bash
-   node ~/dotfiles/mods/orca-tabs/scripts/review/grok/start.mjs --target=<pr url>
+   node ~/dotfiles/mods/orca-tabs/scripts/review/claude/start.mjs --target=<pr url>
    ```
 
-   This is what `/review-grok` runs. Use `review/claude/start.mjs` when grok
-   cannot start, is out of quota, or Kiko asks for Claude. One reviewer per PR.
-   It owns the branch until it finishes: do not push there meanwhile.
+   This is what `/review-claude` runs. Claude is the default reviewer: use
+   `review/grok/start.mjs` or `review/gemini/start.mjs` only when Kiko's prompt
+   asks for that one. One reviewer per PR. It owns the branch until it
+   finishes: do not push there meanwhile.
 2. **Watch it** with a background command (`run_in_background: true`) that
    names the PR's URL and wakes you when it closes, or after 90 minutes:
 
