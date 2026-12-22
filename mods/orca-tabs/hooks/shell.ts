@@ -26,12 +26,7 @@ export const codeIn = (command: string): string => {
       else if (token.startsWith('`')) code += token
     } else if (token === '"') {
       open.push('"')
-      code += '""'
-    } else if (token === '\\\n') {
-      code += ' '
-    } else if (token.startsWith("'") || token.startsWith('#')) {
-      code += '""'
-    } else {
+    } else if (token !== '\\\n' && !token.startsWith("'") && !token.startsWith('#')) {
       if (token === ')') open.pop()
       if (mark) marks.push(mark)
       code += token

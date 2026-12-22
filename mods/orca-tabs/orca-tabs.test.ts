@@ -171,10 +171,13 @@ describe('the parent of a new tab', () => {
       'echo "id: $(orca terminal create --json)"',
       'echo "$(cd a && (ls)) don\'t"; orca terminal create',
       '(cd a; echo ")"); orca terminal create',
-      'h="`orca terminal create`"'
+      'h="`orca terminal create`"',
+      'echo "$( (ls); orca terminal create )"',
+      'cat <<EOF\nnotes\nEOF\necho done\norca terminal create'
     ]
     for (const command of found) expect(launchedTabs(command, reply, SELF)).toEqual([CHILD])
     expect(launchedTabs('cat <<EOF\norca terminal create', reply, SELF)).toEqual([])
+    expect(launchedTabs('cat <<EOF\nEOFS\norca terminal create\nEOF', reply, SELF)).toEqual([])
     expect(launchedTabs('echo "$(date) then orca terminal create"', reply, SELF)).toEqual([])
     expect(launchedTabs('echo "say \\"orca terminal create\\""', reply, SELF)).toEqual([])
   })
