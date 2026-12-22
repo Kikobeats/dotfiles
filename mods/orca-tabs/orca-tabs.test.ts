@@ -147,6 +147,9 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs('orca terminal \\\n  create --json', reply, SELF)).toEqual([CHILD])
     expect(launchedTabs('git log # then orca terminal create', reply, SELF)).toEqual([])
     expect(launchedTabs('echo "#1"; orca terminal create', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('git log # $(orca terminal create)', reply, SELF)).toEqual([])
+    expect(launchedTabs('echo a#b; orca terminal create', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('\\orca terminal create', reply, SELF)).toEqual([CHILD])
   })
 
   const runBash = async ($: Engine, on: On, ran: { result: unknown; isError?: true; text?: string }, env: Record<string, string>) => {
