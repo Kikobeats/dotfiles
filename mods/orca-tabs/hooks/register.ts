@@ -17,7 +17,7 @@ const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 const LIST_TABS = ['orca', 'terminal', 'list', '--limit', '10000', '--json']
 const LIST_TIMEOUT_MS = 5000
 
-const JSON_REPLY = /^(?:\{\r?$[\s\S]*?^\}|\{.*\}$)/gm
+const JSON_REPLY = /^(?:\{$[\s\S]*?^\}|\{.*\}$)/gm
 const WHOLE_HANDLE = /^term_[\w-]+$/
 
 const createdBy = (reply: string): string[] => {
