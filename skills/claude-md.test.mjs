@@ -146,5 +146,6 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
 test('pending.md names a link instead of showing its URL', () => {
   const rule = readFileSync(new URL('./rules/pending.md', import.meta.url), 'utf8')
   assert.match(rule, /NEVER: Show a bare URL/)
-  assert.doesNotMatch(rule, /^\s*<full url>$/m)
+  assert.doesNotMatch(rule, /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m)
+  assert.match(rule, /on the same line, never on\s+a line of its own/)
 })
