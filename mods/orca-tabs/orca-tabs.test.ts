@@ -159,6 +159,26 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs('cat <<EOF | wc -l\norca terminal create\nEOF', reply, SELF)).toEqual([])
   })
 
+  test('follows nesting, redirected heredocs and arithmetic', () => {
+    const found = [
+      'cat <<EOF 2>&1\nnotes\nEOF\norca terminal create',
+      "cat <<'EOF' > orca.md\norca terminal list\nEOF\norca terminal create",
+      'cat <<A <<B\norca terminal list\nA\norca terminal list\nB\norca terminal create',
+      'cat <<-EOF\n\torca terminal list\n\tEOF\norca terminal create',
+      'cat <<\\EOF\norca terminal list\nEOF\norca terminal create',
+      'echo $((1<<n))\norca terminal create',
+      'echo "$((1<<n))"\norca terminal create\n',
+      'echo "id: $(orca terminal create --json)"',
+      'echo "$(cd a && (ls)) don\'t"; orca terminal create',
+      '(cd a; echo ")"); orca terminal create',
+      'h="`orca terminal create`"'
+    ]
+    for (const command of found) expect(launchedTabs(command, reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('cat <<EOF\norca terminal create', reply, SELF)).toEqual([])
+    expect(launchedTabs('echo "$(date) then orca terminal create"', reply, SELF)).toEqual([])
+    expect(launchedTabs('echo "say \\"orca terminal create\\""', reply, SELF)).toEqual([])
+  })
+
   const runBash = async ($: Engine, on: On, ran: { result: unknown; isError?: true; text?: string }, env: Record<string, string>) => {
     const written: [string, string][] = []
     const status: unknown[] = []
