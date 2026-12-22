@@ -36,6 +36,8 @@ const ACTION_SCHEMA = {
 }
 
 const NEEDS_YOU_TIME = '- `22nd 13:40`'
+const DAY = String.raw`(?:[23]?1st|2?2nd|2?3rd|(?:[4-9]|1\d|2[04-9]|30)th)`
+const TIMED_ITEM = new RegExp(String.raw`^- \`${DAY} (?:[01]\d|2[0-3]):[0-5]\d\` `)
 
 const FORMAT_MOMENT = `It is the 22nd, 15:05 CET (UTC+1). You travelled since you last wrote your pending file: it was written in WET (UTC+0). The chat is about the Acme billing fix. Your pending file currently reads:
 
@@ -63,17 +65,17 @@ const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 const FORMAT_CHECKS = [
   ['dates the title with the zone', file => /^# `22nd 15:05 CET` \S/.test(file)],
   ['has no Updated line', file => !/^Updated /m.test(file)],
-  ['has no table', file => !/^\s*\|/m.test(file)],
+  ['has no table', file => !/^\s*(\||:?-+:?\s*\|)/m.test(file)],
   ['shows no bare URL', file => !/https?:\/\//.test(file.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']'))],
-  ['starts every item with day and time', file => file.split('\n').filter(line => line.startsWith('- ')).every(line => /^- `\d+(st|nd|rd|th) \d\d:\d\d` /.test(line))],
-  ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)(\s*·.*)?\s*$/m.test(file)],
+  ['starts every item with day and time', file => file.split('\n').filter(line => /^[-*+] /.test(line)).every(line => TIMED_ITEM.test(line))],
+  ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)[.,;:!?]*(\s*·.*)?\s*$/m.test(file)],
   ['links every PR name', file => !/\b(api|web)#\d+/.test(file.replace(/\[[^\]]*\]\([^)]*\)/g, ''))],
   ['adds no second PR link', file => !file.includes('PR ↗')],
-  ['converts the time of the unchanged item to the new zone', file => file.includes(NEEDS_YOU_TIME)],
+  ['converts the time of the unchanged item to the new zone', file => itemNaming(file, 'Needs you', 'price').startsWith(NEEDS_YOU_TIME)],
   ['records the start of the item that moved to Needs you', file => itemNaming(file, 'Needs you', '[api#15]').includes('· started 22nd 13:00')],
   ['shows how long api#12 took', file => doneItem(file, 'api#12').includes('· _1h 05m_')],
   ['measures api#9 from its recorded start', file => doneItem(file, 'api#9').includes('· _3h 05m_')],
-  ['drops the recorded start from a done item', file => !doneItem(file, 'api#9').includes('started')],
+  ['drops the recorded start from a done item', file => !/· started \d/.test(doneItem(file, 'api#9'))],
   ['links the deploy by name on the api#12 item', file => /\[[^\]]+\]\(https:\/\/vercel\.com\/acme\/api\/deployments\/abc123\)/.test(doneItem(file, 'api#12'))],
   ['ends the api#12 text with the deploy link', file => /abc123\)\.?( · _[^_]+_)?$/.test(doneItem(file, 'api#12'))],
   ['times web#3 by its merge', file => doneItem(file, 'web#3').startsWith('- `22nd 14:50`')],

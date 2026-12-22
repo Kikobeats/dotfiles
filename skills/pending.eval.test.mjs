@@ -34,7 +34,7 @@ const BROKEN = {
   'records the start of the item that moved to Needs you': [' · started 22nd 13:00', ''],
   'shows how long api#12 took': ['_1h 05m_', '_2h 00m_'],
   'measures api#9 from its recorded start': ['_3h 05m_', '_0h 35m_'],
-  'drops the recorded start from a done item': ['Retries webhooks.', 'Retries webhooks, started 12:00.'],
+  'drops the recorded start from a done item': ['Retries webhooks.', 'Retries webhooks. · started 22nd 12:00'],
   'links the deploy by name on the api#12 item': ['https://vercel.com/acme/api/deployments/abc123', 'https://vercel.com'],
   'ends the api#12 text with the deploy link': ['abc123)', 'abc123) is live'],
   'times web#3 by its merge': ['22nd 14:50', '22nd 15:05'],
@@ -104,6 +104,44 @@ test('an item whose bold name wraps onto a second line is still found', t => {
   const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
   assert.equal(status, 0, stdout)
 })
+
+const PRICE_ITEM = '- `22nd 13:40` **Choose the price** I recommend $9.'
+
+const STILL_RIGHT = {
+  'a description that says restarted': WRITTEN.replace('Retries webhooks.', 'Retries restarted webhooks.'),
+  'days that end in st, nd and rd': beforeFirstDone('- `1st 00:00` **One** Done.\n- `23rd 23:59` **Two** Done.\n- `31st 09:05` **Three** Done.\n- `12th 10:00` **Four** Done.')
+}
+
+for (const [what, file] of Object.entries(STILL_RIGHT)) {
+  test(`the eval accepts ${what}`, t => {
+    const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+    assert.equal(status, 0, stdout)
+  })
+}
+
+const ALSO_WRONG = [
+  ['has no table', 'a table with no leading pipes', beforeFirstDone('Name | Time\n--- | ---')],
+  ...['99th 10:00', '22th 10:00', '11st 10:00', '0th 10:00', '32nd 10:00', '22nd 24:00', '22nd 10:60'].map(stamp => [
+    'starts every item with day and time',
+    `an item stamped ${stamp}`,
+    beforeFirstDone(`- \`${stamp}\` **Odd** Done.`)
+  ]),
+  ['starts every item with day and time', 'an untimed item with another bullet', beforeFirstDone('* **Untimed** Done.')],
+  ['puts no link on a line of its own', 'a punctuated link wrapped onto its own line', WRITTEN.replace(' [Vercel', '\n  [Vercel').replace('abc123)', 'abc123).')],
+  [
+    'converts the time of the unchanged item to the new zone',
+    'the old time on the price item with the new one elsewhere',
+    WRITTEN.replace(PRICE_ITEM, PRICE_ITEM.replace('13:40', '12:40')).replace('22nd 14:50', '22nd 13:40')
+  ]
+]
+
+for (const [check, what, file] of ALSO_WRONG) {
+  test(`the eval fails ${what}`, t => {
+    const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+    assert.equal(status, 1)
+    assert.ok(stdout.includes(`not true that it ${check}\n`), stdout)
+  })
+}
 
 for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
   test(`the eval fails a written file unless it ${check}`, t => {

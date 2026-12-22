@@ -171,8 +171,8 @@ const PENDING_REQUIRES = [
 ]
 
 const PENDING_FORBIDS = [
-  ['line holding only a URL', /^\s*(<full url>|https?:\/\/\S+|\[[^\]]*\]\([^)]*\))\s*$/m],
-  ['table', /^\s*\|/m],
+  ['line holding only a URL', /^\s*(<full url>|https?:\/\/\S+|\[[^\]]*\]\([^)]*\)[.,;:!?]*)(\s*·.*)?\s*$/m],
+  ['table', /^\s*(\||:?-+:?\s*\|)/m],
   ['separate Updated line', /^Updated /m]
 ]
 
