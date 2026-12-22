@@ -273,11 +273,12 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Box, Button, Link, Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
-    const isCurrentChat = pending.sessionId === (await $.session.id())
+    const sessionId = await $.session.id()
+    const isCurrentChat = pending.sessionId === sessionId
     const listText = isCurrentChat && hasContent(pending) ? pending.text : ''
     const rows = await read($, tree)
     const followed = await read($, plan)
-    const planText = followed.sessionId === (await $.session.id()) ? followed.text : ''
+    const planText = followed.sessionId === sessionId ? followed.text : ''
     if (!listText && !planText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
     const shown = planText ? await read($, view) : 'goal'
     const switcher = planText && (
@@ -305,14 +306,12 @@ export const register: Register = on => {
           </Box>
         )}
         {rows.map(({ handle, lead, title, isSelf, url }) => {
-          const linked = linkedTitle(title, url)
-          const { ref } = linked
-          const name = linked.name || UNNAMED_TAB
+          const { name, ref } = linkedTitle(title, url)
+          const label = name || UNNAMED_TAB
           return (
             <Box flexDirection="row">
               <Text dimColor>{lead}</Text>
-              {!isSelf && <Button key={handle} plain label={name} onPress={() => switchTo($, handle)} />}
-              {isSelf && <Text bold>{name}</Text>}
+              {isSelf ? <Text bold>{label}</Text> : <Button key={handle} plain label={label} onPress={() => switchTo($, handle)} />}
               {ref && <Text> </Text>}
               {ref && <Link href={url} label={ref} />}
               {isSelf && <Text bold> ← this chat</Text>}

@@ -43,8 +43,13 @@ export const linkedTitle = (title: string, url: string): { name: string; ref: st
 
 const reviewedBy = (title: string, urls: ReadonlyMap<string, string>): string => {
   if (!title.startsWith('rev:')) return ''
-  const named = new Set([...urls.values()].filter(url => refOf(url) && mentionOf(refOf(url)).test(title)))
-  return named.size === 1 ? [...named].join() : ''
+  const [only = '', ...others] = new Set(
+    [...urls.values()].filter(url => {
+      const ref = refOf(url)
+      return ref && mentionOf(ref).test(title)
+    })
+  )
+  return others.length ? '' : only
 }
 
 export const treeOf = (

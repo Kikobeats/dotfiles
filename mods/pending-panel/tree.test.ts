@@ -7,6 +7,13 @@ const textOf = (rows: ReturnType<typeof treeOf>) => rows.map(row => `${row.lead}
 const tab = (handle: string, title: string, worktreePath = '/w/repo') => ({ handle, title, worktreePath, connected: true })
 const links = (...pairs: [string, string][]) => new Map(pairs)
 
+type On = Parameters<Parameters<typeof test>[1]>[1]
+
+const PANE_PROPS = {
+  plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
+  props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+} as const
+
 describe('the tab tree', () => {
   test('draws children under their parent and marks this chat, from any tab of the family', () => {
     const tabs = [tab('a', 'main'), tab('b', 'orch: api'), tab('c', 'rev: api#1'), tab('d', 'orch: www', '/w/www')]
@@ -90,10 +97,7 @@ describe('the tab tree', () => {
     })
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount({
-      plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
-      props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
-    })
+    const ui = await $.ui.mount(PANE_PROPS)
     expect((await ui.find({ type: 'Link' }))?.props).toMatchObject({ href: 'https://github.com/o/r/pull/1', label: 'r#1' })
     expect(await ui.find({ type: 'Button', text: /r#1/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /└─/ })).toBeDefined()
@@ -103,13 +107,8 @@ describe('the tab tree', () => {
   })
 })
 
-const PANE_PROPS = {
-  plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
-  props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
-} as const
-
 describe('the tree in the panel', () => {
-  const orca = (on: Parameters<Parameters<typeof test>[1]>[1], titles: () => string[], switching: () => object) => {
+  const orca = (on: On, titles: () => string[], switching: () => object) => {
     const clock = mock.clock(on)
     const lists: string[][] = []
     const status: unknown[] = []
@@ -152,12 +151,7 @@ describe('the tree in the panel', () => {
 })
 
 describe('the plan view', () => {
-  const PANE = {
-    plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
-    props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
-  } as const
-
-  const host = (on: Parameters<Parameters<typeof test>[1]>[1], files: Map<string, string>) => {
+  const host = (on: On, files: Map<string, string>) => {
     mock.clock(on)
     on('command.register', (_, e) => ({ value: { command: e.name } }))
     on('session.id', () => ({ value: 's' }))
@@ -176,7 +170,7 @@ describe('the plan view', () => {
   test('switches between the goal and a drafted plan', async ($, on) => {
     host(on, new Map([['/c/plans/s-drafts/plan-for-review.md', '# Ship it']]))
     await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE)
+    const ui = await $.ui.mount(PANE_PROPS)
     expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
     await ui.press({ key: 'plan' })
     expect((await ui.find({ type: 'Markdown', text: /Ship it/ }))?.props).toMatchObject({ text: '**Ship it**' })
@@ -192,7 +186,7 @@ describe('the plan view', () => {
     await $.command.run({ command: 'mission-control', args: '' })
     await $.tool.call({ tool: 'ExitPlanMode' })
     expect(files.get('/c/pending/s.plan.md')).toBe('# Approved')
-    const ui = await $.ui.mount(PANE)
+    const ui = await $.ui.mount(PANE_PROPS)
     await ui.press({ key: 'plan' })
     expect(await ui.find({ type: 'Markdown', text: /Approved/ })).toBeDefined()
     await ui.unmount()
@@ -201,14 +195,14 @@ describe('the plan view', () => {
   test('shows no switcher without a plan', async ($, on) => {
     host(on, new Map())
     await $.command.run({ command: 'mission-control', args: '' })
-    const ui = await $.ui.mount(PANE)
+    const ui = await $.ui.mount(PANE_PROPS)
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()
   })
 })
 
 describe('the plan the chat followed', () => {
-  const host = (on: Parameters<Parameters<typeof test>[1]>[1], ran: object) => {
+  const host = (on: On, ran: object) => {
     const written: string[] = []
     mock.clock(on)
     on('session.id', () => ({ value: 's' }))
@@ -264,8 +258,6 @@ describe('the plan the chat followed', () => {
     await ui.unmount()
   })
 })
-
-type On = Parameters<Parameters<typeof test>[1]>[1]
 
 const listing = (terminals: object[], exitCode = 0) => ({
   value: { exitCode, stdout: exitCode ? '' : JSON.stringify({ result: { terminals } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
