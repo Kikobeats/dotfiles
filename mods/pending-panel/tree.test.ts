@@ -245,7 +245,7 @@ describe('the plan the chat followed', () => {
   })
 
   test('shows headings upright and leaves fenced code and bold alone', async ($, on) => {
-    const draft = ['# Fix **all**', '', '```sh', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
+    const draft = ['# Fix **all**', '', '```inline``` text', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
     mock.clock(on)
     on('command.register', (_, e) => ({ value: { command: e.name } }))
     on('session.id', () => ({ value: 's' }))

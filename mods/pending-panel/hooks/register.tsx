@@ -35,7 +35,7 @@ const VIEWS: readonly { id: View; label: string }[] = [
   { id: 'plan', label: 'Plan' }
 ]
 
-const FENCE_OR_TITLE = /^( {0,3}(`{3,}|~{3,})[\s\S]*?(?:^ {0,3}\2|(?![\s\S])))|^# +([^\r\n]+)/gm
+const FENCE_OR_TITLE = /^( {0,3}(`{3,}(?![^`\n]*`)|~{3,})[\s\S]*?(?:^ {0,3}\2[`~]*[ \t]*\r?$|(?![\s\S])))|^# +([^\r\n]+)/gm
 
 const upright = (markdown: string): string =>
   markdown.replace(FENCE_OR_TITLE, (_, fence?: string, __?: string, title?: string) => fence ?? `**${title?.replaceAll('**', '')}**`)

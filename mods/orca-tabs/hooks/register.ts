@@ -17,14 +17,14 @@ const LAUNCH = /\borca\s+(?:agent\s+launch|terminal\s+(?:create|split)|worktree\
 const LISTING = /\borca\s+terminal\s+(?:list|show)\b/
 const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 
-const HEREDOC_BODY = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3\b/g
+const HEREDOC_BODY = /((?<!<)<<(?!<)-?\s*(['"]?)(\w+)\2(?=[ \t]*[\n|<>;&)])[^\n]*)\n[\s\S]*?\n[ \t]*\3\b/g
 const SHELL_TOKEN = /\\[\s\S]|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*/g
 
 const bare = (token: string): string => {
   if (token === '\\\n') return ' '
   if (token.startsWith('\\')) return token
   if (token.startsWith('#')) return ''
-  return token.includes('$(') ? token : '""'
+  return token.startsWith('"') && token.includes('$(') ? token : '""'
 }
 
 const commandsIn = (command: string): string => command.replace(HEREDOC_BODY, '$1').replace(SHELL_TOKEN, bare)

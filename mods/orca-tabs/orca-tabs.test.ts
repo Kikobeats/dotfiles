@@ -152,6 +152,13 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs('\\orca terminal create', reply, SELF)).toEqual([CHILD])
   })
 
+  test('reads single quotes, here-strings and quoted heredoc marks as the shell does', () => {
+    expect(launchedTabs("echo '$(orca terminal create)'", reply, SELF)).toEqual([])
+    expect(launchedTabs('grep x <<<word\norca terminal create\nword', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('echo "mark <<EOF"\norca terminal create\nEOF', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('cat <<EOF | wc -l\norca terminal create\nEOF', reply, SELF)).toEqual([])
+  })
+
   const runBash = async ($: Engine, on: On, ran: { result: unknown; isError?: true; text?: string }, env: Record<string, string>) => {
     const written: [string, string][] = []
     const status: unknown[] = []
