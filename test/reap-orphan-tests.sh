@@ -7,7 +7,10 @@ export REAP_ORPHAN_TESTS_SCOPE="$sandbox/"
 export REAP_ORPHAN_TESTS_LOG="$sandbox/reap.log"
 export REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch"
 
+sleepers=""
+
 cleanup() {
+  kill -9 $sleepers 2>/dev/null || true
   pkill -9 -f "$sandbox/" 2>/dev/null || true
   rm -rf "$sandbox"
 }
@@ -259,6 +262,7 @@ cd "$scratch"
 sleep 300 &
 attached_in_scratch=$!
 cd - >/dev/null
+sleepers="$shell_in_scratch $next_to_scratch $attached_in_scratch"
 sleep 1
 
 /bin/bash "$reap" >"$sandbox/output"
@@ -278,6 +282,14 @@ check "scratch processes are found when lsof's folder is not in PATH" output_has
 
 REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/missing" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
 check "a missing scratch root reaps nothing" eval 'alive "$shell_in_scratch" && [ ! -s "$sandbox/output" ]'
+
+gone_root="$sandbox/gone-root"
+mkdir -p "$gone_root/session"
+left_behind="$(cd "$gone_root/session" && orphan sleep 300)"
+sleepers="$sleepers $left_behind"
+rm -r "$gone_root"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a process left in a deleted scratch root is still found" output_has "would kill pid $left_behind "
 
 : >"$REAP_ORPHAN_TESTS_LOG"
 ln -s "$sandbox/scratch" "$sandbox/scratch-link"
@@ -326,6 +338,41 @@ check "the default scratch root is the user's /private/tmp/claude-<uid>" output_
 check "a process working in the scratch root itself is not inside it" eval '! output_has "pid 302 "'
 check "an unscoped run reaps test processes anywhere" output_has "would kill pid 303 "
 rm "$sandbox/fakebin/lsof"
+
+rm "$sandbox/fakebin/ps"
+lsof_calls="$sandbox/lsof-calls"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+calls=\$((\$(cat "$lsof_calls" 2>/dev/null || echo 0) + 1))
+echo "\$calls" >"$lsof_calls"
+folder="$scratch"
+[ "\$calls" -le "\$CALLS_IN_SCRATCH" ] || folder=/elsewhere
+printf 'p%s\\nfcwd\\nn%s\\n' "\$MOVER" "\$folder"
+EOF
+chmod +x "$sandbox/fakebin/lsof"
+
+reap_mover() {
+  rm -f "$lsof_calls"
+  CALLS_IN_SCRATCH="$1" MOVER="$2" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --scratch-older-than 0 ${3:+--older-than "$3"} >"$sandbox/output"
+}
+
+stubborn_orphan() {
+  cd "$scratch" && orphan bash -c "trap '' TERM; exec sleep 300"
+}
+
+mover="$(stubborn_orphan)"
+sleepers="$sleepers $mover"
+reap_mover 1 "$mover"
+check "a process that left scratch before the signal is not signalled" eval '[ ! -s "$sandbox/output" ]'
+reap_mover 2 "$mover"
+check "a process that left scratch during the grace period gets SIGTERM" output_has "killed pid $mover "
+check "a process that left scratch during the grace period is not SIGKILLed" alive "$mover"
+reap_mover 99 "$mover"
+check "a process still in scratch after the grace period is SIGKILLed" dead "$mover"
+
+moving_worker="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
+reap_mover 1 "$moving_worker" 0
+check "a test worker that left scratch is still killed" dead "$moving_worker"
 
 bad_status=0
 "$reap" --scratch-older-than soon >/dev/null 2>&1 || bad_status=$?

@@ -5,4 +5,5 @@
   `spawn(..., { timeout })` in Node signal only the direct child, so behind
   `npx`, `pnpm` or `sh -c` the real work keeps running with no parent.
   Python: `Popen(..., start_new_session=True)`, then `os.killpg(p.pid, SIGKILL)`.
-  Node: `spawn(..., { detached: true })`, then `process.kill(-child.pid)`.
+  Node: `spawn(..., { detached: true })`, then
+  `process.kill(-child.pid, 'SIGKILL')`.

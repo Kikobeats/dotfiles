@@ -65,7 +65,8 @@ catches a test runner stranded by an ad-hoc script, which is not a worker. A
 server or a detached job (`nohup`) you leave running from there on purpose is
 killed too.
 
-Each kill gets `SIGTERM`, then `SIGKILL` after 5
+The folder is read again before each signal, so a scratch process that left it
+is spared. Each kill gets `SIGTERM`, then `SIGKILL` after 5
 seconds, and a line in `~/Library/Logs/reap-orphan-tests.log`.
 
 ```bash

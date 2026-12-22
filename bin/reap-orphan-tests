@@ -75,7 +75,8 @@ Any other process, whatever it runs, is reaped only when all of these hold:
   - its working directory is inside $SCRATCH_ROOT, where coding agents keep
     throwaway files
 
-It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. Each kill is appended to
+It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. A scratch process that left
+that folder is not signalled. Each kill is appended to
 $LOG
 
   -n, --dry-run            print what would be killed, kill nothing
@@ -110,16 +111,23 @@ cwds_under() {
       /^n/ && index(substr($0, 2), ENVIRON["REAP_ROOT"]) == 1 { printf "%s\t%s\n", pid, substr($0, 2) }'
 }
 
+physical_scratch_root() {
+  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) ||
+    echo "$(cd "${SCRATCH_ROOT%/*}" 2>/dev/null && pwd -P)/${SCRATCH_ROOT##*/}"
+}
+
 scratch_candidates() {
-  local listed root
-  root="$(cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P)" || return 0
+  local listed
   listed="$(orphans "$1")"
   [ -n "$listed" ] || return 0
   awk -F '\t' '
     { scope = ENVIRON["REAP_SCOPE"] }
     NR == FNR { cwd[$1] = $2; next }
-    $1 in cwd && (scope == "" || index($3, scope) || index(cwd[$1], scope))
-  ' <(cwds_under "$root" "$(cut -f1 <<<"$listed" | paste -sd, -)") <(echo "$listed")
+    $1 in cwd && (scope == "" || index($3, scope) || index(cwd[$1], scope)) {
+      sub(/^[^\t]*\t[^\t]*\t/, "&scratch\t")
+      print
+    }
+  ' <(cwds_under "$(physical_scratch_root)" "$(cut -f1 <<<"$listed" | paste -sd, -)") <(echo "$listed")
 }
 
 is_path_of() {
@@ -185,6 +193,11 @@ is_same_orphan() {
       END { exit !(ppid == 1 && age >= min_age && command == ENVIRON["REAP_EXPECTED_COMMAND"]) }'
 }
 
+may_signal() {
+  is_same_orphan "$1" "$2" "$3" || return 1
+  [ "$4" = test ] || [ -n "$(cwds_under "$(physical_scratch_root)" "$1")" ]
+}
+
 human_age() {
   local seconds="$1"
   if [ "$seconds" -ge 3600 ]; then
@@ -231,29 +244,30 @@ main() {
     shift
   done
 
-  local found pid age command
+  local found pid age rule command
   found="$(
     {
       test_candidates $((10#$older_than * SECONDS_PER_MINUTE)) |
         while IFS=$'\t' read -r pid age command; do
-          if is_test_process "$command"; then printf '%s\t%s\t%s\n' "$pid" "$age" "$command"; fi
+          if is_test_process "$command"; then printf '%s\t%s\ttest\t%s\n' "$pid" "$age" "$command"; fi
         done
       scratch_candidates $((10#$scratch_older_than * SECONDS_PER_MINUTE))
     } | awk -F '\t' '!seen[$1]++'
   )"
   [ -n "$found" ] || return 0
 
-  local -a pids=() ages=() commands=()
-  while IFS=$'\t' read -r pid age command; do
+  local -a pids=() ages=() commands=() rules=()
+  while IFS=$'\t' read -r pid age rule command; do
     if $dry_run; then
       echo "would kill pid $pid after $(human_age "$age"): ${command:0:200}"
       continue
     fi
-    is_same_orphan "$pid" "$command" "$age" || continue
+    may_signal "$pid" "$command" "$age" "$rule" || continue
     kill -TERM "$pid" 2>/dev/null || continue
     pids+=("$pid")
     ages+=("$age")
     commands+=("$command")
+    rules+=("$rule")
     log_kill "$pid" "$age" "$command"
   done <<<"$found"
 
@@ -269,7 +283,7 @@ main() {
     waited=$((waited + 1))
   done
   for i in "${!pids[@]}"; do
-    is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
+    may_signal "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" "${rules[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
   done
 }
 
