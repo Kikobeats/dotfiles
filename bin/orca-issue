@@ -130,9 +130,9 @@ const start = (plan, options) => {
   console.log(`${plan.displayName}\n  ${location}`)
   const warning = launch?.warning ?? result.warning
   if (warning) report(plan.url, `warning: ${warning}`)
-  if (!DELIVERED_PROMPTS.has(launch?.prompt?.outcome)) {
-    const outcome = launch?.prompt?.outcome ?? 'not reported'
-    report(plan.url, `the agent started but its prompt was ${outcome}: check ${location} before running this again`)
+  const outcome = launch?.prompt?.outcome
+  if (!DELIVERED_PROMPTS.has(outcome)) {
+    report(plan.url, `the agent started but its prompt was ${outcome ?? 'not reported'}: check ${location} before running this again`)
     process.exitCode = 1
   }
   orca(['worktree', 'set', '--worktree', `id:${id}`, '--display-name', plan.displayName])
