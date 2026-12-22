@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { dropSection, LINKS, renderBase, splitForGemini, staleRules } from './claude-md.mjs'
@@ -140,4 +140,11 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
   assert.throws(() => splitForGemini(section('Huge', 30_000)), /do not fit/)
   assert.throws(() => splitForGemini([section('A', 10_000), section('Huge', 25_000)].join('\n')), /do not fit/)
   assert.throws(() => splitForGemini([section('Huge', 25_000), section('B', 10_000)].join('\n')), /do not fit/)
+})
+
+test('autonomy.md starts Claude as the reviewer unless the prompt asks for another', () => {
+  const rule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
+  assert.match(rule, /scripts\/review\/claude\/start\.mjs --target=<pr url>/)
+  assert.doesNotMatch(rule, /scripts\/review\/(grok|gemini)\/start\.mjs --target/)
+  assert.match(rule, /only when Kiko's prompt\s+asks for that one/)
 })
