@@ -245,7 +245,7 @@ describe('the plan the chat followed', () => {
   })
 
   test('shows headings upright and leaves fenced code and bold alone', async ($, on) => {
-    const draft = ['# Fix **all**', '', '```inline``` text', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
+    const draft = ['# Fix **all**', '', '```inline``` text', '', '# After inline', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
     mock.clock(on)
     on('command.register', (_, e) => ({ value: { command: e.name } }))
     on('session.id', () => ({ value: 's' }))
@@ -259,7 +259,7 @@ describe('the plan the chat followed', () => {
     const ui = await $.ui.mount(PANE_PROPS)
     await ui.press({ key: 'plan' })
     expect((await ui.find({ type: 'Markdown' }))?.props).toMatchObject({
-      text: draft.replace('# Fix **all**', '**Fix all**').replace('# Last', '**Last**')
+      text: draft.replace('# Fix **all**', '**Fix all**').replace('# After inline', '**After inline**').replace('# Last', '**Last**')
     })
     await ui.unmount()
   })
