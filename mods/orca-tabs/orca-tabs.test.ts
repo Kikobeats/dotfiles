@@ -185,6 +185,13 @@ describe('the parent of a new tab', () => {
     expect(conditions).toEqual([0])
   })
 
+  test('is not looked for before the call is allowed', async ($, on) => {
+    on('tool.check', () => ({ decision: 'deny', reason: 'no' }))
+    const { steps, written } = await runBash($, on, {})
+    expect(steps).toEqual([])
+    expect(written).toEqual([])
+  })
+
   test('goes under the home when no config folder is set', async ($, on) => {
     const { written } = await runBash($, on, { env: { HOME: '/h', ORCA_TERMINAL_HANDLE: SELF } })
     expect(written).toEqual([[`/h/.claude/tabs/${CHILD}`, SELF]])
