@@ -45,6 +45,12 @@ describe('the tab tree', () => {
     expect(linkedTitle('main', '')).toEqual({ name: 'main', ref: '' })
   })
 
+  test('links a restored review tab, whose claim holds its old handle, by the name in its title', () => {
+    const urls = new Map([['gone', 'https://github.com/o/r/pull/1']])
+    const rows = treeOf([tab('a', 'main'), tab('b', 'rev: r#1'), tab('c', 'rev: r#12'), tab('d', 'fix r#1')], links(), 'a', urls)
+    expect(rows.map(row => row.url)).toEqual(['', 'https://github.com/o/r/pull/1', '', ''])
+  })
+
   test('each tab of the panel links to its tab and to its pull request', async ($, on) => {
     mock.clock(on)
     const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' }

@@ -32,6 +32,11 @@ export const linkedTitle = (title: string, url: string): { name: string; ref: st
   return { name: title.replace(new RegExp(`\\s*${ref.replace(/\./g, '\\.')}(?!\\d)`, 'i'), '').trim(), ref }
 }
 
+const reviewedBy = (title: string, urls: ReadonlyMap<string, string>): string => {
+  if (!title.startsWith('rev:')) return ''
+  return [...urls.values()].find(url => linkedTitle(title, url).name !== title) ?? ''
+}
+
 export const treeOf = (
   tabs: readonly Tab[],
   parents: ReadonlyMap<string, string>,
@@ -63,7 +68,7 @@ export const treeOf = (
     if (!tab || drawn.has(handle)) return
     drawn.add(handle)
     const elsewhere = tab.worktreePath === own.worktreePath ? '' : ` (${tab.worktreePath.split('/').pop()})`
-    rows.push({ handle, lead, title: `${tab.title}${elsewhere}`, isSelf: handle === self, url: urls.get(handle) ?? '' })
+    rows.push({ handle, lead, title: `${tab.title}${elsewhere}`, isSelf: handle === self, url: urls.get(handle) ?? reviewedBy(tab.title, urls) })
     const children = tabs.filter(child => parentOf(child.handle) === handle && !drawn.has(child.handle))
     children.forEach((child, index) => {
       const isLast = index === children.length - 1
