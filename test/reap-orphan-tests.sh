@@ -256,13 +256,15 @@ idle_script "$scratch/node_modules/vitest/dist/workers/forks.js"
 
 runner_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/vitest.mjs" run)"
 shell_in_scratch="$(cd "$scratch" && orphan sleep 300)"
+sleepers="$shell_in_scratch"
 worker_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
 next_to_scratch="$(cd "$sibling" && orphan sleep 300)"
+sleepers="$sleepers $next_to_scratch"
 cd "$scratch"
 sleep 300 &
 attached_in_scratch=$!
+sleepers="$sleepers $attached_in_scratch"
 cd - >/dev/null
-sleepers="$shell_in_scratch $next_to_scratch $attached_in_scratch"
 sleep 1
 
 /bin/bash "$reap" >"$sandbox/output"
@@ -290,9 +292,20 @@ sleepers="$sleepers $left_behind"
 rm -r "$gone_root"
 REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
 check "a process left in a deleted scratch root is still found" output_has "would kill pid $left_behind "
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root/" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a trailing slash on a deleted scratch root is ignored" output_has "would kill pid $left_behind "
+ln -s "$gone_root" "$sandbox/gone-absolute"
+ln -s gone-root "$sandbox/gone-relative"
+for link in gone-absolute gone-relative; do
+  REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+  check "a $link link to a deleted scratch root is followed" output_has "would kill pid $left_behind "
+done
 
 : >"$REAP_ORPHAN_TESTS_LOG"
 ln -s "$sandbox/scratch" "$sandbox/scratch-link"
+ln -s scratch-link "$sandbox/scratch-chain"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch-chain" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a chain of links to the scratch root is followed to the end" output_has "would kill pid $shell_in_scratch "
 REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch-link" /bin/bash "$reap" --older-than 0 --scratch-older-than 0 >"$sandbox/output"
 check "an orphaned test runner in the scratch root is killed" dead "$runner_in_scratch"
 check "an orphan that is not node in the scratch root is killed" dead "$shell_in_scratch"
@@ -337,6 +350,12 @@ REAP_ORPHAN_TESTS_SCOPE= REAP_ORPHAN_TESTS_SCRATCH_ROOT= PATH="$sandbox/fakebin:
 check "the default scratch root is the user's /private/tmp/claude-<uid>" output_has "would kill pid 301 "
 check "a process working in the scratch root itself is not inside it" eval '! output_has "pid 302 "'
 check "an unscoped run reaps test processes anywhere" output_has "would kill pid 303 "
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p301\\nfcwd\\nn/Users/someone\\n'
+EOF
+REAP_ORPHAN_TESTS_SCOPE= REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/no-parent/Users" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "a scratch root whose parent is missing matches nothing" eval '! output_has "pid 301 "'
 rm "$sandbox/fakebin/lsof"
 
 rm "$sandbox/fakebin/ps"

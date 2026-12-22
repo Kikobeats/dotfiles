@@ -104,16 +104,25 @@ test_candidates() {
     $3 ~ /node|Google Chrome for Testing/ && (scope == "" || index($3, scope))'
 }
 
-cwds_under() {
-  { lsof -w -a -d cwd -F pn -p "$2" 2>/dev/null || true; } |
-    REAP_ROOT="$1/" awk '
-      /^p/ { pid = substr($0, 2) }
-      /^n/ && index(substr($0, 2), ENVIRON["REAP_ROOT"]) == 1 { printf "%s\t%s\n", pid, substr($0, 2) }'
+physical_scratch_root() {
+  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) && return 0
+  local root="${SCRATCH_ROOT%/}" target parent
+  if [ -L "$root" ]; then
+    target="$(readlink "$root")"
+    [[ $target == /* ]] || target="${root%/*}/$target"
+    root="${target%/}"
+  fi
+  parent="$(cd "${root%/*}" 2>/dev/null && pwd -P)" || return 1
+  echo "$parent/${root##*/}"
 }
 
-physical_scratch_root() {
-  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) ||
-    echo "$(cd "${SCRATCH_ROOT%/*}" 2>/dev/null && pwd -P)/${SCRATCH_ROOT##*/}"
+cwds_in_scratch() {
+  local root
+  root="$(physical_scratch_root)" || return 0
+  { lsof -w -a -d cwd -F pn -p "$1" 2>/dev/null || true; } |
+    REAP_ROOT="$root/" awk '
+      /^p/ { pid = substr($0, 2) }
+      /^n/ && index(substr($0, 2), ENVIRON["REAP_ROOT"]) == 1 { printf "%s\t%s\n", pid, substr($0, 2) }'
 }
 
 scratch_candidates() {
@@ -127,7 +136,7 @@ scratch_candidates() {
       sub(/^[^\t]*\t[^\t]*\t/, "&scratch\t")
       print
     }
-  ' <(cwds_under "$(physical_scratch_root)" "$(cut -f1 <<<"$listed" | paste -sd, -)") <(echo "$listed")
+  ' <(cwds_in_scratch "$(cut -f1 <<<"$listed" | paste -sd, -)") <(echo "$listed")
 }
 
 is_path_of() {
@@ -195,7 +204,7 @@ is_same_orphan() {
 
 may_signal() {
   is_same_orphan "$1" "$2" "$3" || return 1
-  [ "$4" = test ] || [ -n "$(cwds_under "$(physical_scratch_root)" "$1")" ]
+  [ "$4" = test ] || [ -n "$(cwds_in_scratch "$1")" ]
 }
 
 human_age() {
