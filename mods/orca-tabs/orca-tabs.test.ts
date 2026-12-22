@@ -150,8 +150,31 @@ describe('the parent of a new tab', () => {
     return { written, conditions, status, steps }
   }
 
-  test('is every handle in the output that was not there before', () => {
-    expect(launchedTabs(`${reply}\n${listed}\n${reply}`, new Set([SELF, OTHER]))).toEqual([CHILD])
+  const answer = (result: object) => JSON.stringify({ ok: true, result }, null, 2)
+
+  test('is the tab each launch reply says it created, in every shape orca answers', () => {
+    const shapes = [
+      { outcome: { kind: 'terminal', handle: CHILD } },
+      { launch: { outcome: { handle: CHILD } } },
+      { terminal: { processId: 1, handle: CHILD } },
+      { split: { handle: CHILD, tabId: 't' } },
+      { agentTerminalHandle: CHILD }
+    ]
+    for (const result of shapes) {
+      expect(launchedTabs(`Exit code 1\n${answer(result)}\n${JSON.stringify({ ok: true, result })}`, new Set([SELF]))).toEqual([CHILD])
+    }
+  })
+
+  test('is not taken from a list, a send or bare text, even for a tab opened meanwhile', () => {
+    const output = [answer({ outcome: { handle: CHILD } }), answer({ terminals: [{ handle: OTHER }] }), answer({ send: { handle: OTHER } }), `${OTHER}  shell  connected`].join('\n')
+    expect(launchedTabs(output, new Set())).toEqual([CHILD])
+  })
+
+  test('is never an open tab, a path or a reply that does not parse', () => {
+    expect(launchedTabs(answer({ terminal: { handle: OTHER } }), new Set([OTHER]))).toEqual([])
+    expect(launchedTabs(answer({ terminal: { handle: 'term_/../../x' } }), new Set())).toEqual([])
+    expect(launchedTabs(answer({ terminal: { handle: 'x/term_1' } }), new Set())).toEqual([])
+    expect(launchedTabs('{\n  nope\n}\nnull', new Set())).toEqual([])
     expect(launchedTabs('', new Set())).toEqual([])
   })
 
@@ -175,7 +198,7 @@ describe('the parent of a new tab', () => {
   })
 
   test('is never a tab that was already open, whatever prints it', async ($, on) => {
-    const output = `${reply}\n${JSON.stringify({ result: { send: { handle: OTHER } } })}`
+    const output = `${reply}\n${JSON.stringify({ result: { terminal: { handle: OTHER } } })}`
     const { written } = await runBash($, on, { command: 'orca terminal create --json; cat old.log', ran: { result: { stdout: output } } })
     expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
   })

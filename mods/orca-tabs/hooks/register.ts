@@ -17,8 +17,22 @@ const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 const LIST_TABS = ['orca', 'terminal', 'list', '--limit', '10000', '--json']
 const LIST_TIMEOUT_MS = 5000
 
+const JSON_REPLY = /^\{(?:.*\}$|[\s\S]*?^\}$)/gm
+const WHOLE_HANDLE = /^term_[\w-]+$/
+
+const createdBy = (reply: string): unknown => {
+  try {
+    const { result } = JSON.parse(reply)
+    return (result.outcome ?? result.launch?.outcome ?? result.terminal ?? result.split)?.handle ?? result.agentTerminalHandle
+  } catch {
+    return undefined
+  }
+}
+
 export const launchedTabs = (output: string, existing: ReadonlySet<string>): string[] =>
-  [...new Set(output.match(HANDLE))].filter(handle => !existing.has(handle))
+  [...new Set(output.match(JSON_REPLY)?.map(createdBy))].filter(
+    (handle): handle is string => typeof handle === 'string' && WHOLE_HANDLE.test(handle) && !existing.has(handle)
+  )
 
 const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string>> => {
   const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })

@@ -395,7 +395,7 @@ on the current one. Orca records no parent for a tab, so `mods/orca-tabs` writes
 one to `~/.claude/tabs/<child terminal handle>` when a tab is opened by
 `/fork-tab`, `/review-*`, or an `orca agent launch`, `orca terminal create|split`
 or `orca worktree create` run from Bash (only a tab that was not open before
-the command ran). Tabs opened before that, or by hand,
+the command ran, read from the launch's `--json` reply). Tabs opened before that, or by hand,
 show at the top level. Those records are never deleted. The tree refreshes every 10 seconds and is left out when
 there is only one tab. Press a tab's name to switch to it. In a review tab,
 `rev:` switches to the tab and `repo#number` opens the pull request, read from
