@@ -43,3 +43,12 @@ test('a folder that cannot be written is reported and does not throw', t => {
   recordParent('term_child', { HOME, ORCA_TERMINAL_HANDLE: 'term_parent' })
   assert.match(logged.mock.calls[0].arguments[0], /could not record the parent of term_child/)
 })
+
+test('the home of the process is used when the environment names none', t => {
+  const home = homeOf(t)
+  const before = process.env.HOME
+  t.after(() => (process.env.HOME = before))
+  process.env.HOME = home
+  recordParent('term_child', { ORCA_TERMINAL_HANDLE: 'term_parent' })
+  assert.equal(readFileSync(join(home, '.claude', 'tabs', 'term_child'), 'utf8'), 'term_parent')
+})

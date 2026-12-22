@@ -176,7 +176,19 @@ describe('the parent of a new tab', () => {
   })
 
   test('is not written outside Orca', async ($, on) => {
-    const { written } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { CLAUDE_CONFIG_DIR: '/c' })
+    const { written, status } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { CLAUDE_CONFIG_DIR: '/c' })
     expect(written).toEqual([])
+    expect(status).toEqual([])
+  })
+
+  test('costs a command that opens no tab nothing', async ($, on) => {
+    const asked: string[] = []
+    on('env.get', (_, e) => {
+      asked.push(e.name)
+      return { value: undefined }
+    })
+    on('tool.call', () => ({ result: { stdout: reply, stderr: '' } }))
+    await $.tool.call({ tool: 'Bash', command: 'git log' })
+    expect(asked).toEqual([])
   })
 })

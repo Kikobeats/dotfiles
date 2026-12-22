@@ -224,7 +224,7 @@ export const register: Register = on => {
   let treeTimer: Timer | null = null
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMAND, description: "Show this chat's pending list in a panel on the right" }).catch(() => {})
+    await $.command.register({ name: COMMAND, description: "Show this chat's list, tabs and plan in a panel on the right" }).catch(() => {})
     if (e.isInteractive) {
       timer?.cancel()
       poll($, queue)

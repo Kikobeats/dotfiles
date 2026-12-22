@@ -75,7 +75,7 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    if (ran.deny !== undefined || !LAUNCH.test(e.command)) return ran
+    if (!LAUNCH.test(e.command)) return ran
     try {
       const self = await $.env.get('ORCA_TERMINAL_HANDLE')
       const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`

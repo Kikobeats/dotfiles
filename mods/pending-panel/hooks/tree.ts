@@ -9,7 +9,7 @@ export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
     records.flatMap(record => {
       try {
         const { handle, url } = JSON.parse(record)
-        return typeof handle === 'string' && typeof url === 'string' && url.startsWith('https://') ? [[handle, url] as const] : []
+        return typeof handle === 'string' && url?.startsWith?.('https://') ? [[handle, url] as const] : []
       } catch {
         return []
       }
@@ -18,9 +18,8 @@ export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
 
 export const tabsIn = (stdout: string): Tab[] => {
   try {
-    const terminals = JSON.parse(stdout)?.result?.terminals
-    if (!Array.isArray(terminals)) return []
-    return terminals
+    return JSON.parse(stdout)
+      .result.terminals
       .filter((tab: ListedTab) => tab?.connected && typeof tab.handle === 'string')
       .map(({ handle, title, paneTitle, worktreePath }: ListedTab) => ({ handle, title: paneTitle ?? title ?? '(untitled)', worktreePath, connected: true }))
   } catch {
