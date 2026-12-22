@@ -181,6 +181,7 @@ describe('the parent of a new tab', () => {
     const both = answer({ startupTerminal: { handle: CHILD }, agentTerminalHandle: OTHER })
     expect(launchedTabs(`{info} starting\n${both}`, new Set())).toEqual([CHILD, OTHER])
     expect(launchedTabs(`{\n${both}`, new Set())).toEqual([CHILD, OTHER])
+    expect(launchedTabs(`${both}\n}`, new Set())).toEqual([CHILD, OTHER])
     expect(launchedTabs(both.replaceAll('\n', '\r\n'), new Set())).toEqual([CHILD, OTHER])
   })
 
