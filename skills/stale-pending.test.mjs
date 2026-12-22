@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HOOKS_DIR } from './hooks.mjs'
@@ -565,12 +565,64 @@ test('a review typed as text is silent, whatever bookkeeping entries came first'
     prompt('<command-name>/goal</command-name>', { isMeta: true }),
     prompt('hello', { isMeta: true }),
     { type: 'progress', data: { type: 'user' }, message: { content: 'hello' } },
-    result()
+    result(),
+    { ...result(), message: { content: [...result('toolu_2').message.content, ...result('toolu_3').message.content] } }
   ]
-  for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`]) {
+  for (const typed of [`/loop-review ${PR}`, `/microlink-loop-review ${PR}`, '/loop-review']) {
     const transcript = [...bookkeeping, prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
     assert.equal(session({ transcript }), null, typed)
   }
+})
+
+test('a review session stays silent after shell commands and task notices before the review', () => {
+  const review = prompt(`<command-message>microlink-loop-review</command-message>\n<command-name>/microlink-loop-review</command-name>\n<command-args>${PR}</command-args>`)
+  for (const preamble of ['<bash-input>git status</bash-input>', '<bash-stdout>clean</bash-stdout><bash-stderr></bash-stderr>', '<task-notification>done</task-notification>']) {
+    const transcript = [prompt(preamble), review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.equal(session({ transcript }), null, preamble)
+  }
+})
+
+test('a first prompt from a person counts, whatever text it starts with', () => {
+  const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
+  const typed = prompt('<task-notification>done</task-notification> what does this mean?', { origin: { kind: 'human' } })
+  assert.ok(session({ transcript: [typed, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
+test('a first prompt that quotes the review command tags is held to the rule', () => {
+  const quotes = [
+    '<command-message>loop-review</command-message> is what the tab shows, why?',
+    `<command-message>loop-review</command-message>\n<command-args>${PR}</command-args>`,
+    '<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>\nwhy did this skip?'
+  ]
+  for (const quoted of quotes) {
+    const transcript = [prompt(quoted, { origin: { kind: 'human' } }), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.ok(session({ transcript }), quoted)
+  }
+})
+
+test('a first prompt from a person that is only an image is held to the rule', () => {
+  const review = prompt('<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>')
+  const image = prompt([{ type: 'image', source: {} }], { origin: { kind: 'human' } })
+  assert.ok(session({ transcript: [image, review, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
+test('a typed command that only starts with the review name is held to the rule', () => {
+  for (const typed of [`/microlink-loop-review-notes ${PR}`, `/loop-reviewer ${PR}`]) {
+    const transcript = [prompt(typed), ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n')
+    assert.ok(session({ transcript }), typed)
+  }
+})
+
+test('a first prompt that pastes a review command into other text is held to the rule', () => {
+  const pasted = prompt(`<pasted_content>\n<command-message>loop-review</command-message>\n<command-name>/loop-review</command-name>\n</pasted_content>\nwhy?`)
+  assert.ok(session({ transcript: [pasted, ...ran('gh pr merge 7')].map(entry => JSON.stringify(entry)).join('\n') }))
+})
+
+test('the pending panel tells a review session by the same rule', () => {
+  const ruleOf = path => readFileSync(path, 'utf8').match(/^const (?:REVIEW_PROMPT|PREAMBLE_PROMPT|HUMAN_ORIGIN) = .*$/gm)
+  const hook = ruleOf(HOOK)
+  assert.equal(hook.length, 3)
+  assert.deepEqual(ruleOf(join(HOOKS_DIR, '..', '..', 'mods', 'pending-panel', 'hooks', 'register.tsx')), hook)
 })
 
 test('a working session that runs a review later is still held to the rule', () => {

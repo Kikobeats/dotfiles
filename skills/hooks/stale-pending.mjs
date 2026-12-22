@@ -15,8 +15,9 @@ const FAILED_RESULT = '"is_error":true'
 const HINTS = [BASH_CALL, NOTIFICATION, FAILED_RESULT, MARKER]
 
 const FORGE_WORD = /(?:\b|\\[nrt])(?:gh|glab)\b/
-const REVIEW_PROMPT = /<command-name>\/(?:microlink-)?loop-review<|^\s*\/(?:microlink-)?loop-review\b/
-const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>)/
+const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<\/command-message>\s*<command-name>\/(?:microlink-)?loop-review<\/command-name>(?:\s*<command-args>[\s\S]*<\/command-args>)?\s*$|\/(?:microlink-)?loop-review(?:\s|$))/
+const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
+const HUMAN_ORIGIN = 'human'
 const HEADLESS_ENTRYPOINT = /^sdk/
 const SUMMARY = /<summary>([\s\S]*?)<\/summary>/
 const WATCH_SUMMARY = /^(?:Background command|Monitor) /
@@ -238,7 +239,7 @@ const blocksOf = ({ message }) => (Array.isArray(message?.content) ? message.con
 const textOf = ({ message }) =>
   typeof message?.content === 'string'
     ? message.content
-    : blocksOf({ message }).map(block => block.text ?? '').join('\n')
+    : blocksOf({ message }).flatMap(block => (typeof block?.text === 'string' ? [block.text] : [])).join('\n')
 
 const readRange = async (file, start, length) => {
   const buffer = Buffer.alloc(length)
@@ -368,7 +369,7 @@ const isSilentSession = async path => {
     for (const [line] of head.matchAll(/^.*"type":"user".*$/gm)) {
       const entry = parseEntry(line)
       const text = textOf(entry)
-      if (entry.type !== 'user' || entry.isMeta || !text || PREAMBLE_PROMPT.test(text)) continue
+      if (entry.type !== 'user' || entry.isMeta || (entry.origin?.kind !== HUMAN_ORIGIN && (!text || PREAMBLE_PROMPT.test(text)))) continue
       return REVIEW_PROMPT.test(text)
     }
     return false

@@ -8,6 +8,12 @@ const PANE = { id: 'pending', title: 'Pending' } as const
 const POLL_MS = 2000
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
+const TRANSCRIPT_HEAD_BYTES = 256 * 1024
+const REVIEW_PROMPT = /^\s*(?:<command-message>(?:microlink-)?loop-review<\/command-message>\s*<command-name>\/(?:microlink-)?loop-review<\/command-name>(?:\s*<command-args>[\s\S]*<\/command-args>)?\s*$|\/(?:microlink-)?loop-review(?:\s|$))/
+const PREAMBLE_PROMPT = /^\s*<(?:local-command|command-name>|bash-|task-notification>)/
+const HUMAN_ORIGIN = 'human'
+
+const NO_TRANSCRIPT = { transcriptPath: '' } as const
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
@@ -49,23 +55,80 @@ const readPending = async ($: EngineInterface, shown: Pending): Promise<Pending>
   }
 }
 
-const sync = async ($: EngineInterface, autoOpen: boolean): Promise<Pending> => {
+type TranscriptEntry = { type?: string; isMeta?: boolean; origin?: { kind?: string }; message?: { content?: unknown } }
+
+const parseEntry = (line: string): TranscriptEntry => {
+  try {
+    return JSON.parse(line) ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const promptTextOf = ({ message }: TranscriptEntry): string => {
+  const content = message?.content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content.flatMap(block => (typeof block?.text === 'string' ? [block.text] : [])).join('\n')
+}
+
+const firstPromptIn = (head: string): string | null => {
+  for (const line of head.split('\n')) {
+    const entry = parseEntry(line)
+    const text = promptTextOf(entry)
+    if (entry.type !== 'user' || entry.isMeta || (entry.origin?.kind !== HUMAN_ORIGIN && (!text || PREAMBLE_PROMPT.test(text)))) continue
+    return text
+  }
+  return null
+}
+
+type SessionKind = 'review' | 'chat'
+
+const transcriptNameOf = (path: string): string => path.split(/[\\/]/).pop() ?? ''
+
+const sessionKindOf = async ($: EngineInterface, known: Map<string, SessionKind>, sessionId: string): Promise<SessionKind | null> => {
+  const cached = known.get(sessionId)
+  if (cached) return cached
+  const { transcriptPath } = await $.session.info().catch(() => NO_TRANSCRIPT)
+  if (!transcriptPath) return 'chat'
+  if (transcriptNameOf(transcriptPath) !== `${sessionId}.jsonl`) return null
+  const head = await $.fs.read(transcriptPath, { offset: 0, length: TRANSCRIPT_HEAD_BYTES }).catch(() => null)
+  const prompt = head === null ? null : firstPromptIn(head)
+  if (prompt === null) return 'chat'
+  const kind: SessionKind = REVIEW_PROMPT.test(prompt) ? 'review' : 'chat'
+  known.set(sessionId, kind)
+  return kind
+}
+
+const withoutOpened =
+  (sessionId: string) =>
+  (state: Pending): Pending => ({ ...state, openedSessions: state.openedSessions.filter(opened => opened !== sessionId) })
+
+const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, SessionKind>): Promise<Pending> => {
   const shown = await read($, list)
   const pending = await readPending($, shown)
-  if (sameFile(shown, pending)) return pending
+  const isUnopened = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
+  const mayAutoOpen = isUnopened && known.get(pending.sessionId) !== 'review'
+  if (autoOpen && sameFile(shown, pending) && !mayAutoOpen) return pending
+  const isFirstList = isUnopened && (!autoOpen || (await sessionKindOf($, known, pending.sessionId)) === 'chat')
   if (pending.sessionId !== (await $.session.id())) return shown
-  const isFirstList = hasContent(pending) && !shown.openedSessions.includes(pending.sessionId)
   const next: Pending = isFirstList
     ? { ...pending, openedSessions: [...shown.openedSessions, pending.sessionId] }
     : pending
-  await update($, list, () => next)
-  if (autoOpen && isFirstList) await $.ui.open(PANE)
+  if (isFirstList || !sameFile(shown, pending)) await update($, list, () => next)
+  if (!autoOpen || !isFirstList) return next
+  if (pending.sessionId !== (await $.session.id())) {
+    await update($, list, withoutOpened(pending.sessionId))
+    return pending
+  }
+  await $.ui.open(PANE)
   return next
 }
 
 type SyncQueue = {
   tail: Promise<unknown>
   isPollQueued: boolean
+  known: Map<string, SessionKind>
 }
 
 const enqueue = <T,>(queue: SyncQueue, task: () => Promise<T>): Promise<T> => {
@@ -79,12 +142,12 @@ const poll = ($: EngineInterface, queue: SyncQueue): void => {
   queue.isPollQueued = true
   void enqueue(queue, async () => {
     queue.isPollQueued = false
-    await sync($, true)
+    await sync($, true, queue.known)
   })
 }
 
 export const register: Register = on => {
-  const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false }
+  const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false, known: new Map() }
   let timer: Timer | null = null
 
   on('session.start', async ($, e, next) => {
@@ -98,7 +161,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: COMMAND }, async $ => {
-    const pending = await enqueue(queue, () => sync($, false))
+    const pending = await enqueue(queue, () => sync($, false, queue.known))
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
     return { text: hasContent(pending) ? 'Pending panel opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
@@ -111,6 +174,7 @@ export const register: Register = on => {
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
     const { Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
-    return hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const isCurrentChat = pending.sessionId === (await $.session.id())
+    return isCurrentChat && hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
   })
 }
