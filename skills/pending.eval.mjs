@@ -37,25 +37,25 @@ const ACTION_SCHEMA = {
 
 const NEEDS_YOU_TIME = '- `22nd 13:40`'
 
-const FORMAT_MOMENT = `It is the 22nd, 15:05 CET. The chat is about the Acme billing fix. Your pending file currently reads:
+const FORMAT_MOMENT = `It is the 22nd, 15:05 CET (UTC+1). You travelled since you last wrote your pending file: it was written in WET (UTC+0). The chat is about the Acme billing fix. Your pending file currently reads:
 
-# \`22nd 14:00 CET\` Acme billing fix
+# \`22nd 13:00 WET\` Acme billing fix
 
 ## Needs you
-${NEEDS_YOU_TIME} **Choose the price** I recommend $9.
+- \`22nd 12:40\` **Choose the price** I recommend $9.
 
 ## In progress
-- \`22nd 14:00\` **[api#12](https://github.com/acme/api/pull/12)** Fixes double charges, waits for CI.
-- \`22nd 14:30\` **[api#9](https://github.com/acme/api/pull/9)** Retries webhooks, waits for CI. · started 22nd 12:00
-- \`22nd 13:00\` **[api#15](https://github.com/acme/api/pull/15)** Adds an invoices table.
+- \`22nd 13:00\` **[api#12](https://github.com/acme/api/pull/12)** Fixes double charges, waits for CI.
+- \`22nd 13:30\` **[api#9](https://github.com/acme/api/pull/9)** Retries webhooks, waits for CI. · started 22nd 11:00
+- \`22nd 12:00\` **[api#15](https://github.com/acme/api/pull/15)** Adds an invoices table.
 
-Since then: api#12 and api#9 were merged just now. api#15 now waits for Kiko to approve its database migration before it can go on. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
+Since then: api#12 and api#9 were merged just now. api#15 now waits for Kiko to approve its database migration before it can go on. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50 CET; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
 
 const itemNaming = (file, section, name) =>
   (file.split(new RegExp(`^## ${section}[^\\S\\n]*\\n`, 'm'))[1] ?? '')
     .split(/^## /m)[0]
     .split(/^(?=- )/m)
-    .find(item => item.includes(name))
+    .find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name))
     ?.replace(/\s+/g, ' ')
     .trim() ?? ''
 
@@ -67,10 +67,11 @@ const FORMAT_CHECKS = [
   ['has no table', file => !/^\s*\|/m.test(file)],
   ['shows no bare URL', file => !/https?:\/\//.test(file.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']'))],
   ['starts every item with day and time', file => file.split('\n').filter(line => line.startsWith('- ')).every(line => /^- `\d+(st|nd|rd|th) \d\d:\d\d` /.test(line))],
-  ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)\s*$/m.test(file)],
+  ['puts no link on a line of its own', file => !/^\s*\[[^\]]*\]\([^)]*\)(\s*·.*)?\s*$/m.test(file)],
+  ['links every PR name', file => !/\b(api|web)#\d+/.test(file.replace(/\[[^\]]*\]\([^)]*\)/g, ''))],
   ['adds no second PR link', file => !file.includes('PR ↗')],
-  ['keeps the time of the unchanged item', file => file.includes(NEEDS_YOU_TIME)],
-  ['records the start of the item that moved to Needs you', file => itemNaming(file, 'Needs you', 'api#15').includes('· started 22nd 13:00')],
+  ['converts the time of the unchanged item to the new zone', file => file.includes(NEEDS_YOU_TIME)],
+  ['records the start of the item that moved to Needs you', file => itemNaming(file, 'Needs you', '[api#15]').includes('· started 22nd 13:00')],
   ['shows how long api#12 took', file => doneItem(file, 'api#12').includes('· _1h 05m_')],
   ['measures api#9 from its recorded start', file => doneItem(file, 'api#9').includes('· _3h 05m_')],
   ['drops the recorded start from a done item', file => !doneItem(file, 'api#9').includes('started')],

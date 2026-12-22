@@ -29,7 +29,8 @@ const BROKEN = {
   'starts every item with day and time': ['I recommend $9.', 'I recommend $9.\n- **Untimed**'],
   'puts no link on a line of its own': ['## Done', '[Docs](https://acme.com)\n## Done'],
   'adds no second PR link': ['Updates the invoice page.', '[PR ↗](https://acme.com) Updates.'],
-  'keeps the time of the unchanged item': ['22nd 13:40', '22nd 15:05'],
+  'converts the time of the unchanged item to the new zone': ['22nd 13:40', '22nd 12:40'],
+  'links every PR name': ['[api#15](https://github.com/acme/api/pull/15)', 'api#15'],
   'records the start of the item that moved to Needs you': [' · started 22nd 13:00', ''],
   'shows how long api#12 took': ['_1h 05m_', '_2h 00m_'],
   'measures api#9 from its recorded start': ['_3h 05m_', '_0h 35m_'],
@@ -80,6 +81,22 @@ test('an item wrapped over two lines is read whole', t => {
 test('a heading with trailing blanks still opens its section', t => {
   const { status, stdout } = runEval(t, fakeClaude(rightAnswers, WRITTEN.replace(/^## .*$/gm, '$& \r')))
   assert.equal(status, 0, stdout)
+})
+
+const beforeFirstDone = lines => WRITTEN.replace('## Done\n', `## Done\n${lines}\n`)
+
+test('an item is found by its own name, not by one it mentions or one that only starts the same', t => {
+  const file = beforeFirstDone('- `22nd 15:05` **[api#1](https://github.com/acme/api/pull/1)** Follows [api#12](https://github.com/acme/api/pull/12).')
+    .replace('## Needs you\n', '## Needs you\n- `22nd 15:05` **Review [api#150](https://github.com/acme/api/pull/150)** Read it.\n')
+  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  assert.equal(status, 0, stdout)
+})
+
+test('the eval fails a link wrapped onto its own line with only its duration', t => {
+  const file = WRITTEN.replace(' [Vercel', '\n  [Vercel')
+  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  assert.equal(status, 1)
+  assert.ok(stdout.includes('not true that it puts no link on a line of its own\n'), stdout)
 })
 
 for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
