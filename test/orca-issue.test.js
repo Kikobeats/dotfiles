@@ -227,7 +227,8 @@ for (const outcome of ['journaled', 'handed-to-terminal']) {
 for (const [outcome, launch] of [
   ['not-delivered', delivered('not-delivered')],
   ['unconfirmed', delivered('unconfirmed')],
-  ['not reported', { worktreeId: 'wt' }]
+  ['not reported', { worktreeId: 'wt' }],
+  ['not reported', undefined]
 ]) {
   test(`fails, and still names the workspace, when the prompt was ${outcome}`, t => {
     const result = created({ worktree: WORKTREE, launch })(t)
@@ -244,15 +245,14 @@ test('succeeds on an agent that started even if Orca could not show its workspac
   assert.equal(valueOf(result.calls.at(-1), '--worktree'), 'id:repo::/path')
 })
 
-test('accepts an older Orca reply that has no launch', t => {
+test('names the workspace of an older Orca reply that has no launch', t => {
   const result = created({ worktree: WORKTREE })(t)
-  assert.equal(result.status, 0, result.stderr)
   assert.equal(valueOf(result.calls.at(-1), '--worktree'), 'id:wt')
 })
 
 for (const [name, result] of [
   ['the launch', { worktree: WORKTREE, launch: { ...delivered('journaled'), warning: 'setup skipped' } }],
-  ['an older host', { worktree: WORKTREE, warning: 'setup skipped' }]
+  ['the reply itself', { worktree: WORKTREE, launch: delivered('journaled'), warning: 'setup skipped' }]
 ]) {
   test(`passes on a warning from ${name}`, t => {
     const run = created(result)(t)
@@ -262,7 +262,7 @@ for (const [name, result] of [
 }
 
 test('passes on what orca writes to stderr when it succeeds', t => {
-  const stdout = JSON.stringify({ ok: true, result: { worktree: WORKTREE } })
+  const stdout = JSON.stringify({ ok: true, result: { worktree: WORKTREE, launch: delivered('journaled') } })
   const result = answering('create', { stdout, stderr: 'warning: setup did not run\n' })(t)
   assert.equal(result.stderr, 'warning: setup did not run\n')
 })
@@ -332,4 +332,11 @@ test('drops accents without splitting the word', t => {
 test('reads a reply larger than the default output buffer', t => {
   const result = orcaIssue(t, [GATEWAY], { BODY_BYTES: String(2 * 1024 * 1024) })
   assert.equal(result.status, 0, result.stderr)
+})
+
+test('reads a number with leading zeros as the same issue', t => {
+  const result = orcaIssue(t, [API, API.replace('404', '0404')])
+  const creates = createsOf(result)
+  assert.equal(creates.length, 1)
+  assert.equal(valueOf(creates[0], '--name'), '404-pago-the-slow-step')
 })

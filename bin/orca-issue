@@ -70,7 +70,7 @@ const parseIssueUrl = input => {
   const match = url?.protocol === 'https:' && issuePath.exec(url.pathname)
   if (!match) throw new Error(`not an issue URL: ${input}`)
   const [, slug, number] = match
-  return { host: url.host, slug, number, url: `${url.origin}${url.pathname.replace(/\/$/, '')}` }
+  return { host: url.host, slug, number: String(Number(number)), url: `${url.origin}${url.pathname.replace(/\/$/, '')}` }
 }
 
 const issueKey = ({ host, slug, number }) => `${host}/${slug}#${number}`.toLowerCase()
@@ -130,8 +130,8 @@ const start = (plan, options) => {
   console.log(`${plan.displayName}\n  ${location}`)
   const warning = launch?.warning ?? result.warning
   if (warning) report(plan.url, `warning: ${warning}`)
-  if (launch && !DELIVERED_PROMPTS.has(launch.prompt?.outcome)) {
-    const outcome = launch.prompt?.outcome ?? 'not reported'
+  if (!DELIVERED_PROMPTS.has(launch?.prompt?.outcome)) {
+    const outcome = launch?.prompt?.outcome ?? 'not reported'
     report(plan.url, `the agent started but its prompt was ${outcome}: check ${location} before running this again`)
     process.exitCode = 1
   }
