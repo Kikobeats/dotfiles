@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
@@ -140,4 +141,10 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
   assert.throws(() => splitForGemini(section('Huge', 30_000)), /do not fit/)
   assert.throws(() => splitForGemini([section('A', 10_000), section('Huge', 25_000)].join('\n')), /do not fit/)
   assert.throws(() => splitForGemini([section('Huge', 25_000), section('B', 10_000)].join('\n')), /do not fit/)
+})
+
+test('pending.md names a link instead of showing its URL', () => {
+  const rule = readFileSync(new URL('./rules/pending.md', import.meta.url), 'utf8')
+  assert.match(rule, /NEVER: Show a bare URL/)
+  assert.doesNotMatch(rule, /^\s*<full url>$/m)
 })

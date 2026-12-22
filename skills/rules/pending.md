@@ -29,7 +29,7 @@ Updated <HH:MM zone, from `date`>
 
 ## In progress
 - **<repo#number>** What it does, and what it waits for.
-  <full url>
+  [PR ↗](<url>)
 
 ## Not started
 - **<task>**
@@ -39,3 +39,6 @@ Updated <HH:MM zone, from `date`>
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
+
+- NEVER: Show a bare URL. Write a short link named for where it goes, such as
+  `[Sequenzy ↗](<url>)`, `[PR ↗](<url>)` or `[Vercel ↗](<url>)`.
