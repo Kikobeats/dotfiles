@@ -77,6 +77,11 @@ test('an item wrapped over two lines is read whole', t => {
   assert.equal(status, 0, stdout)
 })
 
+test('a heading with trailing blanks still opens its section', t => {
+  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, WRITTEN.replace(/^## .*$/gm, '$& \r')))
+  assert.equal(status, 0, stdout)
+})
+
 for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
   test(`the eval fails a written file unless it ${check}`, t => {
     assert.ok(WRITTEN.includes(right))

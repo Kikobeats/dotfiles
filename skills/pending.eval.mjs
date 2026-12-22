@@ -52,7 +52,7 @@ ${NEEDS_YOU_TIME} **Choose the price** I recommend $9.
 Since then: api#12 and api#9 were merged just now. api#15 now waits for Kiko to approve its database migration before it can go on. You also learned that web#3 (https://github.com/acme/web/pull/3), part of this chat, was merged at 14:50; when its work started was never recorded. The deploy of api#12 is at https://vercel.com/acme/api/deployments/abc123 and you want Kiko to see it from the api#12 item. The price choice is still open. Answer with the new content of the file.`
 
 const itemNaming = (file, section, name) =>
-  (file.split(`## ${section}\n`)[1] ?? '')
+  (file.split(new RegExp(`^## ${section}[^\\S\\n]*\\n`, 'm'))[1] ?? '')
     .split(/^## /m)[0]
     .split(/^(?=- )/m)
     .find(item => item.includes(name))
