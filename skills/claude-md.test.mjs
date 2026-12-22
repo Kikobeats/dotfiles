@@ -148,6 +148,7 @@ test('pending.md names a link instead of showing its URL', () => {
   assert.match(rule, /NEVER: Show a bare URL/)
   assert.doesNotMatch(rule, /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m)
   assert.match(rule, /on the same line, never on\s+a line of its own/)
-  assert.match(rule, /<HH:MM> \*\*\[<repo#number>\]\(<url>\)\*\* What changed/)
+  assert.match(rule, /<HH:MM> · <1h 05m> \*\*\[<repo#number>\]\(<url>\)\*\* What changed/)
+  assert.match(rule, /Leave the duration out when the start was not recorded; never guess/)
   assert.match(rule, /Start each item with the local time it last changed state/)
 })

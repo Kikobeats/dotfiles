@@ -34,7 +34,7 @@ Updated <HH:MM zone, from `date`>
 - <HH:MM> **<task>**
 
 ## Done
-- <HH:MM> **[<repo#number>](<url>)** What changed.
+- <HH:MM> · <1h 05m> **[<repo#number>](<url>)** What changed.
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
@@ -42,6 +42,9 @@ Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
 - MUST: Start each item with the local time it last changed state, from `date`,
   or from the event itself for a merge (`21 Dec 02:43` when it was not today).
   Keep an item's time when you rewrite the file and its state did not change.
+- MUST: When an item moves to `Done`, add how long it took: from the time it had
+  in `In progress` to now or to its merge, computed with `date`, waiting
+  included. Leave the duration out when the start was not recorded; never guess.
 - MUST: When an item names a PR or issue, make that name the link. Add no
   second `PR ↗` link.
 - NEVER: Show a bare URL. Write a short link named for where it goes, such as
