@@ -280,6 +280,7 @@ const liveHost = (on: On) => {
     entries: [] as { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number; isLink: boolean }[],
     reads: [] as string[],
     probes: [] as string[],
+    listed: [] as string[],
     lists: 0,
     treeWrites: 0,
     status: 0,
@@ -292,7 +293,10 @@ const liveHost = (on: On) => {
   on('session.info', () => ({ value: { transcriptPath: '' } }))
   on('env.get', (_, e) => ({ value: host.env[e.name] }))
   on('fs.stat', () => ({ deny: 'ENOENT' }))
-  on('fs.list', () => ({ value: host.entries }))
+  on('fs.list', (_, e) => {
+    host.listed.push(e.path)
+    return { value: host.entries }
+  })
   on('fs.exists', async (_, e) => {
     host.probes.push(e.path)
     return { value: (await host.exists?.(e.path)) ?? host.files.has(e.path) }
@@ -369,6 +373,15 @@ describe('keeping the panel current', () => {
     host.entries = [entry('one.json', 'file'), entry('old.json', 'dir'), entry('lock', 'file')]
     await open($)
     expect(host.reads.filter(path => path.startsWith('/s/'))).toEqual(['/s/reviews/one.json'])
+  })
+
+  test('looks for claims under the home, and nowhere without one', async ($, on) => {
+    const host = liveHost(on)
+    delete host.env.ORCA_TABS_STATE_DIR
+    await open($)
+    host.env.HOME = '/h'
+    await open($)
+    expect(host.listed).toEqual(['/h/.cache/orca-tabs/reviews'])
   })
 
   test('a slow tab listing never replaces a newer one', async ($, on) => {

@@ -141,6 +141,14 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs('a="$(date)"; orca terminal create; echo "x"', reply, SELF)).toEqual([CHILD])
   })
 
+  test('is found past a comment with an apostrophe and across a continued line', () => {
+    expect(launchedTabs("# don't wait\norca agent launch --prompt 'go'", reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs("echo it\\'s\norca agent launch --prompt 'go'", reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('orca terminal \\\n  create --json', reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs('git log # then orca terminal create', reply, SELF)).toEqual([])
+    expect(launchedTabs('echo "#1"; orca terminal create', reply, SELF)).toEqual([CHILD])
+  })
+
   const runBash = async ($: Engine, on: On, ran: { result: unknown; isError?: true; text?: string }, env: Record<string, string>) => {
     const written: [string, string][] = []
     const status: unknown[] = []
@@ -177,6 +185,12 @@ describe('the parent of a new tab', () => {
 
   test('is not written outside Orca', async ($, on) => {
     const { written, status } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { CLAUDE_CONFIG_DIR: '/c' })
+    expect(written).toEqual([])
+    expect(status).toEqual([])
+  })
+
+  test('is not written under a folder named undefined when there is no home', async ($, on) => {
+    const { written, status } = await runBash($, on, { result: { stdout: reply, stderr: '' } }, { ORCA_TERMINAL_HANDLE: SELF })
     expect(written).toEqual([])
     expect(status).toEqual([])
   })

@@ -149,7 +149,8 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
 
 const reviewRecords = async ($: EngineInterface): Promise<string[]> => {
   const home = await $.env.get('HOME')
-  const dir = (await $.env.get('ORCA_TABS_STATE_DIR')) || `${home}/.cache/orca-tabs`
+  const dir = (await $.env.get('ORCA_TABS_STATE_DIR')) || (home && `${home}/.cache/orca-tabs`)
+  if (!dir) return []
   const entries = await $.fs.list(`${dir}/reviews`).catch(() => [])
   const claims = entries.filter(({ name, kind }) => kind === 'file' && name.endsWith('.json'))
   return Promise.all(claims.map(({ name }) => $.fs.read(`${dir}/reviews/${name}`).catch(() => '')))

@@ -12,15 +12,22 @@ type Answer = { ok: boolean; text: string }
 
 const SCRIPT_TIMEOUT_MS = 300_000
 const FAILED_EXIT_CODE = 1
+const ORCA = /\borca\b/
 const LAUNCH = /\borca\s+(?:agent\s+launch|terminal\s+(?:create|split)|worktree\s+create)\b/
 const LISTING = /\borca\s+terminal\s+(?:list|show)\b/
 const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 
 const HEREDOC_BODY = /(<<-?\s*(['"]?)(\w+)\2[^\n]*)\n[\s\S]*?\n[ \t]*\3\b/g
-const QUOTED = /'[^']*'|"(?:\\.|[^"\\])*"/g
+const SHELL_TOKEN = /\\[\s\S]|'[^']*'|"(?:\\.|[^"\\])*"|(?<![^\s;&|()])#[^\n]*/g
 
-const commandsIn = (command: string): string =>
-  command.replace(HEREDOC_BODY, '$1').replace(QUOTED, quoted => (quoted.includes('$(') ? quoted : '""'))
+const bare = (token: string): string => {
+  if (token === '\\\n') return ' '
+  if (token.startsWith('\\')) return token
+  if (token.startsWith('#')) return ''
+  return token.includes('$(') ? token : '""'
+}
+
+const commandsIn = (command: string): string => command.replace(HEREDOC_BODY, '$1').replace(SHELL_TOKEN, bare)
 
 export const launchedTabs = (command: string, output: string, self: string): string[] => {
   const commands = commandsIn(command)
@@ -75,12 +82,13 @@ export const register: Register = on => {
 
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const ran = await next(e)
-    if (!LAUNCH.test(e.command)) return ran
+    if (!ORCA.test(e.command)) return ran
     try {
       const self = await $.env.get('ORCA_TERMINAL_HANDLE')
-      const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
+      const home = await $.env.get('HOME')
+      const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`)
       const output = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
-      if (self) await Promise.all(launchedTabs(e.command, output, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+      if (self && dir) await Promise.all(launchedTabs(e.command, output, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
     } catch (error) {
       $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
     }
