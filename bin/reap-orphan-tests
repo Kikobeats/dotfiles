@@ -106,7 +106,9 @@ test_candidates() {
 }
 
 physical_scratch_root() {
+  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) && return 0
   local root="${SCRATCH_ROOT%/}" target parent hops=0
+  [[ $root == */* ]] || root="./$root"
   while [ -L "$root" ]; do
     [ "$hops" -lt "$MAX_LINK_HOPS" ] || return 1
     hops=$((hops + 1))
@@ -205,8 +207,8 @@ is_same_orphan() {
 }
 
 may_signal() {
-  is_same_orphan "$1" "$2" "$3" || return 1
-  [ "$4" = test ] || [ -n "$(cwds_in_scratch "$1")" ]
+  [ "$4" = test ] || [ -n "$(cwds_in_scratch "$1")" ] || return 1
+  is_same_orphan "$1" "$2" "$3"
 }
 
 human_age() {

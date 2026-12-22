@@ -301,6 +301,14 @@ ln -s gone-relative "$sandbox/gone-chain"
 ln -s link-cycle "$sandbox/link-cycle"
 REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/link-cycle" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
 check "a scratch root that links to itself matches nothing" [ ! -s "$sandbox/output" ]
+for spelling in scratch scratch/. ./scratch; do
+  (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$spelling" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+  check "an existing scratch root spelled $spelling is found" output_has "would kill pid $shell_in_scratch "
+done
+for link in gone-absolute gone-relative; do
+  (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+  check "a bare $link link name to a deleted scratch root is followed" output_has "would kill pid $left_behind "
+done
 for link in gone-absolute gone-relative gone-chain; do
   REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
   check "a $link link to a deleted scratch root is followed" output_has "would kill pid $left_behind "
@@ -395,8 +403,33 @@ check "a process that left scratch during the grace period is logged as spared" 
 reap_mover 99 "$mover"
 check "a process still in scratch after the grace period is SIGKILLed" dead "$mover"
 
+recycled="$sandbox/recycled"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+[ -e "$recycled.listed" ] && : >"$recycled"
+: >"$recycled.listed"
+printf 'p%s\\nfcwd\\nn%s\\n' "\$MOVER" "$scratch"
+EOF
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" -p "*) [ -e "$recycled" ] && { echo "1 01-00:00:00 another program"; exit 0; } ;;
+esac
+exec /bin/ps "\$@"
+EOF
+chmod +x "$sandbox/fakebin/ps"
+successor="$(stubborn_orphan)"
+sleepers="$sleepers $successor"
+MOVER="$successor" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
+check "a pid recycled while its folder was read is not signalled" eval '[ ! -s "$sandbox/output" ]'
+rm "$sandbox/fakebin/ps"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p%s\\nfcwd\\nn/elsewhere\\n' "\$MOVER"
+EOF
+
 moving_worker="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
-reap_mover 1 "$moving_worker" 0
+MOVER="$moving_worker" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --older-than 0 >"$sandbox/output"
 check "a test worker that left scratch is still killed" dead "$moving_worker"
 
 bad_status=0
