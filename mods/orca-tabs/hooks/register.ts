@@ -13,7 +13,6 @@ type Answer = { ok: boolean; text: string }
 const SCRIPT_TIMEOUT_MS = 300_000
 const FAILED_EXIT_CODE = 1
 const LAUNCH = /\borca[\s\\]+(?:agent[\s\\]+launch|terminal[\s\\]+(?:create|split)|worktree[\s\\]+create)\b/
-const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
 const LIST_TABS = ['orca', 'terminal', 'list', '--limit', '10000', '--json']
 const LIST_TIMEOUT_MS = 5000
 
@@ -35,8 +34,9 @@ export const launchedTabs = (output: string, existing: ReadonlySet<string>): str
 
 const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string>> => {
   const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })
-  if (exitCode !== 0 || !JSON.parse(stdout).ok) throw new Error('orca did not list the open tabs')
-  return new Set(stdout.match(HANDLE))
+  const { ok, result } = JSON.parse(stdout)
+  if (exitCode !== 0 || !ok) throw new Error('orca did not list the open tabs')
+  return new Set(result.terminals.map(({ handle }: { handle: string }) => handle))
 }
 
 const reviewIn = (agent: string): OrcaCommand => ({

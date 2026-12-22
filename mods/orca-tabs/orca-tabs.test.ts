@@ -213,6 +213,13 @@ describe('the parent of a new tab', () => {
     expect(steps.filter(step => step !== 'env')).toEqual(['orca terminal list --limit 10000 --json', 'listed', 'bash'])
   })
 
+  test('is never a tab that was already open, whatever its handle looks like', async ($, on) => {
+    const stdout = JSON.stringify({ ok: true, result: { terminals: [{ handle: 'term_short' }] } })
+    const ran = { result: { stdout: JSON.stringify({ result: { split: { handle: 'term_short' } } }) } }
+    const { written } = await runBash($, on, { ran, listing: { stdout } })
+    expect(written).toEqual([])
+  })
+
   test('is never a tab that was already open, whatever prints it', async ($, on) => {
     const output = `${reply}\n${JSON.stringify({ result: { split: { handle: OTHER } } })}`
     const { written } = await runBash($, on, { command: 'orca terminal create --json; cat old.log', ran: { result: { stdout: output } } })
