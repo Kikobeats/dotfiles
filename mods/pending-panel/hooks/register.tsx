@@ -2,10 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Pending } from '../types'
+import { tabsIn, treeOf } from './tree'
 
 const COMMAND = 'pending'
 const PANE = { id: 'pending', title: 'Pending' } as const
 const POLL_MS = 2000
+const TREE_POLL_MS = 10_000
+const ORCA_TIMEOUT_MS = 5000
 const EMPTY_TEXT = 'Nothing tracked in this chat yet.'
 const FAILED_EXIT_CODE = 1
 const TRANSCRIPT_HEAD_BYTES = 256 * 1024
@@ -17,6 +20,8 @@ const NO_TRANSCRIPT = { transcriptPath: '' } as const
 
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
+
+const tree = atom({ plugin: 'pending-panel', key: 'tree' } as const, '', { shape: 'tree-1' })
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -125,6 +130,20 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   return next
 }
 
+const syncTree = async ($: EngineInterface): Promise<void> => {
+  const self = await $.env.get('ORCA_TERMINAL_HANDLE')
+  const dir = await configDir($)
+  if (!self || !dir) return
+  const listed = await $.process.run(['orca', 'terminal', 'list', '--json'], { timeoutMs: ORCA_TIMEOUT_MS })
+  if (listed.exitCode !== 0) return
+  const tabs = tabsIn(listed.stdout)
+  const links = await Promise.all(
+    tabs.map(async ({ handle }) => [handle, (await $.fs.read(`${dir}/tabs/${handle}`).catch(() => '')).trim()] as const)
+  )
+  const next = treeOf(tabs, new Map(links), self)
+  if (next !== (await read($, tree))) await update($, tree, () => next)
+}
+
 type SyncQueue = {
   tail: Promise<unknown>
   isPollQueued: boolean
@@ -149,6 +168,7 @@ const poll = ($: EngineInterface, queue: SyncQueue): void => {
 export const register: Register = on => {
   const queue: SyncQueue = { tail: Promise.resolve(), isPollQueued: false, known: new Map() }
   let timer: Timer | null = null
+  let treeTimer: Timer | null = null
 
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: COMMAND, description: "Show this chat's pending list in a panel on the right" }).catch(() => {})
@@ -156,11 +176,15 @@ export const register: Register = on => {
       timer?.cancel()
       poll($, queue)
       timer = $.clock.every(POLL_MS, () => poll($, queue))
+      treeTimer?.cancel()
+      void syncTree($).catch(() => {})
+      treeTimer = $.clock.every(TREE_POLL_MS, () => void syncTree($).catch(() => {}))
     }
     return next(e)
   })
 
   on('command.run', { command: COMMAND }, async $ => {
+    await syncTree($).catch(() => {})
     const pending = await enqueue(queue, () => sync($, false, queue.known))
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
@@ -175,6 +199,9 @@ export const register: Register = on => {
     const { Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
     const isCurrentChat = pending.sessionId === (await $.session.id())
-    return isCurrentChat && hasContent(pending) ? <Markdown text={pending.text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const listText = isCurrentChat && hasContent(pending) ? pending.text : ''
+    const tabs = await read($, tree)
+    const text = [listText, tabs && `## Tabs\n\n\`\`\`text\n${tabs}\n\`\`\``].filter(Boolean).join('\n\n')
+    return text ? <Markdown text={text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
   })
 }

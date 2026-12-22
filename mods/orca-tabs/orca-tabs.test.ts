@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { COMMANDS } from './hooks/register'
+import { COMMANDS, launchedTabs } from './hooks/register'
 
 type Reply = { exitCode?: number; stdout?: string; stderr?: string }
 
@@ -99,5 +99,36 @@ describe('orca tabs', () => {
     const answer = await run($, 'review-claude')
     expect(answer.text).toMatch(/^review-claude: could not run: /)
     expect(answer.exitCode).toBe(1)
+  })
+})
+
+describe('the parent of a new tab', () => {
+  const SELF = 'term_00000000-0000-4000-8000-000000000001'
+  const CHILD = 'term_00000000-0000-4000-8000-000000000002'
+  const reply = JSON.stringify({ result: { outcome: { handle: CHILD } }, caller: SELF })
+
+  test('is this tab for every way orca opens one', () => {
+    for (const command of ['orca agent launch --agent claude', 'orca terminal create --json', 'orca worktree create --name x --agent claude']) {
+      expect(launchedTabs(command, reply, SELF)).toEqual([CHILD])
+    }
+  })
+
+  test('is not guessed from commands that list or read tabs', () => {
+    expect(launchedTabs('orca terminal list --json', reply, SELF)).toEqual([])
+    expect(launchedTabs('orca terminal create && orca terminal list', reply, SELF)).toEqual([])
+    expect(launchedTabs('git log', reply, SELF)).toEqual([])
+  })
+
+  test('is written after a launch from Bash', async ($, on) => {
+    const written: [string, string][] = []
+    const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: SELF }
+    on('env.get', (_, e) => ({ value: env[e.name] }))
+    on('fs.write', (_, e) => {
+      written.push([e.path, e.text])
+      return { value: undefined }
+    })
+    on('tool.call', () => ({ result: { stdout: reply, stderr: '' } }))
+    await $.tool.call({ tool: 'Bash', command: 'orca agent launch --agent claude --json' })
+    expect(written).toEqual([[`/c/tabs/${CHILD}`, SELF]])
   })
 })

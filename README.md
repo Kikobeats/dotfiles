@@ -389,6 +389,15 @@ one, or after you close it, run `/pending`. The command calls no model. Chats wi
 only questions, review sessions, sub-agents and headless runs keep no list. Lists
 are never deleted, so remove old ones by hand.
 
+Below the list, the panel draws this chat's tab family: the tab that started
+it, the tabs it started, and the other tabs of the workspace, with `← this chat`
+on the current one. Orca records no parent for a tab, so `mods/orca-tabs` writes
+one to `~/.claude/tabs/<child terminal handle>` when a tab is opened by
+`/fork-tab`, `/review-*`, or an `orca agent launch`, `orca terminal create|split`
+or `orca worktree create` run from Bash. Tabs opened before that, or by hand,
+show at the top level. The tree refreshes every 10 seconds and is left out when
+there is only one tab.
+
 `skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends and the session changed a pull request or issue after
 its list was last written (or has no list), Claude is told once to rewrite it

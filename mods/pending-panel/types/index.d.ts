@@ -8,6 +8,6 @@ export type Pending = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'pending-panel': { list: Shaped<Pending> }
+    'pending-panel': { list: Shaped<Pending>; tree: Shaped<string> }
   }
 }

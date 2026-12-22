@@ -12,6 +12,12 @@ type Answer = { ok: boolean; text: string }
 
 const SCRIPT_TIMEOUT_MS = 300_000
 const FAILED_EXIT_CODE = 1
+const LAUNCH = /\borca\s+(?:agent\s+launch|terminal\s+(?:create|split)|worktree\s+create)\b/
+const LISTING = /\borca\s+terminal\s+(?:list|show)\b/
+const HANDLE = /\bterm_[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/g
+
+export const launchedTabs = (command: string, stdout: string, self: string): string[] =>
+  LAUNCH.test(command) && !LISTING.test(command) ? [...new Set(stdout.match(HANDLE))].filter(handle => handle !== self) : []
 
 const reviewIn = (agent: string): OrcaCommand => ({
   name: `review-${agent}`,
@@ -57,6 +63,20 @@ export const register: Register = on => {
     await Promise.allSettled(COMMANDS.map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
     return next(e)
   })
+
+  on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || !LAUNCH.test(e.command)) return ran
+    try {
+      const self = await $.env.get('ORCA_TERMINAL_HANDLE')
+      const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || `${await $.env.get('HOME')}/.claude`
+      const { stdout } = ran.result as { stdout: string }
+      if (self) await Promise.all(launchedTabs(e.command, stdout, self).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+    } catch (error) {
+      $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
+    }
+    return ran
+  }).catch(($, e, next) => next(e))
 
   for (const command of COMMANDS) {
     on('command.run', { command: command.name }, async ($, e) => {
