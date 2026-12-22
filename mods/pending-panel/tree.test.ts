@@ -78,3 +78,59 @@ describe('the tab tree', () => {
     await ui.unmount()
   })
 })
+
+describe('the plan view', () => {
+  const PANE = {
+    plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
+    props: { title: 'Pending', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+  } as const
+
+  const host = (on: Parameters<Parameters<typeof test>[1]>[1], files: Map<string, string>) => {
+    mock.clock(on)
+    on('command.register', (_, e) => ({ value: { command: e.name } }))
+    on('session.id', () => ({ value: 's' }))
+    on('session.info', () => ({ value: { transcriptPath: '' } }))
+    on('env.get', (_, e) => ({ value: e.name === 'CLAUDE_CONFIG_DIR' ? '/c' : undefined }))
+    on('fs.stat', () => ({ deny: 'ENOENT' }))
+    on('fs.exists', (_, e) => ({ value: files.has(e.path) }))
+    on('fs.read', (_, e) => (files.has(e.path) ? { value: files.get(e.path) ?? '' } : { deny: 'ENOENT' }))
+    on('fs.write', (_, e) => {
+      files.set(e.path, e.text)
+      return { value: undefined }
+    })
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+  }
+
+  test('switches between the goal and a drafted plan', async ($, on) => {
+    host(on, new Map([['/c/plans/s-drafts/plan-for-review.md', '# Ship it']]))
+    await $.command.run({ command: 'pending', args: '' })
+    const ui = await $.ui.mount(PANE)
+    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
+    await ui.press({ key: 'plan' })
+    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeDefined()
+    await ui.press({ key: 'goal' })
+    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test('keeps the plan approved in plan mode, over an older draft', async ($, on) => {
+    const files = new Map([['/c/plans/s-drafts/plan-for-review.md', '# Draft']])
+    host(on, files)
+    on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
+    await $.command.run({ command: 'pending', args: '' })
+    await $.tool.call({ tool: 'ExitPlanMode' })
+    expect(files.get('/c/pending/s.plan.md')).toBe('# Approved')
+    const ui = await $.ui.mount(PANE)
+    await ui.press({ key: 'plan' })
+    expect(await ui.find({ type: 'Markdown', text: /Approved/ })).toBeDefined()
+    await ui.unmount()
+  })
+
+  test('shows no switcher without a plan', async ($, on) => {
+    host(on, new Map())
+    await $.command.run({ command: 'pending', args: '' })
+    const ui = await $.ui.mount(PANE)
+    expect(await ui.find({ type: 'Button' })).toBeUndefined()
+    await ui.unmount()
+  })
+})

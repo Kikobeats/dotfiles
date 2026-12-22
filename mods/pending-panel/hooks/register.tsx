@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Pending, TabRow } from '../types'
+import type { Pending, Plan, TabRow, View } from '../types'
 import { linkedTitle, reviewUrlsIn, tabsIn, treeOf } from './tree'
 
 const COMMAND = 'pending'
@@ -23,6 +23,15 @@ const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { 
 
 const NO_ROWS: readonly TabRow[] = []
 const tree = atom({ plugin: 'pending-panel', key: 'tree' } as const, NO_ROWS, { shape: 'tree-2' })
+
+const NO_PLAN: Plan = { sessionId: '', text: '' }
+const plan = atom({ plugin: 'pending-panel', key: 'plan' } as const, NO_PLAN, { shape: 'plan-1' })
+const view = atom({ plugin: 'pending-panel', key: 'view' } as const, 'goal' as View)
+
+const VIEWS: readonly { id: View; label: string }[] = [
+  { id: 'goal', label: 'Goal' },
+  { id: 'plan', label: 'Plan' }
+]
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -158,6 +167,27 @@ const syncTree = async ($: EngineInterface): Promise<void> => {
   if (JSON.stringify(next) !== JSON.stringify(await read($, tree))) await update($, tree, () => next)
 }
 
+const planPaths = (dir: string, sessionId: string): string[] => [
+  `${dir}/pending/${sessionId}.plan.md`,
+  `${dir}/plans/${sessionId}-drafts/plan-for-review.md`
+]
+
+const readPlan = async ($: EngineInterface, paths: readonly string[]): Promise<string> => {
+  for (const path of paths) {
+    if (await $.fs.exists(path).catch(() => false)) return (await $.fs.read(path).catch(() => '')).trim()
+  }
+  return ''
+}
+
+const syncPlan = async ($: EngineInterface): Promise<void> => {
+  const sessionId = (await read($, list)).sessionId
+  const dir = await configDir($)
+  if (!sessionId || !dir) return
+  const next: Plan = { sessionId, text: await readPlan($, planPaths(dir, sessionId)) }
+  const shown = await read($, plan)
+  if (next.text !== shown.text || (next.text && next.sessionId !== shown.sessionId)) await update($, plan, () => next)
+}
+
 type SyncQueue = {
   tail: Promise<unknown>
   isPollQueued: boolean
@@ -191,15 +221,36 @@ export const register: Register = on => {
       poll($, queue)
       timer = $.clock.every(POLL_MS, () => poll($, queue))
       treeTimer?.cancel()
-      void syncTree($).catch(() => {})
-      treeTimer = $.clock.every(TREE_POLL_MS, () => void syncTree($).catch(() => {}))
+      const refresh = (): void => {
+        void syncTree($).catch(() => {})
+        void enqueue(queue, () => syncPlan($)).catch(() => {})
+      }
+      refresh()
+      treeTimer = $.clock.every(TREE_POLL_MS, refresh)
     }
     return next(e)
   })
 
+  on('tool.call', { tool: 'ExitPlanMode' }, async ($, e, next) => {
+    const ran = await next(e)
+    if (ran.deny !== undefined || ran.isError) return ran
+    try {
+      const approved = (ran.result as { plan?: string | null }).plan
+      const dir = await configDir($)
+      if (approved && dir) {
+        await $.fs.write(`${dir}/pending/${await $.session.id()}.plan.md`, approved)
+        await syncPlan($)
+      }
+    } catch (error) {
+      $.ui.status(`pending-panel: could not keep the plan: ${error}`)
+    }
+    return ran
+  }).catch(($, e, next) => next(e))
+
   on('command.run', { command: COMMAND }, async $ => {
     await syncTree($).catch(() => {})
     const pending = await enqueue(queue, () => sync($, false, queue.known))
+    await syncPlan($).catch(() => {})
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
     return { text: hasContent(pending) ? 'Pending panel opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
@@ -215,9 +266,28 @@ export const register: Register = on => {
     const isCurrentChat = pending.sessionId === (await $.session.id())
     const listText = isCurrentChat && hasContent(pending) ? pending.text : ''
     const rows = await read($, tree)
-    if (!listText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
+    const followed = await read($, plan)
+    const planText = followed.sessionId === (await $.session.id()) ? followed.text : ''
+    if (!listText && !planText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
+    const shown = planText ? await read($, view) : 'goal'
+    const switcher = planText && (
+      <Box flexDirection="row">
+        {VIEWS.map(({ id, label }) =>
+          id === shown ? <Text bold inverse>[ {label} ]</Text> : <Button key={id} plain label={`[ ${label} ]`} onPress={() => update($, view, () => id)} />
+        )}
+      </Box>
+    )
+    if (shown === 'plan') {
+      return (
+        <Box flexDirection="column">
+          {switcher}
+          <Markdown text={planText} />
+        </Box>
+      )
+    }
     return (
       <Box flexDirection="column">
+        {switcher}
         {listText && <Markdown text={listText} />}
         {rows.length > 0 && <Text bold>Tabs</Text>}
         {rows.map(({ handle, lead, title, isSelf, url }) => {
