@@ -175,6 +175,7 @@ describe('the parent of a new tab', () => {
     expect(launchedTabs(answer({ terminal: { handle: 'term_/../../x' } }), new Set())).toEqual([])
     expect(launchedTabs(answer({ terminal: { handle: 'x/term_1' } }), new Set())).toEqual([])
     expect(launchedTabs('{\n  nope\n}\nnull', new Set())).toEqual([])
+    expect(launchedTabs(`log: ${JSON.stringify({ result: { terminal: { handle: CHILD } } })}`, new Set())).toEqual([])
     expect(launchedTabs('', new Set())).toEqual([])
   })
 
