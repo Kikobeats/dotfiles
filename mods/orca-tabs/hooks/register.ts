@@ -20,13 +20,10 @@ const LIST_TIMEOUT_MS = 5000
 export const launchedTabs = (output: string, existing: ReadonlySet<string>): string[] =>
   [...new Set(output.match(HANDLE))].filter(handle => !existing.has(handle))
 
-const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string> | null> => {
-  try {
-    const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })
-    return exitCode === 0 && JSON.parse(stdout).ok ? new Set(stdout.match(HANDLE)) : null
-  } catch {
-    return null
-  }
+const openTabs = async ($: EngineInterface): Promise<ReadonlySet<string>> => {
+  const { exitCode, stdout } = await $.process.run(LIST_TABS, { timeoutMs: LIST_TIMEOUT_MS })
+  if (exitCode !== 0 || !JSON.parse(stdout).ok) throw new Error('orca did not list the open tabs')
+  return new Set(stdout.match(HANDLE))
 }
 
 const reviewIn = (agent: string): OrcaCommand => ({
@@ -80,12 +77,12 @@ export const register: Register = on => {
     const home = await $.env.get('HOME')
     const dir = (await $.env.get('CLAUDE_CONFIG_DIR')) || (home && `${home}/.claude`)
     if (!self || !dir) return next(e)
-    const existing = await openTabs($)
+    const listing = openTabs($)
+    await listing.catch(() => {})
     const ran = await next(e)
     try {
-      if (!existing) throw new Error('orca did not list the open tabs')
       const output = (ran.result as { stdout?: string } | undefined)?.stdout ?? ran.text ?? ''
-      await Promise.all(launchedTabs(output, existing).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
+      await Promise.all(launchedTabs(output, await listing).map(child => $.fs.write(`${dir}/tabs/${child}`, self)))
     } catch (error) {
       $.ui.status(`orca-tabs: could not record the new tab's parent: ${error}`)
     }
