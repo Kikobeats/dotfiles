@@ -55,9 +55,8 @@ const itemNaming = (file, section, name) =>
   (file.split(new RegExp(`^## ${section}[^\\S\\n]*\\n`, 'm'))[1] ?? '')
     .split(/^## /m)[0]
     .split(/^(?=- )/m)
-    .find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name))
-    ?.replace(/\s+/g, ' ')
-    .trim() ?? ''
+    .map(item => item.replace(/\s+/g, ' ').trim())
+    .find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name)) ?? ''
 
 const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 

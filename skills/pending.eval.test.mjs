@@ -99,6 +99,12 @@ test('the eval fails a link wrapped onto its own line with only its duration', t
   assert.ok(stdout.includes('not true that it puts no link on a line of its own\n'), stdout)
 })
 
+test('an item whose bold name wraps onto a second line is still found', t => {
+  const file = WRITTEN.replace('**Approve the [api#15]', '**Approve the\n  [api#15]')
+  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  assert.equal(status, 0, stdout)
+})
+
 for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
   test(`the eval fails a written file unless it ${check}`, t => {
     assert.ok(WRITTEN.includes(right))
