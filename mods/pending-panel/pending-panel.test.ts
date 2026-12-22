@@ -38,7 +38,7 @@ const PANE = {
   component: 'Pane',
   requestId: 'pending',
   props: {
-    title: 'Pending',
+    title: 'Mission control',
     isFocused: false,
     bodyColumns: 60,
     placement: 'dock',
@@ -130,14 +130,14 @@ const shows = async ($: Engine, words: RegExp) => {
 }
 
 describe('the panel', () => {
-  test('registers /pending and forwards session.start', async ($, on) => {
+  test('registers /mission-control and forwards session.start', async ($, on) => {
     const host = hostOf(on)
     const started = await start($)
     expect(started).toEqual({ cwd: '/repo' })
-    expect(host.registered).toEqual(['pending'])
+    expect(host.registered).toEqual(['mission-control'])
   })
 
-  test('still polls and opens when /pending is already taken by another command', async ($, on) => {
+  test('still polls and opens when /mission-control is already taken by another command', async ($, on) => {
     const host = hostOf(on)
     host.denyRegister = 'taken'
     host.save(fileOf(CHAT), '# Taken')
@@ -385,7 +385,7 @@ describe('the panel', () => {
     expect(host.stats - before).toBe(1)
   })
 
-  test('coalesces overlapping polls and prevents a slow poll from overwriting a newer /pending sync', async ($, on) => {
+  test('coalesces overlapping polls and prevents a slow poll from overwriting a newer /mission-control sync', async ($, on) => {
     const host = hostOf(on)
     await start($)
     await host.clock.advance(0)
@@ -411,11 +411,11 @@ describe('the panel', () => {
     expect(host.stats).toBe(statsAtFirstTick)
 
     host.save(fileOf(CHAT), 'v2')
-    const commandPromise = $.command.run({ command: 'pending', args: '' })
+    const commandPromise = $.command.run({ command: 'mission-control', args: '' })
     releaseFirstRead()
     const answer = await commandPromise
 
-    expect(answer.text).toBe('Pending panel opened.')
+    expect(answer.text).toBe('Mission control opened.')
     expect(await shows($, /v2/)).toBe(true)
     expect(host.stats - statsAtFirstTick).toBe(2)
   })
@@ -485,7 +485,7 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
   })
 
-  test('/pending records the open, so a reload that cannot tell the tab apart keeps it closed', async ($, on) => {
+  test('/mission-control records the open, so a reload that cannot tell the tab apart keeps it closed', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     const written: string[] = []
     on('state.set', (_, e, next) => {
@@ -496,7 +496,7 @@ describe('in a review tab', () => {
     await start($)
     await host.clock.advance(POLL_MS)
     written.length = 0
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     expect(written.some(entry => entry.includes(`"openedSessions":["${CHAT}"]`))).toBe(true)
   })
 
@@ -521,13 +521,13 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('still opens when Kiko asks with /pending', async ($, on) => {
+  test('still opens when Kiko asks with /mission-control', async ($, on) => {
     const host = withTranscript(on, reviewTranscript())
     host.save(fileOf(CHAT), '# loop-review r#7')
     await start($)
     await host.clock.advance(POLL_MS)
-    const answer = await $.command.run({ command: 'pending', args: '' })
-    expect(answer.text).toBe('Pending panel opened.')
+    const answer = await $.command.run({ command: 'mission-control', args: '' })
+    expect(answer.text).toBe('Mission control opened.')
     expect(host.opened).toBe(1)
     expect(await shows($, /loop-review r#7/)).toBe(true)
   })
@@ -609,7 +609,7 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(0)
     expect(stateWrites).toBe(1)
 
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     sessionIds = 0
     await host.clock.advance(POLL_MS * 3)
     expect(sessionIds).toBe(3)
@@ -658,13 +658,13 @@ describe('in a review tab', () => {
     expect(host.opened).toBe(1)
   })
 
-  test('does not open again by itself after /pending opened it before the chat was decided', async ($, on) => {
+  test('does not open again by itself after /mission-control opened it before the chat was decided', async ($, on) => {
     const host = withTranscript(on, SNAPSHOT + userLine('ship the panel'))
     host.transcriptPath = FOREIGN_TRANSCRIPT
     host.save(fileOf(CHAT), '# early')
     await start($)
     await host.clock.advance(POLL_MS)
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     expect(host.opened).toBe(1)
 
     host.transcriptPath = TRANSCRIPT
@@ -886,14 +886,14 @@ describe('in a review tab', () => {
   })
 })
 
-describe('/pending', () => {
+describe('/mission-control', () => {
   test('reopens the panel once on the latest list without calling the model', async ($, on) => {
     const host = hostOf(on)
     await start($)
     await host.clock.advance(0)
     host.save(fileOf(CHAT), 'fresh')
-    const answer = await $.command.run({ command: 'pending', args: '' })
-    expect(answer.text).toBe('Pending panel opened.')
+    const answer = await $.command.run({ command: 'mission-control', args: '' })
+    expect(answer.text).toBe('Mission control opened.')
     expect(answer.isTextDisplayOnly).toBe(true)
     expect(answer.context ?? []).toEqual([])
     expect(host.opened).toBe(1)
@@ -908,13 +908,13 @@ describe('/pending', () => {
   test('says so when nothing is tracked or the file is whitespace', async ($, on) => {
     const host = hostOf(on)
     await start($)
-    const empty = await $.command.run({ command: 'pending', args: '' })
+    const empty = await $.command.run({ command: 'mission-control', args: '' })
     expect(empty.text).toMatch(EMPTY)
     expect(empty.isTextDisplayOnly).toBe(true)
     expect(host.opened).toBe(1)
 
     host.save(fileOf(CHAT), '  \n ')
-    const blank = await $.command.run({ command: 'pending', args: '' })
+    const blank = await $.command.run({ command: 'mission-control', args: '' })
     expect(blank.text).toMatch(EMPTY)
     expect(blank.isTextDisplayOnly).toBe(true)
   })
@@ -924,7 +924,7 @@ describe('/pending', () => {
     host.openReply = { isPlaced: false, reason: 'no-surface: no surface attached' }
     host.save(fileOf(CHAT), 'ready')
     await start($)
-    const answer = await $.command.run({ command: 'pending', args: '' })
+    const answer = await $.command.run({ command: 'mission-control', args: '' })
     expect(answer.text).toBe('no-surface: no surface attached')
     expect(answer.isTextDisplayOnly).toBe(true)
   })
@@ -933,8 +933,8 @@ describe('/pending', () => {
     const host = hostOf(on)
     host.openReply = { deny: 'pane owned by another plugin' }
     await start($)
-    const answer = await $.command.run({ command: 'pending', args: '' })
-    expect(answer.text).toMatch(/^pending: .*pane owned by another plugin/)
+    const answer = await $.command.run({ command: 'mission-control', args: '' })
+    expect(answer.text).toMatch(/^mission-control: .*pane owned by another plugin/)
     expect(answer.isTextDisplayOnly).toBe(true)
     expect(answer.exitCode).toBe(1)
   })

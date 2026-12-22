@@ -369,7 +369,7 @@ and Codex no longer have `/open-pr`. Run `claude plugin test mods/open-pr`,
 `cd skills && node --test mods.test.mjs linked-skills.test.mjs pstack.test.mjs`
 to verify.
 
-## Pending panel
+## Mission control
 
 Each Claude Code chat keeps a short list of what needs you, what is in progress,
 what is not started and what is done, in a panel on the right. Two parts make it:
@@ -380,12 +380,12 @@ what is not started and what is done, in a panel on the right. Two parts make it
   opens the panel when the list first appears, and redraws it after each change.
   A resumed chat opens with its list. It does not open by itself in a review
   tab, a chat whose first prompt is `/microlink-loop-review` or `/loop-review`,
-  even when that tab writes a list; `/pending` still shows it there. It looks for
+  even when that tab writes a list; `/mission-control` still shows it there. It looks for
   that prompt in the first 256 KB of the transcript, and opens as usual when the
   transcript cannot be read or holds no prompt there.
 
 The panel opens by itself in a terminal at least 144 columns wide. In a narrower
-one, or after you close it, run `/pending`. The command calls no model. Chats with
+one, or after you close it, run `/mission-control`. The command calls no model. Chats with
 only questions, review sessions, sub-agents and headless runs keep no list. Lists
 are never deleted, so remove old ones by hand.
 

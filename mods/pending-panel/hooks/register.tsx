@@ -4,8 +4,8 @@ import type { EngineInterface, Register, Timer } from 'claude-code'
 import type { Pending, Plan, TabRow, View } from '../types'
 import { linkedTitle, reviewUrlsIn, tabsIn, treeOf } from './tree'
 
-const COMMAND = 'pending'
-const PANE = { id: 'pending', title: 'Pending' } as const
+const COMMAND = 'mission-control'
+const PANE = { id: 'pending', title: 'Mission control' } as const
 const POLL_MS = 2000
 const TREE_POLL_MS = 10_000
 const ORCA_TIMEOUT_MS = 5000
@@ -255,7 +255,7 @@ export const register: Register = on => {
     await syncPlan($).catch(() => {})
     const opened = await $.ui.open(PANE)
     if (!opened.isPlaced) return { text: opened.reason, isTextDisplayOnly: true as const }
-    return { text: hasContent(pending) ? 'Pending panel opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
+    return { text: hasContent(pending) ? 'Mission control opened.' : EMPTY_TEXT, isTextDisplayOnly: true as const }
   }).catch((_, __, next) => ({
     text: `${COMMAND}: ${next.error.message ?? next.error.kind}`,
     isTextDisplayOnly: true as const,

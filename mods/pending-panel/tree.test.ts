@@ -71,10 +71,10 @@ describe('the tab tree', () => {
       return { value: { exitCode: 0, stdout: JSON.stringify({ result: { terminals: [tab('a', 'main'), tab('b', 'rev: r#1')] } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     })
     on('ui.open', () => ({ value: { isPlaced: true } }))
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     const ui = await $.ui.mount({
       plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
-      props: { title: 'Pending', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+      props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
     })
     expect((await ui.find({ type: 'Link' }))?.props).toMatchObject({ href: 'https://github.com/o/r/pull/1', label: 'r#1' })
     expect(await ui.find({ type: 'Button', text: /r#1/ })).toBeUndefined()
@@ -88,7 +88,7 @@ describe('the tab tree', () => {
 describe('the plan view', () => {
   const PANE = {
     plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
-    props: { title: 'Pending', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
+    props: { title: 'Mission control', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
   } as const
 
   const host = (on: Parameters<Parameters<typeof test>[1]>[1], files: Map<string, string>) => {
@@ -109,7 +109,7 @@ describe('the plan view', () => {
 
   test('switches between the goal and a drafted plan', async ($, on) => {
     host(on, new Map([['/c/plans/s-drafts/plan-for-review.md', '# Ship it']]))
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     const ui = await $.ui.mount(PANE)
     expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
     await ui.press({ key: 'plan' })
@@ -123,7 +123,7 @@ describe('the plan view', () => {
     const files = new Map([['/c/plans/s-drafts/plan-for-review.md', '# Draft']])
     host(on, files)
     on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     await $.tool.call({ tool: 'ExitPlanMode' })
     expect(files.get('/c/pending/s.plan.md')).toBe('# Approved')
     const ui = await $.ui.mount(PANE)
@@ -134,7 +134,7 @@ describe('the plan view', () => {
 
   test('shows no switcher without a plan', async ($, on) => {
     host(on, new Map())
-    await $.command.run({ command: 'pending', args: '' })
+    await $.command.run({ command: 'mission-control', args: '' })
     const ui = await $.ui.mount(PANE)
     expect(await ui.find({ type: 'Button' })).toBeUndefined()
     await ui.unmount()

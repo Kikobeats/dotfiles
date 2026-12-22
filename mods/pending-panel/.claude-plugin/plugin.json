@@ -1,7 +1,7 @@
 {
   "name": "pending-panel",
   "version": "0.1.0",
-  "description": "Shows this chat's list of what is done and what is left in a panel on the right. /pending reopens it.",
+  "description": "Shows this chat's list of what is done and what is left in a panel on the right. /mission-control reopens it.",
   "author": {
     "name": "Kiko Beats"
   },
