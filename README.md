@@ -45,23 +45,35 @@ the tree, since removing it loses nothing. Cached
 clones (`_clone`) are kept for the next review. Run
 `./test/loop-review-prune.sh` to verify.
 
-## Orphaned test cleanup
+## Orphaned process cleanup
 
 When a test runner dies before its workers (an agent's 2-minute command
 timeout, a closed terminal, a `SIGKILL`), the workers are reparented to
 launchd and run until reboot. One stuck in a busy loop burns a full core for
 hours. `node --test` sets no timeout by default, so nothing stops it.
 
-A launch agent runs `reap-orphan-tests` every 5 minutes. It kills a process
+A launch agent runs `reap-orphan-tests` every 5 minutes. It kills a test process
 only when its parent is launchd, it has run for 30 minutes or more, and it is
 a `node --test` worker, an ava, jest or vitest (tinypool) worker, or a Chrome
 for Testing left by puppeteer. Daemons and test runs whose runner is still
-alive are left alone. Each kill gets `SIGTERM`, then `SIGKILL` after 5
+alive are left alone.
+
+It also kills any process, whatever it runs, when its parent is launchd, it has
+run for 2 hours or more, and its working directory is inside
+`/private/tmp/claude-<uid>`, where coding agents keep throwaway files. That
+catches a test runner stranded by an ad-hoc script, which is not a worker. A
+server or a detached job (`nohup`) you leave running from there on purpose is
+killed too.
+
+The folder is read again before each signal, so a scratch process that left it
+is spared and logged as `spared`; one that leaves between that read and the
+signal is not. Each kill gets `SIGTERM`, then `SIGKILL` after 5
 seconds, and a line in `~/Library/Logs/reap-orphan-tests.log`.
 
 ```bash
 reap-orphan-tests --dry-run                  # list what would be killed now
-reap-orphan-tests --older-than 10            # kill orphans older than 10 minutes
+reap-orphan-tests --older-than 10            # kill orphaned tests older than 10 minutes
+reap-orphan-tests --scratch-older-than 30    # kill orphaned scratch processes older than 30 minutes
 tail -f ~/Library/Logs/reap-orphan-tests.log # what the agent killed
 ```
 

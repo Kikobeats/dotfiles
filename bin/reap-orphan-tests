@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
+unset CDPATH
+PATH="$PATH:/usr/sbin"
 
 DEFAULT_OLDER_THAN_MINUTES=30
+DEFAULT_SCRATCH_OLDER_THAN_MINUTES=120
 GRACE_SECONDS=5
+MAX_LINK_HOPS=32
 SECONDS_PER_MINUTE=60
 LOG_MAX_LINES=5000
 LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
@@ -49,28 +53,38 @@ AWK_SECONDS='
 export REAP_SCOPE="${REAP_ORPHAN_TESTS_SCOPE:-}"
 REAP_UID="$(id -u)"
 export REAP_UID
+SCRATCH_ROOT="${REAP_ORPHAN_TESTS_SCRATCH_ROOT:-/private/tmp/claude-$REAP_UID}"
 
 usage() {
   cat <<EOF
-Usage: reap-orphan-tests [--dry-run] [--older-than MINUTES]
+Usage: reap-orphan-tests [--dry-run] [--older-than MINUTES] [--scratch-older-than MINUTES]
 
-Kills test processes whose runner is gone. When a test runner dies before its
-workers (an agent's command timeout, a closed terminal, a SIGKILL), the workers
-are reparented to launchd and keep running forever. A worker stuck in a busy
-loop then burns a full core until reboot.
+Kills test processes and agent scratch processes whose parent is gone. When a
+test runner dies before its workers (an agent's command timeout, a closed
+terminal, a SIGKILL), the workers are reparented to launchd and keep running
+forever. A worker stuck in a busy loop then burns a full core until reboot.
 
-A process is reaped only when all of these hold:
+A test process is reaped only when all of these hold:
   - it belongs to you and its parent is launchd (pid 1), so no runner waits on it
   - it has run for at least --older-than minutes (default $DEFAULT_OLDER_THAN_MINUTES)
   - node runs it as a node --test worker, or its script is an ava, jest or
     vitest worker, or it is a Chrome for Testing started with remote
     debugging (puppeteer)
 
-It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. Each kill is appended to
+Any other process, whatever it runs, is reaped only when all of these hold:
+  - it belongs to you and its parent is launchd (pid 1)
+  - it has run for at least --scratch-older-than minutes (default $DEFAULT_SCRATCH_OLDER_THAN_MINUTES)
+  - its working directory is inside $SCRATCH_ROOT, where coding agents keep
+    throwaway files
+
+It gets SIGTERM, then SIGKILL after ${GRACE_SECONDS}s. A scratch process that left
+that folder is not signalled. Each kill is appended to
 $LOG
 
   -n, --dry-run            print what would be killed, kill nothing
-  -o, --older-than MINUTES minimum age, default $DEFAULT_OLDER_THAN_MINUTES
+  -o, --older-than MINUTES minimum age of a test process, default $DEFAULT_OLDER_THAN_MINUTES
+  -s, --scratch-older-than MINUTES
+                           minimum age of a scratch process, default $DEFAULT_SCRATCH_OLDER_THAN_MINUTES
   -h, --help               show this help
 EOF
 }
@@ -81,10 +95,53 @@ orphans() {
       command = $0
       sub(/^[[:space:]]*[0-9]+[[:space:]]+[0-9]+[[:space:]]+[0-9]+[[:space:]]+[^[:space:]]+[[:space:]]+/, "", command)
       age = seconds($4)
-      scope = ENVIRON["REAP_SCOPE"]
-      if (age >= min_age && command ~ /node|Google Chrome for Testing/ && (scope == "" || index(command, scope)))
+      if (age >= min_age)
         printf "%s\t%s\t%s\n", $2, age, command
     }'
+}
+
+test_candidates() {
+  orphans "$1" | awk -F '\t' '
+    { scope = ENVIRON["REAP_SCOPE"] }
+    $3 ~ /node|Google Chrome for Testing/ && (scope == "" || index($3, scope))'
+}
+
+physical_scratch_root() {
+  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) && return 0
+  local root="${SCRATCH_ROOT%/}" target parent hops=0
+  [[ $root == */* ]] || root="./$root"
+  while [ -L "$root" ]; do
+    [ "$hops" -lt "$MAX_LINK_HOPS" ] || return 1
+    hops=$((hops + 1))
+    target="$(readlink "$root")"
+    [[ $target == /* ]] || target="${root%/*}/$target"
+    root="${target%/}"
+  done
+  parent="$(cd "${root%/*}" 2>/dev/null && pwd -P)" || return 1
+  echo "$parent/${root##*/}"
+}
+
+cwds_in_scratch() {
+  local root
+  root="$(physical_scratch_root)" || return 0
+  { lsof -w -a -d cwd -F pn -p "$1" 2>/dev/null || true; } |
+    REAP_ROOT="$root/" awk '
+      /^p/ { pid = substr($0, 2) }
+      /^n/ && index(substr($0, 2), ENVIRON["REAP_ROOT"]) == 1 { printf "%s\t%s\n", pid, substr($0, 2) }'
+}
+
+scratch_candidates() {
+  local listed
+  listed="$(orphans "$1")"
+  [ -n "$listed" ] || return 0
+  awk -F '\t' '
+    { scope = ENVIRON["REAP_SCOPE"] }
+    NR == FNR { cwd[$1] = $2; next }
+    $1 in cwd && (scope == "" || index($3, scope) || index(cwd[$1], scope)) {
+      sub(/^[^\t]*\t[^\t]*\t/, "&scratch\t")
+      print
+    }
+  ' <(cwds_in_scratch "$(cut -f1 <<<"$listed" | paste -sd, -)") <(echo "$listed")
 }
 
 is_path_of() {
@@ -150,6 +207,11 @@ is_same_orphan() {
       END { exit !(ppid == 1 && age >= min_age && command == ENVIRON["REAP_EXPECTED_COMMAND"]) }'
 }
 
+may_signal() {
+  [ "$4" = test ] || [ -n "$(cwds_in_scratch "$1")" ] || return 1
+  is_same_orphan "$1" "$2" "$3"
+}
+
 human_age() {
   local seconds="$1"
   if [ "$seconds" -ge 3600 ]; then
@@ -159,9 +221,9 @@ human_age() {
   fi
 }
 
-log_kill() {
+log_event() {
   local line
-  line="$(date '+%Y-%m-%dT%H:%M:%S%z') killed pid $1 after $(human_age "$2"): ${3:0:200}"
+  line="$(date '+%Y-%m-%dT%H:%M:%S%z') $1 pid $2 after $(human_age "$3"): ${4:0:200}"
   echo "$line"
   { mkdir -p "$(dirname "$LOG")" && echo "$line" >>"$LOG"; } 2>/dev/null ||
     echo "reap-orphan-tests: cannot write $LOG" >&2
@@ -176,6 +238,7 @@ trim_log() {
 
 main() {
   local dry_run=false older_than="$DEFAULT_OLDER_THAN_MINUTES"
+  local scratch_older_than="$DEFAULT_SCRATCH_OLDER_THAN_MINUTES"
   while [ $# -gt 0 ]; do
     case "$1" in
       -n | --dry-run) dry_run=true ;;
@@ -184,29 +247,42 @@ main() {
         older_than="$2"
         shift
         ;;
+      -s | --scratch-older-than)
+        [[ "${2:-}" =~ ^[0-9]+$ ]] || { usage >&2; return 2; }
+        scratch_older_than="$2"
+        shift
+        ;;
       -h | --help) usage; return 0 ;;
       *) usage >&2; return 2 ;;
     esac
     shift
   done
 
-  local found pid age command
-  found="$(orphans $((10#$older_than * SECONDS_PER_MINUTE)))"
+  local found pid age rule command
+  found="$(
+    {
+      test_candidates $((10#$older_than * SECONDS_PER_MINUTE)) |
+        while IFS=$'\t' read -r pid age command; do
+          if is_test_process "$command"; then printf '%s\t%s\ttest\t%s\n' "$pid" "$age" "$command"; fi
+        done
+      scratch_candidates $((10#$scratch_older_than * SECONDS_PER_MINUTE))
+    } | awk -F '\t' '!seen[$1]++'
+  )"
   [ -n "$found" ] || return 0
 
-  local -a pids=() ages=() commands=()
-  while IFS=$'\t' read -r pid age command; do
-    is_test_process "$command" || continue
+  local -a pids=() ages=() commands=() rules=()
+  while IFS=$'\t' read -r pid age rule command; do
     if $dry_run; then
       echo "would kill pid $pid after $(human_age "$age"): ${command:0:200}"
       continue
     fi
-    is_same_orphan "$pid" "$command" "$age" || continue
+    may_signal "$pid" "$command" "$age" "$rule" || continue
     kill -TERM "$pid" 2>/dev/null || continue
     pids+=("$pid")
     ages+=("$age")
     commands+=("$command")
-    log_kill "$pid" "$age" "$command"
+    rules+=("$rule")
+    log_event killed "$pid" "$age" "$command"
   done <<<"$found"
 
   [ "${#pids[@]}" -gt 0 ] || return 0
@@ -221,7 +297,11 @@ main() {
     waited=$((waited + 1))
   done
   for i in "${!pids[@]}"; do
-    is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
+    if may_signal "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" "${rules[$i]}"; then
+      kill -KILL "${pids[$i]}" 2>/dev/null || true
+    elif is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}"; then
+      log_event spared "${pids[$i]}" "${ages[$i]}" "${commands[$i]}"
+    fi
   done
 }
 

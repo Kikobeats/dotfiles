@@ -5,8 +5,12 @@ reap="$(cd "$(dirname "$0")/../bin" && pwd)/reap-orphan-tests"
 sandbox="$(cd "$(mktemp -d)" && pwd -P)"
 export REAP_ORPHAN_TESTS_SCOPE="$sandbox/"
 export REAP_ORPHAN_TESTS_LOG="$sandbox/reap.log"
+export REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch"
+
+sleepers=""
 
 cleanup() {
+  kill -9 $sleepers 2>/dev/null || true
   pkill -9 -f "$sandbox/" 2>/dev/null || true
   rm -rf "$sandbox"
 }
@@ -147,6 +151,7 @@ check "an orphaned node process that is not a test worker is kept" alive "$daemo
 check "a test worker whose runner is alive is kept" alive "$attached"
 check "each kill is logged with its pid" eval 'log_has "killed pid $worker " && log_has "killed pid $chrome "'
 check "each kill is printed" output_has "killed pid $ava_worker "
+check "a process that exits on SIGTERM is not logged as spared" eval '! log_has "spared pid $ava_worker "'
 check "the kept processes are not logged" eval '! log_has "pid $daemon " && ! log_has "pid $attached "'
 
 kill "$attached" "$daemon" "$opened_chrome" 2>/dev/null || true
@@ -243,6 +248,195 @@ check "an unwritable log still escalates to SIGKILL" dead "$nolog_stubborn"
 check "an unwritable log still reaps later candidates" dead "$nolog_worker"
 check "an unwritable log is reported" grep -qF "cannot write /dev/null/reap.log" "$sandbox/stderr"
 check "an unwritable log does not fail the run" [ "$status" -eq 0 ]
+
+scratch="$sandbox/scratch/session/mut/core0"
+sibling="$sandbox/scratch-sibling"
+mkdir -p "$scratch" "$sibling"
+idle_script "$scratch/node_modules/vitest/vitest.mjs"
+idle_script "$scratch/node_modules/vitest/dist/workers/forks.js"
+
+runner_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/vitest.mjs" run)"
+shell_in_scratch="$(cd "$scratch" && orphan sleep 300)"
+sleepers="$shell_in_scratch"
+worker_in_scratch="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
+next_to_scratch="$(cd "$sibling" && orphan sleep 300)"
+sleepers="$sleepers $next_to_scratch"
+cd "$scratch"
+sleep 300 &
+attached_in_scratch=$!
+sleepers="$sleepers $attached_in_scratch"
+cd - >/dev/null
+sleep 1
+
+/bin/bash "$reap" >"$sandbox/output"
+check "scratch processes younger than 2 hours are kept by default" eval 'alive "$runner_in_scratch" && alive "$shell_in_scratch"'
+
+/bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a dry run names an orphaned test runner in the scratch root" output_has "would kill pid $runner_in_scratch "
+check "a dry run names an orphan that is not node in the scratch root" output_has "would kill pid $shell_in_scratch "
+check "a dry run keeps a sibling folder that shares the root's prefix" eval '! output_has "pid $next_to_scratch "'
+check "a dry run keeps a scratch process whose parent is alive" eval '! output_has "pid $attached_in_scratch "'
+/bin/bash "$reap" --dry-run --older-than 0 --scratch-older-than 0 >"$sandbox/output"
+check "a process that is both a test worker and in scratch is listed once" [ "$(grep -c "would kill pid $worker_in_scratch " "$sandbox/output")" -eq 1 ]
+check "a dry run kills no scratch process" eval 'alive "$runner_in_scratch" && alive "$shell_in_scratch"'
+
+PATH=/bin:/usr/bin /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "scratch processes are found when lsof's folder is not in PATH" output_has "would kill pid $shell_in_scratch "
+
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/missing" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
+check "a missing scratch root reaps nothing" eval 'alive "$shell_in_scratch" && [ ! -s "$sandbox/output" ]'
+
+gone_root="$sandbox/gone-root"
+mkdir -p "$gone_root/session"
+left_behind="$(cd "$gone_root/session" && orphan sleep 300)"
+sleepers="$sleepers $left_behind"
+rm -r "$gone_root"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a process left in a deleted scratch root is still found" output_has "would kill pid $left_behind "
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root/" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a trailing slash on a deleted scratch root is ignored" output_has "would kill pid $left_behind "
+ln -s "$gone_root" "$sandbox/gone-absolute"
+ln -s gone-root "$sandbox/gone-relative"
+ln -s gone-relative "$sandbox/gone-chain"
+ln -s link-cycle "$sandbox/link-cycle"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/link-cycle" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a scratch root that links to itself matches nothing" [ ! -s "$sandbox/output" ]
+for spelling in scratch scratch/. ./scratch; do
+  (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$spelling" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+  check "an existing scratch root spelled $spelling is found" output_has "would kill pid $shell_in_scratch "
+done
+(cd "$sandbox" && CDPATH="$sandbox" REAP_ORPHAN_TESTS_SCRATCH_ROOT=scratch /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+check "CDPATH does not break a relative scratch root" output_has "would kill pid $shell_in_scratch "
+for link in gone-absolute gone-relative; do
+  (cd "$sandbox" && REAP_ORPHAN_TESTS_SCRATCH_ROOT="$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output")
+  check "a bare $link link name to a deleted scratch root is followed" output_has "would kill pid $left_behind "
+done
+for link in gone-absolute gone-relative gone-chain; do
+  REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+  check "a $link link to a deleted scratch root is followed" output_has "would kill pid $left_behind "
+done
+
+: >"$REAP_ORPHAN_TESTS_LOG"
+ln -s "$sandbox/scratch" "$sandbox/scratch-link"
+ln -s scratch-link "$sandbox/scratch-chain"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch-chain" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a chain of links to the scratch root is followed to the end" output_has "would kill pid $shell_in_scratch "
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/scratch-link" /bin/bash "$reap" --older-than 0 --scratch-older-than 0 >"$sandbox/output"
+check "an orphaned test runner in the scratch root is killed" dead "$runner_in_scratch"
+check "an orphan that is not node in the scratch root is killed" dead "$shell_in_scratch"
+check "an orphan next to the scratch root is kept" alive "$next_to_scratch"
+check "a scratch process whose parent is alive is kept" alive "$attached_in_scratch"
+check "a process that is both a test worker and in scratch is logged once" [ "$(grep -c "killed pid $worker_in_scratch " "$REAP_ORPHAN_TESTS_LOG")" -eq 1 ]
+kill "$next_to_scratch" "$attached_in_scratch" 2>/dev/null || true
+
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+cat <<'LIST'
+  $me   201     1    02:00:00 sleep 1
+  $me   202     1    01:59:59 sleep 2
+LIST
+EOF
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p201\\nfcwd\\nn$sandbox/scratch/a\\np202\\nfcwd\\nn$sandbox/scratch/b\\n'
+EOF
+chmod +x "$sandbox/fakebin/lsof"
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "a scratch process 2 hours old is reaped" output_has "would kill pid 201 after 2h00m"
+check "a scratch process a second under 2 hours is kept" eval '! output_has "pid 202 "'
+PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run -s 119 >"$sandbox/output"
+check "-s is the short form of --scratch-older-than" output_has "would kill pid 202 "
+
+own_scratch="/private/tmp/claude-$me"
+mkdir -p "$own_scratch"
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+cat <<'LIST'
+  $me   301     1    03:00:00 sleep 1
+  $me   302     1    03:00:00 sleep 2
+  $me   303     1       31:00 node /elsewhere/node_modules/ava/lib/worker/base.js
+LIST
+EOF
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p301\\nfcwd\\nn$own_scratch/a\\np302\\nfcwd\\nn$own_scratch\\n'
+EOF
+REAP_ORPHAN_TESTS_SCOPE= REAP_ORPHAN_TESTS_SCRATCH_ROOT= PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "the default scratch root is the user's /private/tmp/claude-<uid>" output_has "would kill pid 301 "
+check "a process working in the scratch root itself is not inside it" eval '! output_has "pid 302 "'
+check "an unscoped run reaps test processes anywhere" output_has "would kill pid 303 "
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p301\\nfcwd\\nn/Users/someone\\n'
+EOF
+REAP_ORPHAN_TESTS_SCOPE= REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/no-parent/Users" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --dry-run >"$sandbox/output"
+check "a scratch root whose parent is missing matches nothing" eval '! output_has "pid 301 "'
+rm "$sandbox/fakebin/lsof"
+
+rm "$sandbox/fakebin/ps"
+lsof_calls="$sandbox/lsof-calls"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+calls=\$((\$(cat "$lsof_calls" 2>/dev/null || echo 0) + 1))
+echo "\$calls" >"$lsof_calls"
+folder="$scratch"
+[ "\$calls" -le "\$CALLS_IN_SCRATCH" ] || folder=/elsewhere
+printf 'p%s\\nfcwd\\nn%s\\n' "\$MOVER" "\$folder"
+EOF
+chmod +x "$sandbox/fakebin/lsof"
+
+reap_mover() {
+  rm -f "$lsof_calls"
+  CALLS_IN_SCRATCH="$1" MOVER="$2" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --scratch-older-than 0 ${3:+--older-than "$3"} >"$sandbox/output"
+}
+
+stubborn_orphan() {
+  cd "$scratch" && orphan bash -c "trap '' TERM; exec sleep 300"
+}
+
+mover="$(stubborn_orphan)"
+sleepers="$sleepers $mover"
+reap_mover 1 "$mover"
+check "a process that left scratch before the signal is not signalled" eval '[ ! -s "$sandbox/output" ]'
+reap_mover 2 "$mover"
+check "a process that left scratch during the grace period gets SIGTERM" output_has "killed pid $mover "
+check "a process that left scratch during the grace period is not SIGKILLed" alive "$mover"
+check "a process that left scratch during the grace period is logged as spared" log_has "spared pid $mover "
+reap_mover 99 "$mover"
+check "a process still in scratch after the grace period is SIGKILLed" dead "$mover"
+
+recycled="$sandbox/recycled"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+[ -e "$recycled.listed" ] && : >"$recycled"
+: >"$recycled.listed"
+printf 'p%s\\nfcwd\\nn%s\\n' "\$MOVER" "$scratch"
+EOF
+cat >"$sandbox/fakebin/ps" <<EOF
+#!/usr/bin/env bash
+case " \$* " in
+  *" -p "*) [ -e "$recycled" ] && { echo "1 01-00:00:00 another program"; exit 0; } ;;
+esac
+exec /bin/ps "\$@"
+EOF
+chmod +x "$sandbox/fakebin/ps"
+successor="$(stubborn_orphan)"
+sleepers="$sleepers $successor"
+MOVER="$successor" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --scratch-older-than 0 >"$sandbox/output"
+check "a pid recycled while its folder was read is not signalled" eval '[ ! -s "$sandbox/output" ]'
+rm "$sandbox/fakebin/ps"
+cat >"$sandbox/fakebin/lsof" <<EOF
+#!/usr/bin/env bash
+printf 'p%s\\nfcwd\\nn/elsewhere\\n' "\$MOVER"
+EOF
+
+moving_worker="$(cd "$scratch" && orphan node "$scratch/node_modules/vitest/dist/workers/forks.js")"
+MOVER="$moving_worker" PATH="$sandbox/fakebin:$PATH" /bin/bash "$reap" --older-than 0 >"$sandbox/output"
+check "a test worker that left scratch is still killed" dead "$moving_worker"
+
+bad_status=0
+"$reap" --scratch-older-than soon >/dev/null 2>&1 || bad_status=$?
+check "a non-numeric scratch age exits 2" [ "$bad_status" -eq 2 ]
 
 listed_options="$(sed -n '/^NODE_VALUE_OPTIONS=/,/)"$/p' "$reap" | tr ' \\' '\n\n' | grep -E '^-' | sed 's/)"$//' | sort -u)"
 help_options="$(node --help | awk '/^  -/ { spec = $0; sub(/^ +/, "", spec); split(spec, columns, /  +/); spec = columns[1]; if (spec !~ /[^[]=/) next; sub(/=.*/, "", spec); n = split(spec, parts, /, */); for (i = 1; i <= n; i++) if (parts[i] ~ /^-/) print parts[i] }' | sort -u)"
