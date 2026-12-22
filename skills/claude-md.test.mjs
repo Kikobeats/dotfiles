@@ -145,7 +145,7 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
 const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
 
 const PENDING_REQUIRES = [
-  ['dates the title and drops the Updated line', /^# `<22nd HH:MM zone>` <what this chat is about>$/m],
+  ['dates the title', /^# `<22nd HH:MM zone>` <what this chat is about>$/m],
   ['says what the title time is', /title's time is when you last rewrote the file, from `date`, and\s+names the zone of every time in it/],
   ['times an item that needs Kiko', /## Needs you\n- `<22nd HH:MM>` /],
   ['times and links an item in progress', /## In progress\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\*/],
