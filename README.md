@@ -190,7 +190,7 @@ the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
 ## Autonomous pull requests
 
 `skills/rules/autonomy.md` tells every session to carry its own pull requests to
-merged: start the review (the script behind `/review-grok`), watch it in the
+merged: start the review (the script behind `/review-claude`), watch it in the
 background, and merge when it is clear. It also lists the only things worth
 stopping for. The installer swaps the base CLAUDE.md sentence "A human merges
 it" for a pointer to this rule, and fails if upstream rewords that sentence.
