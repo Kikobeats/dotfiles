@@ -20,22 +20,42 @@ one per chat. Read the variable with Bash, and create the folder when missing.
 Use these sections in this order, and leave out the empty ones:
 
 ```markdown
-# <what this chat is about>
-
-Updated <HH:MM zone, from `date`>
+# `<22nd HH:MM zone>` <what this chat is about>
 
 ## Needs you
-- **<decision or action>** What you recommend.
+- `<22nd HH:MM>` **<decision or action>** What you recommend.
 
 ## In progress
-- **<repo#number>** What it does, and what it waits for.
-  <full url>
+- `<22nd HH:MM>` **[<repo#number>](<url>)** What it does, and what it waits for.
 
 ## Not started
-- **<task>**
+- `<22nd HH:MM>` **<task>**
 
 ## Done
-- **<repo#number>** What changed.
+- `<22nd HH:MM>` **[<repo#number>](<url>)** What changed. · _<1h 05m>_
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
+Never use a table: the panel draws it wider than itself and it breaks.
+
+- MUST: The title's time is when you last rewrote the file, from `date`, and
+  names the zone of every time in it. When the zone changes, convert every time
+  already in the file to the new one.
+- MUST: Start each item with the day of the month and local time it last changed
+  state, such as `22nd 15:29`, from `date` or from the event itself for a merge.
+  Always include the day, today too: a job can run for days.
+  Keep an item's time when you rewrite the file and its state did not change.
+- MUST: When an item leaves `In progress` for any section but `Done`, end it
+  with `· started <22nd HH:MM>`, the time it first went into `In progress`. Keep
+  that same time through later moves, back into `In progress` too, until `Done`.
+- MUST: When an item moves to `Done`, add how long it took, written as `1h 05m`:
+  from its `started` time, or without one the time it had in `In progress`, to
+  now or to its merge, computed with `date`, waiting included. Drop `started`
+  from the `Done` item. Leave the duration out when the start was not recorded
+  or its month is not certain; never guess.
+- MUST: When an item names a PR or issue, make that name the link. Add no
+  second `PR ↗` link.
+- NEVER: Show a bare URL. Write a short link named for where it goes, such as
+  `[Sequenzy ↗](<url>)` or `[Vercel ↗](<url>)`.
+- MUST: Put any other link at the end of the item's text, before any `started`
+  time or duration, on the same line, never on a line of its own.
