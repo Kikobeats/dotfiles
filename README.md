@@ -415,7 +415,8 @@ rewritten asks for one more rewrite, since that line can also be a second close.
 they restart. Run `node --test skills/stale-pending.test.mjs` to verify
 the hook, `claude plugin test mods/pending-panel` to verify the panel, and
 `node skills/pending.eval.mjs` to check when a session says it would write the
-list. The eval calls your local Claude Code, so it spends tokens.
+list and what the written file looks like. The eval calls your local Claude
+Code, so it spends tokens.
 
 ## Contribution stats
 

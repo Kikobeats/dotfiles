@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { dropSection, LINKS, renderBase, splitForGemini, staleRules } from './claude-md.mjs'
@@ -143,15 +142,36 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
   assert.throws(() => splitForGemini([section('Huge', 25_000), section('B', 10_000)].join('\n')), /do not fit/)
 })
 
-test('pending.md names a link instead of showing its URL', () => {
-  const rule = readFileSync(new URL('./rules/pending.md', import.meta.url), 'utf8')
-  assert.match(rule, /NEVER: Show a bare URL/)
-  assert.doesNotMatch(rule, /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m)
-  assert.match(rule, /on the same line, never on\s+a line of its own/)
-  assert.match(rule, /- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\* What changed\. · _<1h 05m>_/)
-  assert.doesNotMatch(rule, /^\|/m)
-  assert.match(rule, /Leave the duration out when the start was not recorded; never guess/)
-  assert.match(rule, /Always include the day, today too/)
-  assert.match(rule, /^# `<22nd HH:MM zone>` <what this chat is about>$/m)
-  assert.doesNotMatch(rule, /^Updated /m)
-})
+const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
+
+const PENDING_REQUIRES = [
+  ['dates the title and drops the Updated line', /^# `<22nd HH:MM zone>` <what this chat is about>$/m],
+  ['says what the title time is', /title's time is when you last rewrote the file, from `date`/],
+  ['times an item that needs Kiko', /## Needs you\n- `<22nd HH:MM>` /],
+  ['times and links an item in progress', /## In progress\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\*/],
+  ['times an item not started', /## Not started\n- `<22nd HH:MM>` /],
+  ['times, links and measures a done item', /## Done\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\* What changed\. · _<1h 05m>_/],
+  ['starts each item with its day and time', /MUST: Start each item with the day of the month and local time/],
+  ['keeps the day on today too', /Always include the day, today too/],
+  ['keeps the time of an unchanged item', /Keep an item's time when you rewrite the file and its state did not change/],
+  ['measures a done item with date', /add how long it took[^.]*computed with `date`, waiting\s+included/],
+  ['never guesses a duration', /Leave the duration out when the start was not recorded; never guess/],
+  ['forbids tables', /Never use a table/],
+  ['makes the PR name the link', /make that name the link\. Add no\s+second `PR ↗` link/],
+  ['forbids bare URLs', /NEVER: Show a bare URL/],
+  ['keeps a link on its item line', /on the same line, never on\s+a line of its own/]
+]
+
+const PENDING_FORBIDS = [
+  ['a line holding only a URL', /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m],
+  ['a table', /^\|/m],
+  ['a separate Updated line', /^Updated /m]
+]
+
+for (const [what, pattern] of PENDING_REQUIRES) {
+  test(`pending.md ${what}`, () => assert.match(pendingRule, pattern))
+}
+
+for (const [what, pattern] of PENDING_FORBIDS) {
+  test(`pending.md shows no ${what.replace(/^a /, '')}`, () => assert.doesNotMatch(pendingRule, pattern))
+}

@@ -38,6 +38,9 @@ Use these sections in this order, and leave out the empty ones:
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
 Never use a table: the panel draws it wider than itself and it breaks.
 
+- MUST: The title's time is when you last rewrote the file, from `date`, and
+  names the zone of every time in it.
+
 - MUST: Start each item with the day of the month and local time it last changed
   state, such as `22nd 15:29`, from `date` or from the event itself for a merge.
   Always include the day, today too: a job can run for days.
