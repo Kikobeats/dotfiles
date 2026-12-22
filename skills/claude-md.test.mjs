@@ -163,9 +163,9 @@ const PENDING_REQUIRES = [
 ]
 
 const PENDING_FORBIDS = [
-  ['a line holding only a URL', /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m],
-  ['a table', /^\|/m],
-  ['a separate Updated line', /^Updated /m]
+  ['line holding only a URL', /^\s*(<full url>|\[PR ↗\]\(<url>\))$/m],
+  ['table', /^\|/m],
+  ['separate Updated line', /^Updated /m]
 ]
 
 for (const [what, pattern] of PENDING_REQUIRES) {
@@ -173,5 +173,5 @@ for (const [what, pattern] of PENDING_REQUIRES) {
 }
 
 for (const [what, pattern] of PENDING_FORBIDS) {
-  test(`pending.md shows no ${what.replace(/^a /, '')}`, () => assert.doesNotMatch(pendingRule, pattern))
+  test(`pending.md shows no ${what}`, () => assert.doesNotMatch(pendingRule, pattern))
 }
