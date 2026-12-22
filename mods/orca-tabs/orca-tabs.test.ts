@@ -180,6 +180,7 @@ describe('the parent of a new tab', () => {
   test('is found after a line that only starts with a brace, and every one a reply names', () => {
     const both = answer({ startupTerminal: { handle: CHILD }, agentTerminalHandle: OTHER })
     expect(launchedTabs(`{info} starting\n${both}`, new Set())).toEqual([CHILD, OTHER])
+    expect(launchedTabs(`{\n${both}`, new Set())).toEqual([CHILD, OTHER])
     expect(launchedTabs(both.replaceAll('\n', '\r\n'), new Set())).toEqual([CHILD, OTHER])
   })
 
