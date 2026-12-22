@@ -26,7 +26,9 @@ if (override) {
   process.exitCode = override.status || 0
   return
 }
-if (name !== 'orca') return reply({ title: process.env.TITLE || 'Pagó: the "slow" step' })
+if (name !== 'orca') {
+  return reply({ title: process.env.TITLE || 'Pagó: the "slow" step', ...(name === 'gh' && { url: args[2] }) })
+}
 if (args[0] === 'repo') {
   return reply({ ok: true, result: { repos: [
     { id: 'none', path: '/none' },
@@ -163,11 +165,13 @@ for (const [name, url, apiPath] of [
   })
 }
 
-test('asks orca for its repos and gh for the title, both as JSON', t => {
+const found = (command, issue, args) => answering(command, { stdout: JSON.stringify(issue) }, args)
+
+test('asks gh for the issue and orca for its repos, both as JSON', t => {
   const { calls } = orcaIssue(t, [GATEWAY])
   assert.deepEqual(calls.slice(0, 2), [
-    ['orca', 'repo', 'list', '--json'],
-    ['gh', 'issue', 'view', GATEWAY, '--json', 'title']
+    ['gh', 'issue', 'view', GATEWAY, '--json', 'title,url'],
+    ['orca', 'repo', 'list', '--json']
   ])
   assert.deepEqual(calls.at(-1), ['orca', 'worktree', 'set', '--worktree', 'id:wt', '--display-name', '#669 Pagó: the "slow" step', '--json'])
 })
@@ -280,5 +284,30 @@ for (const flag of ['--help', '-h']) {
 test('-n is a dry run that names the model and effort', t => {
   const result = orcaIssue(t, [GATEWAY, '-n', '--model', 'm', '--effort', 'high'])
   assert.match(result.stdout, /\(claude, m, high\)/)
+  assert.equal(createsOf(result).length, 0)
+})
+
+test('refuses a pull request number written as an issue URL', t => {
+  const url = 'https://github.com/microlinkhq/gateway/pull/669'
+  const result = found('gh', { title: 'a change', url })(t)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /not an issue URL: https:.*\/pull\/669/)
+  assert.equal(createsOf(result).length, 0)
+})
+
+test('follows a transferred GitHub issue to the repo it is in now', t => {
+  const url = 'https://github.com/microlinkhq/gateway/issues/12'
+  const result = found('gh', { title: 'moved', url }, ['https://github.com/a/b/issues/1'])(t)
+  assert.equal(result.status, 0, result.stderr)
+  const [create] = createsOf(result)
+  assert.equal(valueOf(create, '--repo'), 'id:gw')
+  assert.equal(valueOf(create, '--reference'), url)
+  assert.equal(valueOf(create, '--name'), '12-moved')
+})
+
+test('refuses a moved GitLab issue', t => {
+  const result = found('glab', { title: 'old', moved_to_id: 9 }, [API])(t)
+  assert.equal(result.status, 1)
+  assert.match(result.stderr, /issues\/404 was moved to another project/)
   assert.equal(createsOf(result).length, 0)
 })
