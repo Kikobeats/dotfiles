@@ -1,8 +1,8 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
-import type { Pending } from '../types'
-import { tabsIn, treeOf } from './tree'
+import type { Pending, TabRow } from '../types'
+import { reviewUrlsIn, tabsIn, treeOf } from './tree'
 
 const COMMAND = 'pending'
 const PANE = { id: 'pending', title: 'Pending' } as const
@@ -21,7 +21,8 @@ const NO_TRANSCRIPT = { transcriptPath: '' } as const
 const NOTHING: Pending = { sessionId: '', mtimeMs: null, size: 0, text: '', openedSessions: [] }
 const list = atom({ plugin: 'pending-panel', key: 'list' } as const, NOTHING, { shape: 'pending-3' })
 
-const tree = atom({ plugin: 'pending-panel', key: 'tree' } as const, '', { shape: 'tree-1' })
+const NO_ROWS: readonly TabRow[] = []
+const tree = atom({ plugin: 'pending-panel', key: 'tree' } as const, NO_ROWS, { shape: 'tree-2' })
 
 const isMissing = (error: unknown): boolean => /\bENOENT\b/.test(String(error))
 
@@ -130,6 +131,19 @@ const sync = async ($: EngineInterface, autoOpen: boolean, known: Map<string, Se
   return next
 }
 
+const reviewRecords = async ($: EngineInterface): Promise<string[]> => {
+  const home = await $.env.get('HOME')
+  const dir = (await $.env.get('ORCA_TABS_STATE_DIR')) || `${home}/.cache/orca-tabs`
+  const entries = await $.fs.list(`${dir}/reviews`).catch(() => [])
+  const claims = entries.filter(({ name, kind }) => kind === 'file' && name.endsWith('.json'))
+  return Promise.all(claims.map(({ name }) => $.fs.read(`${dir}/reviews/${name}`).catch(() => '')))
+}
+
+const switchTo = async ($: EngineInterface, handle: string): Promise<void> => {
+  const switched = await $.process.run(['orca', 'terminal', 'switch', '--terminal', handle], { timeoutMs: ORCA_TIMEOUT_MS })
+  if (switched.exitCode !== 0) $.ui.status('pending-panel: that tab could not be opened')
+}
+
 const syncTree = async ($: EngineInterface): Promise<void> => {
   const self = await $.env.get('ORCA_TERMINAL_HANDLE')
   const dir = await configDir($)
@@ -140,8 +154,8 @@ const syncTree = async ($: EngineInterface): Promise<void> => {
   const links = await Promise.all(
     tabs.map(async ({ handle }) => [handle, (await $.fs.read(`${dir}/tabs/${handle}`).catch(() => '')).trim()] as const)
   )
-  const next = treeOf(tabs, new Map(links), self)
-  if (next !== (await read($, tree))) await update($, tree, () => next)
+  const next = treeOf(tabs, new Map(links), self, reviewUrlsIn(await reviewRecords($)))
+  if (JSON.stringify(next) !== JSON.stringify(await read($, tree))) await update($, tree, () => next)
 }
 
 type SyncQueue = {
@@ -196,12 +210,25 @@ export const register: Register = on => {
   }))
 
   on('ui.render', { component: 'Pane', requestId: PANE.id }, async ($, e) => {
-    const { Markdown, Text } = $.ui.resolve(e)
+    const { Box, Button, Link, Markdown, Text } = $.ui.resolve(e)
     const pending = await read($, list)
     const isCurrentChat = pending.sessionId === (await $.session.id())
     const listText = isCurrentChat && hasContent(pending) ? pending.text : ''
-    const tabs = await read($, tree)
-    const text = [listText, tabs && `## Tabs\n\n\`\`\`text\n${tabs}\n\`\`\``].filter(Boolean).join('\n\n')
-    return text ? <Markdown text={text} /> : <Text dimColor>{EMPTY_TEXT}</Text>
+    const rows = await read($, tree)
+    if (!listText && rows.length === 0) return <Text dimColor>{EMPTY_TEXT}</Text>
+    return (
+      <Box flexDirection="column">
+        {listText && <Markdown text={listText} />}
+        {rows.length > 0 && <Text bold>Tabs</Text>}
+        {rows.map(({ handle, lead, title, isSelf, url }) => (
+          <Box flexDirection="row">
+            <Text dimColor>{lead}</Text>
+            {isSelf ? <Text bold>{title} ← this chat</Text> : <Button key={handle} plain label={title} onPress={() => switchTo($, handle)} />}
+            {url && <Text> </Text>}
+            {url && <Link href={url} label="PR ↗" />}
+          </Box>
+        ))}
+      </Box>
+    )
   })
 }

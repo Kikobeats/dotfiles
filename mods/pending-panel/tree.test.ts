@@ -1,6 +1,8 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { tabsIn, treeOf } from './hooks/tree'
+import { reviewUrlsIn, tabsIn, treeOf } from './hooks/tree'
+
+const textOf = (rows: ReturnType<typeof treeOf>) => rows.map(row => `${row.lead}${row.title}${row.isSelf ? ' *' : ''}`).join('\n')
 
 const tab = (handle: string, title: string, worktreePath = '/w/repo') => ({ handle, title, worktreePath, connected: true })
 const links = (...pairs: [string, string][]) => new Map(pairs)
@@ -9,46 +11,60 @@ describe('the tab tree', () => {
   test('draws children under their parent and marks this chat, from any tab of the family', () => {
     const tabs = [tab('a', 'main'), tab('b', 'orch: api'), tab('c', 'rev: api#1'), tab('d', 'orch: www', '/w/www')]
     const parents = links(['b', 'a'], ['c', 'b'], ['d', 'a'])
-    expect(treeOf(tabs, parents, 'b')).toBe('main\n├─ orch: api ← this chat\n│  └─ rev: api#1\n└─ orch: www (www)')
+    expect(textOf(treeOf(tabs, parents, 'b'))).toBe('main\n├─ orch: api *\n│  └─ rev: api#1\n└─ orch: www (www)')
   })
 
   test('keeps unlinked tabs of this workspace at the top level and leaves other workspaces out', () => {
     const tabs = [tab('a', 'main'), tab('b', 'shell'), tab('c', 'other project', '/w/else')]
-    expect(treeOf(tabs, links(), 'a')).toBe('main ← this chat\nshell')
+    expect(textOf(treeOf(tabs, links(), 'a'))).toBe('main *\nshell')
   })
 
   test('a closed parent leaves its child at the top, and a loop of links ends', () => {
-    expect(treeOf([tab('b', 'child'), tab('c', 'peer')], links(['b', 'gone']), 'b')).toBe('child ← this chat\npeer')
-    expect(treeOf([tab('a', 'one'), tab('b', 'two')], links(['a', 'b'], ['b', 'a']), 'a').split('\n').length).toBe(2)
+    expect(treeOf([tab('b', 'child'), tab('c', 'peer')], links(['b', 'gone']), 'b')).toHaveLength(2)
+    expect(treeOf([tab('a', 'one'), tab('b', 'two')], links(['a', 'b'], ['b', 'a']), 'a')).toHaveLength(2)
   })
 
   test('says nothing for a lone tab, an unknown tab or a bad reply', () => {
-    expect(treeOf([tab('a', 'main')], links(), 'a')).toBe('')
-    expect(treeOf([tab('a', 'main')], links(), 'z')).toBe('')
+    expect(treeOf([tab('a', 'main')], links(), 'a')).toEqual([])
+    expect(treeOf([tab('a', 'main')], links(), 'z')).toEqual([])
     expect(tabsIn('not json')).toEqual([])
     expect(tabsIn(JSON.stringify({ result: { terminals: [tab('a', 'x'), { ...tab('b', 'y'), connected: false }] } }))).toEqual([tab('a', 'x')])
   })
 
-  test('the panel shows the tree built from orca and the recorded links', async ($, on) => {
+  test('takes the pull request of a review tab from its claim, and only an https one', () => {
+    const urls = reviewUrlsIn(['{"handle":"b","url":"https://github.com/o/r/pull/1"}', '{"handle":"c","url":"file:///x"}', '{"url":"https://x"}', 'nope', ''])
+    expect([...urls]).toEqual([['b', 'https://github.com/o/r/pull/1']])
+  })
+
+  test('each tab of the panel links to its tab and to its pull request', async ($, on) => {
     mock.clock(on)
-    const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a' }
+    const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' }
+    const ran: string[][] = []
     on('command.register', (_, e) => ({ value: { command: e.name } }))
-    on('session.start', (_, e) => ({ cwd: e.cwd }))
     on('session.id', () => ({ value: 's' }))
     on('session.info', () => ({ value: { transcriptPath: '' } }))
     on('env.get', (_, e) => ({ value: env[e.name] }))
     on('fs.stat', () => ({ deny: 'ENOENT' }))
-    on('fs.read', (_, e) => (e.path === '/c/tabs/b' ? { value: 'a\n' } : { deny: 'ENOENT' }))
-    on('process.run', () => ({
-      value: { exitCode: 0, stdout: JSON.stringify({ result: { terminals: [tab('a', 'main'), tab('b', 'orch: api')] } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false }
-    }))
+    on('fs.list', () => ({ value: [{ name: 'x.json', kind: 'file', size: 1, mtimeMs: 1, isLink: false }] }))
+    on('fs.read', (_, e) => {
+      if (e.path === '/c/tabs/b') return { value: 'a\n' }
+      if (e.path === '/s/reviews/x.json') return { value: '{"handle":"b","url":"https://github.com/o/r/pull/1"}' }
+      return { deny: 'ENOENT' }
+    })
+    on('process.run', (_, e) => {
+      ran.push([...e.argv])
+      return { value: { exitCode: 0, stdout: JSON.stringify({ result: { terminals: [tab('a', 'main'), tab('b', 'rev: r#1')] } }), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
     on('ui.open', () => ({ value: { isPlaced: true } }))
     await $.command.run({ command: 'pending', args: '' })
     const ui = await $.ui.mount({
       plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
       props: { title: 'Pending', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
     })
-    expect(await ui.find({ type: 'Markdown', text: /└─ orch: api/ })).toBeDefined()
+    expect(await ui.find({ type: 'Link' })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /└─/ })).toBeDefined()
+    await ui.press({ key: 'b' })
+    expect(ran.at(-1)).toEqual(['orca', 'terminal', 'switch', '--terminal', 'b'])
     await ui.unmount()
   })
 })

@@ -6,8 +6,10 @@ export type Pending = {
   openedSessions: readonly string[]
 }
 
+export type TabRow = { handle: string; lead: string; title: string; isSelf: boolean; url: string }
+
 declare module 'claude-code' {
   interface PluginState {
-    'pending-panel': { list: Shaped<Pending>; tree: Shaped<string> }
+    'pending-panel': { list: Shaped<Pending>; tree: Shaped<readonly TabRow[]> }
   }
 }

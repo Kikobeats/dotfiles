@@ -1,6 +1,18 @@
+import type { TabRow } from '../types'
+
 export type Tab = { handle: string; title: string; worktreePath: string; connected: boolean }
 
-const SELF_MARK = '← this chat'
+export const reviewUrlsIn = (records: readonly string[]): Map<string, string> =>
+  new Map(
+    records.flatMap(record => {
+      try {
+        const { handle, url } = JSON.parse(record)
+        return typeof handle === 'string' && typeof url === 'string' && url.startsWith('https://') ? [[handle, url] as const] : []
+      } catch {
+        return []
+      }
+    })
+  )
 
 export const tabsIn = (stdout: string): Tab[] => {
   try {
@@ -11,10 +23,15 @@ export const tabsIn = (stdout: string): Tab[] => {
   }
 }
 
-export const treeOf = (tabs: readonly Tab[], parents: ReadonlyMap<string, string>, self: string): string => {
+export const treeOf = (
+  tabs: readonly Tab[],
+  parents: ReadonlyMap<string, string>,
+  self: string,
+  urls: ReadonlyMap<string, string> = new Map()
+): TabRow[] => {
   const byHandle = new Map(tabs.map(tab => [tab.handle, tab]))
   const own = byHandle.get(self)
-  if (!own) return ''
+  if (!own) return []
 
   const parentOf = (handle: string): string | null => {
     const parent = parents.get(handle)
@@ -31,13 +48,13 @@ export const treeOf = (tabs: readonly Tab[], parents: ReadonlyMap<string, string
   }
 
   const drawn = new Set<string>()
-  const lines: string[] = []
+  const rows: TabRow[] = []
   const draw = (handle: string, lead: string, indent: string): void => {
     const tab = byHandle.get(handle)
     if (!tab || drawn.has(handle)) return
     drawn.add(handle)
     const elsewhere = tab.worktreePath === own.worktreePath ? '' : ` (${tab.worktreePath.split('/').pop()})`
-    lines.push(`${lead}${tab.title}${elsewhere}${handle === self ? ` ${SELF_MARK}` : ''}`)
+    rows.push({ handle, lead, title: `${tab.title}${elsewhere}`, isSelf: handle === self, url: urls.get(handle) ?? '' })
     const children = tabs.filter(child => parentOf(child.handle) === handle && !drawn.has(child.handle))
     children.forEach((child, index) => {
       const isLast = index === children.length - 1
@@ -48,5 +65,5 @@ export const treeOf = (tabs: readonly Tab[], parents: ReadonlyMap<string, string
   draw(rootOf(self), '', '')
   for (const tab of tabs) if (tab.worktreePath === own.worktreePath) draw(rootOf(tab.handle), '', '')
 
-  return lines.length > 1 ? lines.join('\n') : ''
+  return rows.length > 1 ? rows : []
 }
