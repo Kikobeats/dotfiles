@@ -151,6 +151,7 @@ check "an orphaned node process that is not a test worker is kept" alive "$daemo
 check "a test worker whose runner is alive is kept" alive "$attached"
 check "each kill is logged with its pid" eval 'log_has "killed pid $worker " && log_has "killed pid $chrome "'
 check "each kill is printed" output_has "killed pid $ava_worker "
+check "a process that exits on SIGTERM is not logged as spared" eval '! log_has "spared pid $ava_worker "'
 check "the kept processes are not logged" eval '! log_has "pid $daemon " && ! log_has "pid $attached "'
 
 kill "$attached" "$daemon" "$opened_chrome" 2>/dev/null || true
@@ -296,7 +297,11 @@ REAP_ORPHAN_TESTS_SCRATCH_ROOT="$gone_root/" /bin/bash "$reap" --dry-run --scrat
 check "a trailing slash on a deleted scratch root is ignored" output_has "would kill pid $left_behind "
 ln -s "$gone_root" "$sandbox/gone-absolute"
 ln -s gone-root "$sandbox/gone-relative"
-for link in gone-absolute gone-relative; do
+ln -s gone-relative "$sandbox/gone-chain"
+ln -s link-cycle "$sandbox/link-cycle"
+REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/link-cycle" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
+check "a scratch root that links to itself matches nothing" [ ! -s "$sandbox/output" ]
+for link in gone-absolute gone-relative gone-chain; do
   REAP_ORPHAN_TESTS_SCRATCH_ROOT="$sandbox/$link" /bin/bash "$reap" --dry-run --scratch-older-than 0 >"$sandbox/output"
   check "a $link link to a deleted scratch root is followed" output_has "would kill pid $left_behind "
 done
@@ -386,6 +391,7 @@ check "a process that left scratch before the signal is not signalled" eval '[ !
 reap_mover 2 "$mover"
 check "a process that left scratch during the grace period gets SIGTERM" output_has "killed pid $mover "
 check "a process that left scratch during the grace period is not SIGKILLed" alive "$mover"
+check "a process that left scratch during the grace period is logged as spared" log_has "spared pid $mover "
 reap_mover 99 "$mover"
 check "a process still in scratch after the grace period is SIGKILLed" dead "$mover"
 

@@ -5,6 +5,7 @@ PATH="$PATH:/usr/sbin"
 DEFAULT_OLDER_THAN_MINUTES=30
 DEFAULT_SCRATCH_OLDER_THAN_MINUTES=120
 GRACE_SECONDS=5
+MAX_LINK_HOPS=32
 SECONDS_PER_MINUTE=60
 LOG_MAX_LINES=5000
 LOG="${REAP_ORPHAN_TESTS_LOG:-$HOME/Library/Logs/reap-orphan-tests.log}"
@@ -105,13 +106,14 @@ test_candidates() {
 }
 
 physical_scratch_root() {
-  (cd "$SCRATCH_ROOT" 2>/dev/null && pwd -P) && return 0
-  local root="${SCRATCH_ROOT%/}" target parent
-  if [ -L "$root" ]; then
+  local root="${SCRATCH_ROOT%/}" target parent hops=0
+  while [ -L "$root" ]; do
+    [ "$hops" -lt "$MAX_LINK_HOPS" ] || return 1
+    hops=$((hops + 1))
     target="$(readlink "$root")"
     [[ $target == /* ]] || target="${root%/*}/$target"
     root="${target%/}"
-  fi
+  done
   parent="$(cd "${root%/*}" 2>/dev/null && pwd -P)" || return 1
   echo "$parent/${root##*/}"
 }
@@ -216,9 +218,9 @@ human_age() {
   fi
 }
 
-log_kill() {
+log_event() {
   local line
-  line="$(date '+%Y-%m-%dT%H:%M:%S%z') killed pid $1 after $(human_age "$2"): ${3:0:200}"
+  line="$(date '+%Y-%m-%dT%H:%M:%S%z') $1 pid $2 after $(human_age "$3"): ${4:0:200}"
   echo "$line"
   { mkdir -p "$(dirname "$LOG")" && echo "$line" >>"$LOG"; } 2>/dev/null ||
     echo "reap-orphan-tests: cannot write $LOG" >&2
@@ -277,7 +279,7 @@ main() {
     ages+=("$age")
     commands+=("$command")
     rules+=("$rule")
-    log_kill "$pid" "$age" "$command"
+    log_event killed "$pid" "$age" "$command"
   done <<<"$found"
 
   [ "${#pids[@]}" -gt 0 ] || return 0
@@ -292,7 +294,11 @@ main() {
     waited=$((waited + 1))
   done
   for i in "${!pids[@]}"; do
-    may_signal "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" "${rules[$i]}" && kill -KILL "${pids[$i]}" 2>/dev/null || true
+    if may_signal "${pids[$i]}" "${commands[$i]}" "${ages[$i]}" "${rules[$i]}"; then
+      kill -KILL "${pids[$i]}" 2>/dev/null || true
+    elif is_same_orphan "${pids[$i]}" "${commands[$i]}" "${ages[$i]}"; then
+      log_event spared "${pids[$i]}" "${ages[$i]}" "${commands[$i]}"
+    fi
   done
 }
 

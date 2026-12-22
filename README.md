@@ -66,7 +66,8 @@ server or a detached job (`nohup`) you leave running from there on purpose is
 killed too.
 
 The folder is read again before each signal, so a scratch process that left it
-is spared. Each kill gets `SIGTERM`, then `SIGKILL` after 5
+is spared and logged as `spared`; one that leaves between that read and the
+signal is not. Each kill gets `SIGTERM`, then `SIGKILL` after 5
 seconds, and a line in `~/Library/Logs/reap-orphan-tests.log`.
 
 ```bash
