@@ -291,7 +291,11 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {switcher}
         {listText && <Markdown text={upright(listText)} />}
-        {rows.length > 0 && <Text bold>Tabs</Text>}
+        {rows.length > 0 && (
+          <Box marginTop={1} marginBottom={1}>
+            <Text bold>Tabs</Text>
+          </Box>
+        )}
         {rows.map(({ handle, lead, title, isSelf, url }) => {
           const { name, ref } = linkedTitle(title, url)
           return (
