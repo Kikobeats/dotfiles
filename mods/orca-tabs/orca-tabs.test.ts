@@ -177,6 +177,9 @@ describe('the parent of a new tab', () => {
       'cat <<EOF\nnotes\nEOF\necho done\norca terminal create'
     ]
     for (const command of found) expect(launchedTabs(command, reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs("echo $'don\\'t'; orca terminal create; echo 'x'", reply, SELF)).toEqual([CHILD])
+    expect(launchedTabs("echo $'orca terminal create'", reply, SELF)).toEqual([])
+    expect(launchedTabs('h="`echo \'orca terminal create\'`"', reply, SELF)).toEqual([])
     expect(launchedTabs('cat <<EOF\norca terminal create', reply, SELF)).toEqual([])
     expect(launchedTabs('cat <<EOF\nEOFS\norca terminal create\nEOF', reply, SELF)).toEqual([])
     expect(launchedTabs('echo "$(date) then orca terminal create"', reply, SELF)).toEqual([])

@@ -1,4 +1,4 @@
-const IN_CODE = /\\[\s\S]|\$?\(\((?:[^()\n]|\([^()\n]*\))*\)\)|\$\(|<<<|<<-?[ \t]*\\?(['"]?)([\w-]+)\1|(?<![^\s;&|()])#[^\n]*|'[^']*'|[\s\S]/y
+const IN_CODE = /\\[\s\S]|\$?\(\((?:[^()\n]|\([^()\n]*\))*\)\)|\$\(|<<<|<<-?[ \t]*\\?(['"]?)([\w-]+)\1|(?<![^\s;&|()])#[^\n]*|\$'(?:\\[\s\S]|[^'\\])*'|'[^']*'|[\s\S]/y
 const IN_QUOTES = /\\[\s\S]|\$\(\((?:[^()\n]|\([^()\n]*\))*\)\)|\$\(|`(?:\\.|[^`\\])*`|[\s\S]/y
 
 const pastBody = (command: string, from: number, mark: string): number => {
@@ -23,10 +23,10 @@ export const codeIn = (command: string): string => {
       code += token
     } else if (isQuoted) {
       if (token === '"') open.pop()
-      else if (token.startsWith('`')) code += token
+      else if (token.startsWith('`')) code += codeIn(token.slice(1, -1))
     } else if (token === '"') {
       open.push('"')
-    } else if (token !== '\\\n' && !token.startsWith("'") && !token.startsWith('#')) {
+    } else if (token !== '\\\n' && !/^\$?'/.test(token) && !token.startsWith('#')) {
       if (token === ')') open.pop()
       if (mark) marks.push(mark)
       code += token
