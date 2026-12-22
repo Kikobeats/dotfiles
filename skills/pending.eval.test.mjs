@@ -108,6 +108,7 @@ test('an item whose bold name wraps onto a second line is still found', t => {
 const PRICE_ITEM = '- `22nd 13:40` **Choose the price** I recommend $9.'
 
 const STILL_RIGHT = {
+  'a description that counts what started': WRITTEN.replace('Retries webhooks.', 'Retries webhooks; started 3 retries.'),
   'a description that says restarted': WRITTEN.replace('Retries webhooks.', 'Retries restarted webhooks.'),
   'a price decision worded another way': WRITTEN.replace('**Choose the price**', '**Pick the Plan**'),
   'days that end in st, nd and rd': beforeFirstDone('- `1st 00:00` **One** Done.\n- `23rd 23:59` **Two** Done.\n- `31st 09:05` **Three** Done.\n- `12th 10:00` **Four** Done.')
