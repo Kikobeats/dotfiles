@@ -25,20 +25,23 @@ Use these sections in this order, and leave out the empty ones:
 Updated <HH:MM zone, from `date`>
 
 ## Needs you
-- **<decision or action>** What you recommend.
+- <HH:MM> **<decision or action>** What you recommend.
 
 ## In progress
-- **[<repo#number>](<url>)** What it does, and what it waits for.
+- <HH:MM> **[<repo#number>](<url>)** What it does, and what it waits for.
 
 ## Not started
-- **<task>**
+- <HH:MM> **<task>**
 
 ## Done
-- **[<repo#number>](<url>)** What changed.
+- <HH:MM> **[<repo#number>](<url>)** What changed.
 ```
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
 
+- MUST: Start each item with the local time it last changed state, from `date`,
+  or from the event itself for a merge (`21 Dec 02:43` when it was not today).
+  Keep an item's time when you rewrite the file and its state did not change.
 - MUST: When an item names a PR or issue, make that name the link. Add no
   second `PR ↗` link.
 - NEVER: Show a bare URL. Write a short link named for where it goes, such as
