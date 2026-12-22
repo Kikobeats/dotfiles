@@ -396,8 +396,9 @@ one to `~/.claude/tabs/<child terminal handle>` when a tab is opened by
 `/fork-tab`, `/review-*`, or an `orca agent launch`, `orca terminal create|split`
 or `orca worktree create` run from Bash. Tabs opened before that, or by hand,
 show at the top level. The tree refreshes every 10 seconds and is left out when
-there is only one tab. Press a tab's name to switch to it; a review tab also
-links to its pull request, read from the review claims in
+there is only one tab. Press a tab's name to switch to it. In a review tab,
+`rev:` switches to the tab and `repo#number` opens the pull request, read from
+the review claims in
 `~/.cache/orca-tabs/reviews`.
 
 `skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`

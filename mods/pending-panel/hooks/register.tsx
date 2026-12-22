@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, Timer } from 'claude-code'
 
 import type { Pending, TabRow } from '../types'
-import { reviewUrlsIn, tabsIn, treeOf } from './tree'
+import { linkedTitle, reviewUrlsIn, tabsIn, treeOf } from './tree'
 
 const COMMAND = 'pending'
 const PANE = { id: 'pending', title: 'Pending' } as const
@@ -220,14 +220,19 @@ export const register: Register = on => {
       <Box flexDirection="column">
         {listText && <Markdown text={listText} />}
         {rows.length > 0 && <Text bold>Tabs</Text>}
-        {rows.map(({ handle, lead, title, isSelf, url }) => (
-          <Box flexDirection="row">
-            <Text dimColor>{lead}</Text>
-            {isSelf ? <Text bold>{title} ← this chat</Text> : <Button key={handle} plain label={title} onPress={() => switchTo($, handle)} />}
-            {url && <Text> </Text>}
-            {url && <Link href={url} label="PR ↗" />}
-          </Box>
-        ))}
+        {rows.map(({ handle, lead, title, isSelf, url }) => {
+          const { name, ref } = linkedTitle(title, url)
+          return (
+            <Box flexDirection="row">
+              <Text dimColor>{lead}</Text>
+              {name && !isSelf && <Button key={handle} plain label={name} onPress={() => switchTo($, handle)} />}
+              {name && isSelf && <Text bold>{name}</Text>}
+              {name && ref && <Text> </Text>}
+              {ref && <Link href={url} label={ref} />}
+              {isSelf && <Text bold> ← this chat</Text>}
+            </Box>
+          )
+        })}
       </Box>
     )
   })

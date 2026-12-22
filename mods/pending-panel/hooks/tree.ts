@@ -23,6 +23,15 @@ export const tabsIn = (stdout: string): Tab[] => {
   }
 }
 
+const PULL_REQUEST = /\/([^/]+?)\/(?:-\/merge_requests|pull)\/(\d+)/
+
+export const linkedTitle = (title: string, url: string): { name: string; ref: string } => {
+  const [, repo, number] = url.match(PULL_REQUEST) ?? []
+  if (!repo) return { name: title, ref: '' }
+  const ref = `${repo.toLowerCase()}#${number}`
+  return { name: title.replace(new RegExp(`\\s*${ref.replace(/\./g, '\\.')}(?!\\d)`, 'i'), '').trim(), ref }
+}
+
 export const treeOf = (
   tabs: readonly Tab[],
   parents: ReadonlyMap<string, string>,

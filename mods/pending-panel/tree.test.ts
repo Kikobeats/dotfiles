@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { reviewUrlsIn, tabsIn, treeOf } from './hooks/tree'
+import { linkedTitle, reviewUrlsIn, tabsIn, treeOf } from './hooks/tree'
 
 const textOf = (rows: ReturnType<typeof treeOf>) => rows.map(row => `${row.lead}${row.title}${row.isSelf ? ' *' : ''}`).join('\n')
 
@@ -36,6 +36,15 @@ describe('the tab tree', () => {
     expect([...urls]).toEqual([['b', 'https://github.com/o/r/pull/1']])
   })
 
+  test('names the link after the pull request and keeps the rest of the title for the tab', () => {
+    const url = 'https://github.com/o/www/pull/26'
+    expect(linkedTitle('rev: www#26 (www)', url)).toEqual({ name: 'rev: (www)', ref: 'www#26' })
+    expect(linkedTitle('rev: www#260', url)).toEqual({ name: 'rev: www#260', ref: 'www#26' })
+    expect(linkedTitle('Reviewing', url)).toEqual({ name: 'Reviewing', ref: 'www#26' })
+    expect(linkedTitle('rev: api#7', 'https://gitlab.com/microlink/api/-/merge_requests/7')).toEqual({ name: 'rev:', ref: 'api#7' })
+    expect(linkedTitle('main', '')).toEqual({ name: 'main', ref: '' })
+  })
+
   test('each tab of the panel links to its tab and to its pull request', async ($, on) => {
     mock.clock(on)
     const env: Record<string, string> = { CLAUDE_CONFIG_DIR: '/c', ORCA_TERMINAL_HANDLE: 'a', ORCA_TABS_STATE_DIR: '/s' }
@@ -61,7 +70,8 @@ describe('the tab tree', () => {
       plugin: 'pending-panel', component: 'Pane', requestId: 'pending', surface: 'terminal',
       props: { title: 'Pending', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 20 }, view: {} }
     })
-    expect(await ui.find({ type: 'Link' })).toBeDefined()
+    expect((await ui.find({ type: 'Link' }))?.props).toMatchObject({ href: 'https://github.com/o/r/pull/1', label: 'r#1' })
+    expect(await ui.find({ type: 'Button', text: /r#1/ })).toBeUndefined()
     expect(await ui.find({ type: 'Text', text: /└─/ })).toBeDefined()
     await ui.press({ key: 'b' })
     expect(ran.at(-1)).toEqual(['orca', 'terminal', 'switch', '--terminal', 'b'])
