@@ -3,7 +3,6 @@
 
 const { spawnSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
-const { recordParent } = require('../mods/orca-tabs/scripts/parent.mjs')
 
 const ORCA = process.env.ORCA_CLI_COMMAND || 'orca'
 const DEFAULT_AGENT = 'claude'
@@ -130,7 +129,6 @@ const start = (plan, options) => {
   const id = launch?.worktreeId ?? worktree.id
   const location = worktree?.path ?? id
   console.log(`${plan.displayName}\n  ${location}`)
-  recordParent(launch?.outcome?.handle)
   const warning = launch?.warning ?? result.warning
   if (warning) report(plan.url, `warning: ${warning}`)
   const outcome = launch?.prompt?.outcome

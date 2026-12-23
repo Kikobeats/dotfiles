@@ -346,13 +346,3 @@ test('does not contact a GitLab host whose repo is not in Orca', t => {
   assert.match(result.stderr, /evil\.example\/a\/b is not in Orca/)
   assert.ok(result.calls.every(([command]) => command !== 'glab'))
 })
-
-test('records the tab that ran it as the parent of the new agent tab', t => {
-  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-issue-config-'))
-  t.after(() => fs.rmSync(config, { recursive: true, force: true }))
-  const launch = { ...delivered('handed-to-terminal'), outcome: { kind: 'terminal', handle: 'term_child' } }
-  const OVERRIDE = JSON.stringify({ create: { stdout: JSON.stringify({ ok: true, result: { worktree: WORKTREE, launch } }) } })
-  const result = orcaIssue(t, [GATEWAY], { OVERRIDE, CLAUDE_CONFIG_DIR: config, ORCA_TERMINAL_HANDLE: 'term_parent' })
-  assert.equal(result.status, 0, result.stderr)
-  assert.equal(fs.readFileSync(path.join(config, 'tabs', 'term_child'), 'utf8'), 'term_parent')
-})
