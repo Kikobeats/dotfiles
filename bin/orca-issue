@@ -3,6 +3,7 @@
 
 const { spawnSync } = require('node:child_process')
 const { parseArgs } = require('node:util')
+const { recordParent } = require('../mods/orca-tabs/scripts/parent.mjs')
 
 const ORCA = process.env.ORCA_CLI_COMMAND || 'orca'
 const DEFAULT_AGENT = 'claude'
@@ -75,22 +76,23 @@ const parseIssueUrl = input => {
 
 const issueKey = ({ host, slug, number }) => `${host}/${slug}#${number}`.toLowerCase()
 
-const resolveIssue = issue => {
-  const { host, slug, number, url } = issue
-  if (host === GITHUB_HOST) {
-    const found = run('gh', ['issue', 'view', url, '--json', 'title,url'])
-    return { ...parseIssueUrl(found.url), title: found.title }
-  }
-  const found = run('glab', ['api', `projects/${encodeURIComponent(slug)}/issues/${number}`, '--hostname', host])
-  if (found.moved_to_id) throw new Error(`${url} was moved to another project: pass its new URL`)
-  return { ...issue, title: found.title }
-}
-
 const findRepo = (repos, { host, slug }) => {
   const key = `${host}/${slug}`.toLowerCase()
   const repo = repos.find(({ gitRemoteIdentity }) => gitRemoteIdentity?.canonicalKey?.toLowerCase() === key)
   if (!repo) throw new Error(`${host}/${slug} is not in Orca: add it with \`${ORCA} repo add --path <checkout>\``)
   return repo
+}
+
+const resolveIssue = (issue, repos) => {
+  const { host, slug, number, url } = issue
+  if (host === GITHUB_HOST) {
+    const found = run('gh', ['issue', 'view', url, '--json', 'title,url'])
+    return { ...parseIssueUrl(found.url), title: found.title }
+  }
+  findRepo(repos, issue)
+  const found = run('glab', ['api', `projects/${encodeURIComponent(slug)}/issues/${number}`, '--hostname', host])
+  if (found.moved_to_id) throw new Error(`${url} was moved to another project: pass its new URL`)
+  return { ...issue, title: found.title }
 }
 
 const slugify = text =>
@@ -128,6 +130,7 @@ const start = (plan, options) => {
   const id = launch?.worktreeId ?? worktree.id
   const location = worktree?.path ?? id
   console.log(`${plan.displayName}\n  ${location}`)
+  recordParent(launch?.outcome?.handle)
   const warning = launch?.warning ?? result.warning
   if (warning) report(plan.url, `warning: ${warning}`)
   const outcome = launch?.prompt?.outcome
@@ -147,9 +150,10 @@ const main = () => {
   if (positionals.length === 0) throw new Error(`missing an issue URL\n\n${USAGE}`)
   if (options.effort && !options.model) throw new Error('--effort needs --model')
 
-  const issues = positionals.map(parseIssueUrl).map(resolveIssue)
-  const uniqueIssues = new Map(issues.map(issue => [issueKey(issue), issue]))
+  const parsed = positionals.map(parseIssueUrl)
   const { repos } = orca(['repo', 'list'])
+  const issues = parsed.map(issue => resolveIssue(issue, repos))
+  const uniqueIssues = new Map(issues.map(issue => [issueKey(issue), issue]))
   const plans = [...uniqueIssues.values()].map(issue => toPlan(issue, repos))
   for (const plan of plans) {
     if (options['dry-run']) {

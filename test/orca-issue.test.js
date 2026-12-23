@@ -172,8 +172,8 @@ const found = (command, issue, args) => answering(command, { stdout: JSON.string
 test('asks gh for the issue and orca for its repos, both as JSON', t => {
   const { calls } = orcaIssue(t, [GATEWAY])
   assert.deepEqual(calls.slice(0, 2), [
-    ['gh', 'issue', 'view', GATEWAY, '--json', 'title,url'],
-    ['orca', 'repo', 'list', '--json']
+    ['orca', 'repo', 'list', '--json'],
+    ['gh', 'issue', 'view', GATEWAY, '--json', 'title,url']
   ])
   assert.deepEqual(calls.at(-1), ['orca', 'worktree', 'set', '--worktree', 'id:wt', '--display-name', '#669 Pagó: the "slow" step', '--json'])
 })
@@ -339,4 +339,20 @@ test('reads a number with leading zeros as the same issue', t => {
   const creates = createsOf(result)
   assert.equal(creates.length, 1)
   assert.equal(valueOf(creates[0], '--name'), '404-pago-the-slow-step')
+})
+
+test('does not contact a GitLab host whose repo is not in Orca', t => {
+  const result = orcaIssue(t, ['https://evil.example/a/b/-/issues/1'])
+  assert.match(result.stderr, /evil\.example\/a\/b is not in Orca/)
+  assert.ok(result.calls.every(([command]) => command !== 'glab'))
+})
+
+test('records the tab that ran it as the parent of the new agent tab', t => {
+  const config = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-issue-config-'))
+  t.after(() => fs.rmSync(config, { recursive: true, force: true }))
+  const launch = { ...delivered('handed-to-terminal'), outcome: { kind: 'terminal', handle: 'term_child' } }
+  const OVERRIDE = JSON.stringify({ create: { stdout: JSON.stringify({ ok: true, result: { worktree: WORKTREE, launch } }) } })
+  const result = orcaIssue(t, [GATEWAY], { OVERRIDE, CLAUDE_CONFIG_DIR: config, ORCA_TERMINAL_HANDLE: 'term_parent' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.equal(fs.readFileSync(path.join(config, 'tabs', 'term_child'), 'utf8'), 'term_parent')
 })

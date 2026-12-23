@@ -59,7 +59,8 @@ orca-issue <url> --dry-run               # print the plan, start nothing
 
 The workspace has no parent, so it does not depend on the chat you run it from.
 `--agent` is `claude` unless you say otherwise, and without `--model` the agent
-uses its own default. GitHub URLs must be on github.com, and GitLab URLs, hosted
+uses its own default. Run from an Orca tab, the new agent tab is recorded under
+it in the tab tree. GitHub URLs must be on github.com, and GitLab URLs, hosted
 or self-managed, must have `/-/` in their path. A pull request number and a moved
 GitLab issue are refused, and a transferred GitHub issue is followed. One command starts one agent per
 issue however you spell its URL, but running it twice starts two. It exits 1 when
