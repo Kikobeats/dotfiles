@@ -251,6 +251,8 @@ export const holderOf = (porcelain, branch) =>
 
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
 
+export const mainTreeFor = (tree, git = gitOr) => mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '') ?? tree
+
 export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => {
   const listed = git(['worktree', 'list', '--porcelain'], tree)
   if (listed === null) return { ok: false, message: `cannot list the worktrees of ${tree}` }
@@ -335,7 +337,7 @@ export const withoutCaller = env => Object.fromEntries(Object.entries(env).filte
 
 const watchUntilFinished = ({ url, handle, tree, claim }) => {
   if (process.env.ORCA_TABS_WATCH === 'off') return
-  const main = mainTreeOf(gitOr(['worktree', 'list', '--porcelain'], tree) ?? '') ?? tree
+  const main = mainTreeFor(tree)
   const spec = JSON.stringify({ url, handle, tree, main, claim, stateDir: STATE_DIR })
   const watcher = spawn(process.execPath, [join(import.meta.dirname, 'watch.mjs'), spec], { cwd: homedir(), env: withoutCaller(process.env), detached: true, stdio: 'ignore' })
   watcher.on('error', error => console.error(`review: the tab will not close by itself: ${error.message}`))

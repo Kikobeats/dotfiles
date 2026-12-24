@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, withoutCaller } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -1289,4 +1289,21 @@ test('a watcher inherits no variable that names the calling terminal', () => {
   const caller = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
   const env = Object.fromEntries([...caller, 'ORCA_USER_DATA_PATH', 'PATH'].map(name => [name, name]))
   assert.deepEqual(withoutCaller(env), { ORCA_USER_DATA_PATH: 'ORCA_USER_DATA_PATH', PATH: 'PATH' })
+})
+
+test('the watcher works from the main checkout, or the tree itself when git cannot list', () => {
+  assert.equal(mainTreeFor('/trees/review-7', () => 'worktree /repo\nHEAD a\n\nworktree /trees/review-7\nHEAD a\n'), '/repo')
+  assert.equal(mainTreeFor('/trees/review-7', () => null), '/trees/review-7')
+})
+
+test('an orca call takes the time limit it is given', t => {
+  const bin = mkdtempSync(join(tmpdir(), 'review-orca-'))
+  const { PATH } = process.env
+  t.after(() => {
+    process.env.PATH = PATH
+    rmSync(bin, { recursive: true, force: true })
+  })
+  writeFileSync(join(bin, 'orca'), `#!/bin/sh\nexec sleep 2\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${PATH}`
+  assert.match(orcaOr(['worktree', 'rm'], { timeout: 100 }).error.message, /ETIMEDOUT/)
 })
