@@ -148,7 +148,7 @@ const realPathOf = path => {
   }
 }
 
-const isChatIn = tree => ({ kind, worktreeId = '' }) => kind !== 'terminal' && realPathOf(worktreeId.split('::').at(-1)) === realPathOf(tree)
+const isChatIn = tree => ({ kind, worktreeId = '' }) => kind !== 'terminal' && realPathOf(worktreeId.replace(/^.*?::/, '')) === realPathOf(tree)
 
 const userOf = spec => {
   try {

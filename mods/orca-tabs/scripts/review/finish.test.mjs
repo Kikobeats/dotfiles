@@ -756,3 +756,11 @@ test('an agent chat recorded under a symlinked path keeps the worktree', t => {
   assert.match(remove(made, chatAt(link)), /: it has an agent chat$/)
   assert.match(remove(made, { listAgents: () => ({ ok: true, result: { agents: [{ kind: 'chat' }] } }) }), /^removed /)
 })
+
+test('an agent chat in a path that holds :: keeps the worktree', t => {
+  const made = checkout(t)
+  const odd = join(made.dir, 'a::b')
+  symlinkSync(made.tree, odd)
+  const listAgents = () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${odd}` }] } })
+  assert.match(remove(made, { listAgents }), /: it has an agent chat$/)
+})
