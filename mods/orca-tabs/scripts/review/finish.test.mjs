@@ -747,3 +747,12 @@ test('a worktree for a branch that was already here goes, and the branch stays',
   assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
   assert.equal(hasBranch(made.main), true)
 })
+
+test('an agent chat recorded under a symlinked path keeps the worktree', t => {
+  const made = checkout(t)
+  const link = join(made.dir, 'link')
+  symlinkSync(made.tree, link)
+  const chatAt = path => ({ listAgents: () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${path}` }] } }) })
+  assert.match(remove(made, chatAt(link)), /: it has an agent chat$/)
+  assert.match(remove(made, { listAgents: () => ({ ok: true, result: { agents: [{ kind: 'chat' }] } }) }), /^removed /)
+})

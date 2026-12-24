@@ -140,6 +140,16 @@ export const programIn = (tree, openPaths, argsOf) => {
   return null
 }
 
+const realPathOf = path => {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return path
+  }
+}
+
+const isChatIn = tree => ({ kind, worktreeId = '' }) => kind !== 'terminal' && realPathOf(worktreeId.split('::').at(-1)) === realPathOf(tree)
+
 const userOf = spec => {
   try {
     return foundUser(spec)
@@ -156,8 +166,7 @@ const foundUser = ({ tree, openPaths, argsOf, listAgents }) => {
   const agents = listAgents()
   if (!agents.ok) return `Orca did not list its agents: ${orcaReason(agents)}`
   if (agents.result.truncated) return 'Orca listed only part of its agents'
-  const chat = agents.result.agents.find(({ kind, worktreeId }) => kind !== 'terminal' && worktreeId?.endsWith(`::${tree}`))
-  return chat ? 'it has an agent chat' : null
+  return agents.result.agents.some(isChatIn(tree)) ? 'it has an agent chat' : null
 }
 
 const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
