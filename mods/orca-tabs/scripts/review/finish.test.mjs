@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { cacheTreesOf, isIdleReply, lastLineOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { isIdleReply, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -121,21 +121,6 @@ test('only finished listings of folders and open files are trusted', () => {
   }
 })
 
-test('the loop-review trees of a pull request are found where the pruner looks', t => {
-  const main = realpathSync(mkdtempSync(join(tmpdir(), 'review-cache-')))
-  t.after(() => rmSync(main, { recursive: true, force: true }))
-  const at = (...names) => join(main, 'cache', ...names)
-  for (const tree of [at('github.com', 'Acme', 'app', '7'), at('gitlab.com', 'acme', 'tools', 'api', '9')]) mkdirSync(tree, { recursive: true })
-  const found = url => cacheTreesOf(url, { env: { LOOP_REVIEW_CACHE: 'cache' }, cwd: main })
-  assert.deepEqual(found(URL), [at('github.com', 'Acme', 'app', '7')])
-  assert.deepEqual(found('https://gitlab.com/acme/tools/api/-/merge_requests/9'), [at('gitlab.com', 'acme', 'tools', 'api', '9')])
-  assert.deepEqual(found('https://github.com/acme/app/pull/8'), [])
-})
-
-test('without a cache of its own the pruner and the watcher look under the home folder', () => {
-  assert.deepEqual(cacheTreesOf('https://github.com/no-such-owner/no-such-repo/pull/1', { env: {}, cwd: '/' }), [])
-})
-
 test('an unreadable tab breaks the run of idle checks', async () => {
   const { pauses } = await watch({ tabState: inTurn(['open', 'unknown', 'open']) })
   assert.equal(pauses, 4)
@@ -146,6 +131,15 @@ test('a command reports its last line, or why it has none', async () => {
   assert.equal(await lastLineOf('sh', ['-c', 'echo one; echo two'], options), 'two')
   assert.equal(await lastLineOf('sh', ['-c', 'true'], options), 'sh said nothing')
   assert.match(await lastLineOf('no-such-command', [], options), /^no-such-command did not run: /)
+})
+
+test('a list is every line of a command that succeeded, and nothing from one that failed', async () => {
+  const options = { cwd: tmpdir(), timeoutMs: DEADLINE_MS }
+  assert.deepEqual(await linesOf('sh', ['-c', 'echo /a; echo; echo /b'], options), ['/a', '/b'])
+  assert.deepEqual(await linesOf('sh', ['-c', 'true'], options), [])
+  assert.equal(await linesOf('sh', ['-c', 'echo /a; exit 1'], options), null)
+  assert.equal(await linesOf('no-such-command', [], options), null)
+  assert.equal(await linesOf('sh', ['-c', 'sleep 30'], { cwd: tmpdir(), timeoutMs: 200 }), null)
 })
 
 test('a command that outlives its time is killed with its children', async () => {
@@ -219,7 +213,7 @@ const must = (args, cwd) => {
   return out
 }
 
-const checkout = (t, { created = true } = {}) => {
+const checkout = (t, { created = true, ownsBranch = true } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-finish-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const main = join(dir, 'app')
@@ -231,7 +225,7 @@ const checkout = (t, { created = true } = {}) => {
   must(['commit', '-q', '-m', 'first'], main)
   must(['worktree', 'add', '-q', '-b', 'fix', tree], main)
   must(['commit', '-q', '--allow-empty', '-m', 'fix'], tree)
-  if (created) markReviewTree({ tree, git })
+  if (created) markReviewTree({ tree, git, ownsBranch })
   return { dir, main, tree, head: must(['rev-parse', 'HEAD'], tree) }
 }
 
@@ -480,7 +474,7 @@ test('a worktree removed by someone else keeps its branch', t => {
 
 const prune = (made, over = {}) =>
   pruneCacheTree({
-    trees: () => [made.tree],
+    list: async () => [made.tree],
     git,
     openPaths: () => 'p1\ncfish\nfcwd\nn/',
     argsOf: IDLE,
@@ -501,7 +495,7 @@ test('the loop-review tree is pruned only when nothing in it is at risk', async 
 
 test('a prune that did not finish is tried again', async t => {
   const made = checkout(t)
-  const after = async line => (await prune(made, { trees: () => [], prune: async () => line })).settled
+  const after = async line => (await prune(made, { prune: async () => line })).settled
   assert.equal(await after('no loop-review trees for this pull request under /c'), true)
   assert.equal(await after('removed 0, kept 1, skipped 0'), true)
   assert.equal(await after('removed 0, kept 0, skipped 1'), false)
@@ -510,6 +504,7 @@ test('a prune that did not finish is tried again', async t => {
 })
 
 const POLL_MS = 50
+const PRUNER = join(import.meta.dirname, '../../../../bin/loop-review-prune')
 const DEADLINE_MS = 20_000
 
 const until = async condition => {
@@ -526,11 +521,15 @@ const startWatched = (t, over = {}) => {
   const at = name => join(made.dir, name)
   const [bin, state, calls, merged, waiting] = ['bin', 'state', 'calls', 'merged', 'waiting'].map(at)
   mkdirSync(bin)
+  const cached = at('cache/github.com/acme/app/7')
+  mkdirSync(cached, { recursive: true })
+  must(['init', '-q'], cached)
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   const pr = pullState => JSON.stringify({ url: URL, state: pullState, headRefName: 'fix', headRefOid: made.head, isCrossRepository: false })
   fake('gh', `[ -e '${at('broken')}' ] && exit 1
 if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
-  fake('loop-review-prune', `echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
+  fake('loop-review-prune', `case "$*" in *--list) exec '${PRUNER}' "$@" ;; esac
+echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
   fake('orca', `echo "$*" >> '${calls}'
 case "$1 $2" in
   'agent launch') echo '{"ok":true,"result":{"outcome":{"handle":"term_1"}}}' ;;
@@ -558,7 +557,7 @@ esac`)
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const seen = () => readFileSync(calls, 'utf8')
   const times = text => seen().split(text).length - 1
-  return { ...made, state, log: join(state, 'finished.log'), broken: at('broken'), merged, waiting, seen, times }
+  return { ...made, cached, state, log: join(state, 'finished.log'), broken: at('broken'), merged, waiting, seen, times }
 }
 
 test('a started review closes its tab and removes its worktree by itself once merged', async t => {
@@ -569,7 +568,7 @@ test('a started review closes its tab and removes its worktree by itself once me
   await until(() => existsSync(log))
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
-  assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\nprune --pr https:/)
+  assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7 and its branch; removed 0/)
 })
 
@@ -672,10 +671,7 @@ for (const [who, command, args] of [
 }
 
 test('a program running in the loop-review tree holds the prune until it ends', async t => {
-  const { main, merged, log, seen, times } = startWatched(t, { LOOP_REVIEW_CACHE: 'cache' })
-  const cached = join(main, 'cache', 'github.com', 'acme', 'app', '7')
-  mkdirSync(cached, { recursive: true })
-  must(['init', '-q'], cached)
+  const { cached, merged, log, seen, times } = startWatched(t)
   const program = spawn('sleep', ['30'], { cwd: cached, stdio: 'ignore' })
   t.after(() => program.kill())
   writeFileSync(merged, '')
@@ -737,4 +733,17 @@ test('a removal Orca reports as failed after doing it still takes the branch', t
   const remover = laterRemoval(made, { removeTree })
   assert.equal(remover(pr).settled, false)
   assert.equal(remover(pr).message, `removed ${made.tree} and its branch`)
+})
+
+test('the pruner is not run without a listed tree', async t => {
+  const made = checkout(t)
+  const never = async () => assert.fail('pruned')
+  assert.deepEqual(await prune(made, { list: async () => [], prune: never }), { settled: true, message: 'no loop-review tree' })
+  assert.deepEqual(await prune(made, { list: async () => null, prune: never }), { settled: false, message: 'the loop-review trees could not be listed' })
+})
+
+test('a worktree for a branch that was already here goes, and the branch stays', t => {
+  const made = checkout(t, { ownsBranch: false })
+  assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
+  assert.equal(hasBranch(made.main), true)
 })

@@ -2,7 +2,7 @@ import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { cacheTreesOf, isIdleReply, lastLineOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { isIdleReply, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
 import { claimHasHandle } from './registry.mjs'
 import { gitOr, orcaOr, pullRequest, run } from './review.mjs'
@@ -47,10 +47,12 @@ const removeTree = reviewTreeRemoval({
 
 const cleanUp = async pr => {
   const removal = removeTree(pr)
+  const pruneArgs = ['--pr', url]
+  const options = { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS }
   const cache = await pruneCacheTree({
     ...users,
-    trees: () => cacheTreesOf(url, { env: process.env, cwd: main }),
-    prune: () => lastLineOf('loop-review-prune', ['--pr', url], { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS })
+    list: () => linesOf('loop-review-prune', [...pruneArgs, '--list'], options),
+    prune: () => lastLineOf('loop-review-prune', pruneArgs, options)
   })
   return { settled: removal.settled && cache.settled, message: `${removal.message}; ${cache.message}` }
 }

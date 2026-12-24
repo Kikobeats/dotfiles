@@ -1,13 +1,13 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { basename, join, resolve } from 'node:path'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
 
 const IDLE_CHECKS_TO_CLOSE = 2
 const CLEANUP_TRIES = 10
 const MARKER = 'orca-tabs-review'
+const OWNS_BRANCH = 'owns-branch'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
 const LSOF_PARTIAL_EXIT = 1
@@ -15,7 +15,6 @@ const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--intera
 const ORCA_FISH = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
 const ORCA_BASH = /^-?(\S*\/)?bash( -[li]+)* --rcfile .*\/shell-ready\/bash\/rcfile( -[li]+)*$/
 const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
-const PULL_REQUEST_PATH = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)/
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -39,38 +38,30 @@ export const openPathsOf = (tree, lsof) => {
   return folders && files !== null ? `${folders}\n${files}` : null
 }
 
-const namesIn = dir => {
-  try {
-    return readdirSync(dir)
-  } catch {
-    return []
-  }
-}
-
-const anyCaseOf = (dir, name) =>
-  namesIn(dir)
-    .filter(found => found.toLowerCase() === name.toLowerCase())
-    .map(found => join(dir, found))
-
-export const cacheTreesOf = (url, { env, cwd }) => {
-  const [, host, repo, number] = PULL_REQUEST_PATH.exec(url)
-  const root = resolve(cwd, env.LOOP_REVIEW_CACHE || join(homedir(), '.cache', 'loop-review'))
-  return [host, ...repo.split('/'), number].reduce((dirs, name) => dirs.flatMap(dir => anyCaseOf(dir, name)), [root])
-}
-
-export const lastLineOf = (command, args, { cwd, timeoutMs }) =>
+const groupRun = (command, args, { cwd, timeoutMs }) =>
   new Promise(resolve => {
     const child = spawn(command, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
     const timer = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), timeoutMs)
     let output = ''
-    const finish = line => {
+    const finish = result => {
       clearTimeout(timer)
-      resolve(line)
+      resolve(result)
     }
     child.stdout.on('data', chunk => (output += chunk))
-    child.on('error', error => finish(`${command} did not run: ${error.message}`))
-    child.on('close', () => finish(output.trim().split('\n').at(-1) || `${command} said nothing`))
+    child.on('error', error => finish({ error }))
+    child.on('close', code => finish({ code, output }))
   })
+
+export const lastLineOf = async (command, args, options) => {
+  const { error, output } = await groupRun(command, args, options)
+  if (error) return `${command} did not run: ${error.message}`
+  return output.trim().split('\n').at(-1) || `${command} said nothing`
+}
+
+export const linesOf = async (command, args, options) => {
+  const { code, output } = await groupRun(command, args, options)
+  return code === 0 ? output.split('\n').filter(Boolean) : null
+}
 
 export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
   let idleChecks = 0
@@ -115,9 +106,9 @@ const markerOf = ({ tree, git }) => {
   return gitDir && join(gitDir, MARKER)
 }
 
-export const markReviewTree = ({ tree, git }) => {
+export const markReviewTree = ({ tree, git, ownsBranch = false }) => {
   try {
-    writeFileSync(markerOf({ tree, git }), '')
+    writeFileSync(markerOf({ tree, git }), ownsBranch ? OWNS_BRANCH : '')
   } catch (error) {
     console.error(`review: ${tree} will not be removed by itself: ${error.message}`)
   }
@@ -204,8 +195,10 @@ const deleteBranch = ({ branch, head, main, git }) => {
   return true
 }
 
-const removed = ({ tree, main, pr, git, head }) =>
-  settled(`removed ${tree}${deleteBranch({ branch: pr.branch, head, main, git }) ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
+const removed = ({ tree, main, pr, git, head, ownsBranch }) => {
+  const gone = ownsBranch && deleteBranch({ branch: pr.branch, head, main, git })
+  return settled(`removed ${tree}${gone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
+}
 
 export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
   const kept = reason => `kept ${tree}: ${reason}`
@@ -219,19 +212,20 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
   const user = userOf({ tree, openPaths, argsOf, listAgents })
   if (user) return retry(kept(user))
-  onRemove(head)
+  const ownsBranch = readFileSync(markerOf({ tree, git }), 'utf8') === OWNS_BRANCH
+  onRemove({ head, ownsBranch })
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
   if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
-  return removed({ tree, main, pr, git, head })
+  return removed({ tree, main, pr, git, head, ownsBranch })
 }
 
 export const reviewTreeRemoval = spec => {
   let asked
   let final
   const attempt = pr => {
-    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: head => (asked = head) })
-    return asked ? removed({ ...spec, pr, head: asked }) : settled(`${spec.tree} was already gone`)
+    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: found => (asked = found) })
+    return asked ? removed({ ...spec, pr, ...asked }) : settled(`${spec.tree} was already gone`)
   }
   return pr => {
     if (final) return final
@@ -248,8 +242,11 @@ const heldCacheTree = ({ tree, git, openPaths, argsOf, listAgents }) => {
   return user ? retry(`kept ${tree}: ${user}`) : null
 }
 
-export const pruneCacheTree = async ({ trees, prune, ...checks }) => {
-  for (const tree of trees()) {
+export const pruneCacheTree = async ({ list, prune, ...checks }) => {
+  const trees = await list()
+  if (!trees) return retry('the loop-review trees could not be listed')
+  if (!trees.length) return settled('no loop-review tree')
+  for (const tree of trees) {
     const held = heldCacheTree({ ...checks, tree })
     if (held) return held
   }

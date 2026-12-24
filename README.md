@@ -36,6 +36,7 @@ loop-review-prune --dry-run   # list what would go
 loop-review-prune             # remove merged trees and their branches
 loop-review-prune --closed    # also remove pull requests closed without merging
 loop-review-prune --pr <url>  # only look at the tree of this pull request
+loop-review-prune --list      # print the trees it would look at, remove nothing
 ```
 
 It asks `gh` (GitHub) or `glab` (GitLab) for each pull request's state. A tree
@@ -219,7 +220,8 @@ that checks once a minute. When the pull request is merged or closed and the
 reviewer has been idle for two checks in a row, it closes the review tab. After a
 merge it also cleans up:
 
-- the worktree the review created (`review-<number>`) and its local branch;
+- the worktree the review created (`review-<number>`), and its local branch when
+  the review created that too;
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`.
 
 It never forces a removal. A worktree stays when the pull request was closed

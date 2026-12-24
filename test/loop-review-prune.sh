@@ -388,6 +388,23 @@ check "a path next to the cache stays" exists "$sandbox/only-sibling"
 check "empty parents inside the cache are removed" missing "$only/github.com"
 
 one="$sandbox/one-cache"
+review_tree "$app" "$one/github.com/Acme/app/180"
+mkdir -p "$one/github.com/Acme/app/181" "$sandbox/linked"
+git -C "$sandbox/linked" init -q
+echo "gitdir: $sandbox/nowhere" >"$one/github.com/Acme/app/181/.git"
+ln -s one-cache "$sandbox/one-link"
+ln -s "$sandbox/linked" "$one/github.com/Acme/app/182"
+listed() { (cd "$sandbox" && LOOP_REVIEW_CACHE="$1" "$prune" "${@:2}" >"$sandbox/output"); }
+for flag in --list -l; do
+  listed one-link --pr https://github.com/acme/app/pull/180 "$flag"
+  check "$flag prints the physical path of the tree" [ "$(cat "$sandbox/output")" = "$(cd "$one/github.com/Acme/app/180" && pwd -P)" ]
+done
+check "--list removes nothing" exists "$one/github.com/Acme/app/180"
+for number in 181 182 183; do
+  listed one-cache --pr "https://github.com/acme/app/pull/$number" --list
+  check "--list prints nothing for tree $number" [ ! -s "$sandbox/output" ]
+done
+rm -rf "$one/github.com/Acme"
 for number in 90 91; do
   review_tree "$app" "$one/github.com/acme/app/$number"
   github_pull_request acme/app "$number" merged "$(head_of "$one/github.com/acme/app/$number")"
