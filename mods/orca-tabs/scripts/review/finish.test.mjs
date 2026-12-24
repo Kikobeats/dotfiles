@@ -182,10 +182,10 @@ test('a program counts as in the worktree by its folder, an idle shell does not'
 test('a shell is idle only when it was given nothing to run', t => {
   const { tree } = checkout(t)
   const held = args => programIn(tree, `p9\ncbash\nfcwd\nn${tree}`, pid => (pid === '9' ? args : ''))
-  for (const args of ['bash', '-bash', '-/bin/zsh -il', 'fish --login --interactive', '-/opt/homebrew/bin/fish -l -C function report\n  set x "$PWD"\nend', 'fish --init-command set x', 'bash --rcfile /Users/a/Application Support/orca/rc']) {
+  for (const args of ['bash', '-bash', '-/bin/zsh -il', 'fish --login --interactive', '-/opt/homebrew/bin/fish -l -C function __orca_cwd_report --on-event fish_prompt\n  set x "$PWD"\nend']) {
     assert.equal(held(args), null, args)
   }
-  for (const args of ['bash deploy.sh', 'sh -c npm test', '/bin/zsh -c source x && run', 'bash -l deploy.sh', 'bash --norc -x run', 'bash -s', 'sh -c', '']) {
+  for (const args of ['bash deploy.sh', 'sh -c npm test', '/bin/zsh -c source x && run', 'bash -l deploy.sh', 'bash --norc -x run', 'bash -s', 'sh -c', 'fish -C set x deploy.fish', 'fish -l -C set x -c sleep 9', 'bash -C function __orca_x', 'bash --rcfile /a/rc deploy.sh', 'fish --init-command set x', '']) {
     assert.equal(held(args), 'bash', args)
   }
   assert.equal(programIn(tree, `p1\nclogin\nfcwd\nn${tree}`, () => 'login -pf me'), null)
@@ -679,4 +679,18 @@ test('a program running in the loop-review tree holds the prune until it ends', 
   program.kill()
   await until(() => existsSync(log))
   assert.match(seen(), /prune --pr/)
+})
+
+test('a tree that vanishes while its users are checked is kept, not thrown', t => {
+  const made = checkout(t)
+  const openPaths = () => {
+    throw new Error('ENOENT')
+  }
+  assert.deepEqual(removal(made, { openPaths }), { settled: false, message: `kept ${made.tree}: its users could not be checked: ENOENT` })
+})
+
+test('a kept tree says which check could not be made', t => {
+  const made = checkout(t)
+  assert.match(remove(made, { openPaths: () => null }), /: the programs running in it could not be listed$/)
+  assert.match(remove(made, { listAgents: () => ({ ok: false, error: { message: 'down' } }) }), /: Orca did not list its agents: down$/)
 })

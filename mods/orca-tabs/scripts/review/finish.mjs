@@ -11,7 +11,8 @@ const MARKER = 'orca-tabs-review'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
 const LSOF_PARTIAL_EXIT = 1
-const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--interactive))*( (-C|--init-command|--rcfile) .*)?$/s
+const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--interactive))*$/
+const ORCA_SHELL = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
 const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
 const PULL_REQUEST_PATH = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)/
 
@@ -114,7 +115,9 @@ const isReviewTree = spec => {
 
 const SHELLS = new Set(['fish', 'zsh', 'bash', 'sh', 'dash', 'login'])
 
-const isIdleShell = ({ command, pid, argsOf }) => SHELLS.has(command) && (command === 'login' || IDLE_SHELL.test(argsOf(pid)))
+const isIdleArgs = args => IDLE_SHELL.test(args) || ORCA_SHELL.test(args)
+
+const isIdleShell = ({ command, pid, argsOf }) => SHELLS.has(command) && (command === 'login' || isIdleArgs(argsOf(pid)))
 
 export const programIn = (tree, openPaths, argsOf) => {
   const root = realpathSync.native(tree)
@@ -131,7 +134,15 @@ export const programIn = (tree, openPaths, argsOf) => {
   return null
 }
 
-const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
+const userOf = spec => {
+  try {
+    return foundUser(spec)
+  } catch (error) {
+    return `its users could not be checked: ${error.message}`
+  }
+}
+
+const foundUser = ({ tree, openPaths, argsOf, listAgents }) => {
   const paths = openPaths(tree)
   if (!paths) return 'the programs running in it could not be listed'
   const program = programIn(tree, paths, argsOf)
