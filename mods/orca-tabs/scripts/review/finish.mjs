@@ -1,11 +1,19 @@
-import { basename } from 'node:path'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
 
 const IDLE_CHECKS_TO_CLOSE = 2
+const CLEANUP_TRIES = 10
+const MARKER = 'orca-tabs-review'
+
+const settled = message => ({ settled: true, message })
+const retry = message => ({ settled: false, message })
 
 export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
   let idleChecks = 0
+  let cleanups = 0
+  let closed = false
   for (let check = 0; check < checks; check++) {
     await pause()
     const owned = ownsClaim()
@@ -18,8 +26,14 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
     }
     const pr = pull()
     if (!pr || pr.open) continue
-    if (tab === 'open' && !closeTab()) continue
-    return `${tab === 'open' ? 'closed the tab' : 'the tab was already closed'}; ${cleanUp(pr)}`
+    if (tab === 'open') {
+      if (!closeTab()) continue
+      closed = true
+    }
+    const cleaned = await cleanUp(pr)
+    if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
+      return `${closed ? 'closed the tab' : 'the tab was already closed'}; ${cleaned.message}`
+    }
   }
   return null
 }
@@ -29,40 +43,92 @@ export const tabStateOf = reply => {
   return reply.error?.code === 'terminal_handle_stale' ? 'gone' : 'unknown'
 }
 
-const isReviewTree = (tree, number) => new RegExp(`^review-${number}(?:-\\d+)?$`).test(basename(tree))
+export const isIdleReply = reply => reply.ok && reply.result?.wait?.satisfied === true
 
-const otherAgentIn = ({ tree, handle, listTabs }) => {
-  const reply = listTabs()
-  if (!reply.ok) return `Orca did not list its tabs: ${orcaReason(reply)}`
-  if (reply.result.truncated) return 'Orca listed only part of its tabs'
-  const other = reply.result.terminals.find(tab => tab.worktreePath === tree && tab.agentIdentity && tab.handle !== handle)
-  return other ? `${other.handle} runs an agent in it` : null
+const markerOf = ({ tree, git }) => {
+  const gitDir = git(['rev-parse', '--path-format=absolute', '--git-dir'], tree)
+  return gitDir && join(gitDir, MARKER)
 }
 
+export const markReviewTree = ({ tree, git }) => {
+  try {
+    writeFileSync(markerOf({ tree, git }), '')
+  } catch (error) {
+    console.error(`review: ${tree} will not be removed by itself: ${error.message}`)
+  }
+}
+
+const isReviewTree = spec => {
+  const marker = markerOf(spec)
+  return Boolean(marker && existsSync(marker))
+}
+
+const SHELLS = new Set(['fish', 'zsh', 'bash', 'sh', 'dash', 'login'])
+
+export const programIn = (tree, openFolders) => {
+  const root = realpathSync.native(tree)
+  let command
+  for (const line of openFolders.split('\n')) {
+    if (line[0] === 'c') command = line.slice(1)
+    if (line[0] !== 'n' || SHELLS.has(command)) continue
+    const folder = line.slice(1)
+    if (folder === root || folder.startsWith(`${root}/`)) return command
+  }
+  return null
+}
+
+const userOf = ({ tree, openFolders, listAgents }) => {
+  const folders = openFolders()
+  if (!folders) return 'the programs running in it could not be listed'
+  const program = programIn(tree, folders)
+  if (program) return `${program} is running in it`
+  const agents = listAgents()
+  if (!agents.ok) return `Orca did not list its agents: ${orcaReason(agents)}`
+  if (agents.result.truncated) return 'Orca listed only part of its agents'
+  const chat = agents.result.agents.find(({ kind, worktreeId }) => kind !== 'terminal' && worktreeId?.endsWith(`::${tree}`))
+  return chat ? 'it has an agent chat' : null
+}
+
+const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
 const HIDDEN_EDIT_FLAG = /^[a-zS]/m
 
-const reasonToKeep = ({ tree, handle, pr, git, listTabs }) => {
-  const changes = git(['status', '--porcelain', '--untracked-files=all'], tree)
-  if (changes === null) return 'its changes could not be read'
+const unsavedFile = ({ tree, git }) => {
+  const status = git(['status', '--porcelain', '--ignored', '--untracked-files=normal'], tree)
   const flags = git(['ls-files', '-v'], tree)
-  if (flags === null) return 'its files could not be listed'
-  if (changes || HIDDEN_EDIT_FLAG.test(flags)) return 'it has uncommitted changes'
-  if (!pr.branch || git(['branch', '--show-current'], tree) !== pr.branch) return 'it is not on the branch of the pull request'
-  if (!pr.head || git(['merge-base', '--is-ancestor', 'HEAD', pr.head], tree) === null) return 'it has commits the pull request does not'
-  return otherAgentIn({ tree, handle, listTabs })
+  if (status === null || flags === null) return 'its files could not be read'
+  const lines = status.split('\n').filter(Boolean)
+  if (lines.some(line => !line.startsWith('!!')) || HIDDEN_EDIT_FLAG.test(flags)) return 'it has uncommitted changes'
+  const ignored = lines.map(line => line.slice(3)).find(path => !REBUILT.has(basename(path)))
+  return ignored ? `it has the ignored file ${ignored}` : null
 }
 
-export const removeReviewTree = ({ tree, main, number, handle, pr, git, listTabs, removeTree }) => {
-  if (!isReviewTree(tree, number)) return `kept ${tree}, which the review did not create`
-  if (!pr.merged) return `kept ${tree}: the pull request was closed without merging`
-  const reason = reasonToKeep({ tree, handle, pr, git, listTabs })
-  if (reason) return `kept ${tree}: ${reason}`
+const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number => `refs/merge-requests/${number}/head` }
+
+const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
+
+const fetchHead = ({ tree, forge, number, pr, git }) => {
+  if (hasCommit({ sha: pr.head, tree, git })) return true
+  const remote = git(['config', `branch.${pr.branch}.remote`], tree) ?? 'origin'
+  git(['fetch', '-q', remote, HEAD_REF[forge](number)], tree)
+  return hasCommit({ sha: pr.head, tree, git })
+}
+
+export const removeReviewTree = ({ tree, main, forge, number, pr, git, openFolders, listAgents, removeTree }) => {
+  const kept = reason => `kept ${tree}: ${reason}`
+  if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
+  if (!pr.merged) return settled(kept('the pull request was closed without merging'))
+  if (!pr.branch || git(['branch', '--show-current'], tree) !== pr.branch) return settled(kept('it is not on the branch of the pull request'))
+  const unsaved = unsavedFile({ tree, git })
+  if (unsaved) return settled(kept(unsaved))
+  if (!pr.head || !fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
+  if (git(['merge-base', '--is-ancestor', 'HEAD', pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
+  const user = userOf({ tree, openFolders, listAgents })
+  if (user) return retry(kept(user))
   const head = git(['rev-parse', 'HEAD'], tree)
-  const removed = removeTree()
-  if (!removed.ok) return `kept ${tree}: ${orcaReason(removed)}`
-  const ref = `refs/heads/${pr.branch}`
-  const left = git(['rev-parse', '-q', '--verify', ref], main)
-  if (left === null) return `removed ${tree} and its branch`
-  if (left !== head || git(['branch', '-D', pr.branch], main) === null) return `removed ${tree}, kept its branch ${pr.branch}`
-  return `removed ${tree} and its branch`
+  const reply = removeTree()
+  if (!reply.ok) return retry(kept(orcaReason(reply)))
+  if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
+  const left = git(['rev-parse', '-q', '--verify', `refs/heads/${pr.branch}`], main)
+  const isBranchGone = left === null || (left === head && git(['branch', '-D', pr.branch], main) !== null)
+  return settled(`removed ${tree}${isBranchGone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
 }

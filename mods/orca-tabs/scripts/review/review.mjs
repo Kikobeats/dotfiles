@@ -4,6 +4,7 @@ import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, showTabArgs } from './lib.mjs'
+import { markReviewTree } from './finish.mjs'
 import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
@@ -281,7 +282,7 @@ const undoRenamed = ({ created, existed, orcaCall }) => {
   return reply.ok ? 'it was removed' : `remove it by hand: ${orcaReason(reply)}`
 }
 
-export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller = null, git = gitOr, orcaCall }) => {
+export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller = null, git = gitOr, mark = markReviewTree, orcaCall }) => {
   const synced = syncBranch({ branch, remote, tree, git })
   if (!synced.ok) return synced
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
@@ -298,6 +299,7 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller
   const tracking = [['remote', remote], ['merge', `refs/heads/${branch}`]]
   const tracks = tracking.every(([key, value]) => git(['config', `branch.${branch}.${key}`, value], created.path) !== null)
   if (!tracks) return { ok: false, message: `${created.path} is on ${branch} but cannot track ${remote}/${branch}` }
+  mark({ tree: created.path, git })
   return { ok: true, path: created.path, created: true }
 }
 
@@ -326,11 +328,15 @@ const trustFolder = spec => {
   }
 }
 
+const CALLER_VARIABLES = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
+
+const withoutCaller = env => Object.fromEntries(Object.entries(env).filter(([name]) => !CALLER_VARIABLES.includes(name)))
+
 const watchUntilFinished = ({ url, handle, tree, claim }) => {
   if (process.env.ORCA_TABS_WATCH === 'off') return
   const main = mainTreeOf(gitOr(['worktree', 'list', '--porcelain'], tree) ?? '') ?? tree
   const spec = JSON.stringify({ url, handle, tree, main, claim, stateDir: STATE_DIR })
-  const watcher = spawn(process.execPath, [join(import.meta.dirname, 'watch.mjs'), spec], { cwd: homedir(), detached: true, stdio: 'ignore' })
+  const watcher = spawn(process.execPath, [join(import.meta.dirname, 'watch.mjs'), spec], { cwd: homedir(), env: withoutCaller(process.env), detached: true, stdio: 'ignore' })
   watcher.on('error', error => console.error(`review: the tab will not close by itself: ${error.message}`))
   watcher.unref()
 }

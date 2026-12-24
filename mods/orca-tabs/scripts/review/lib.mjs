@@ -75,7 +75,7 @@ const IDLE_TIMEOUT_MS = '3000'
 
 export const idleArgs = ({ handle }) => ['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', IDLE_TIMEOUT_MS, '--json']
 
-export const listTabsArgs = () => ['terminal', 'list', '--limit', '10000', '--json']
+export const listAgentsArgs = () => ['agent', 'list', '--json']
 
 export const removeTreeArgs = ({ tree }) => ['worktree', 'rm', '--worktree', `path:${tree}`, '--json']
 

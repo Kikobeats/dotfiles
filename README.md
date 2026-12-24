@@ -224,12 +224,15 @@ merge it also cleans up:
 
 It never forces a removal. A worktree stays when the pull request was closed
 without merging, or when it has uncommitted changes, commits the pull request
-lacks, another branch checked out, or another agent running in it. A checkout the
-review did not create, such as the one the feature was written in, always stays.
-A plain shell open in a removed worktree is closed with it.
+lacks, another branch checked out, an ignored file that is not build output (an
+`.env`, for example), an agent chat, or a program running in it. The watcher
+retries while something is running, 10 checks in all, then leaves it. A checkout
+the review did not create, such as the one the feature was written in, always
+stays: the review marks the ones it creates in their git folder. A plain shell
+open in a removed worktree is closed with it.
 
-A review that ends without a merge keeps its tab, so you can read what it waits
-for. If you close the tab by hand, the cleanup still runs after the merge. A
+While the pull request is open the tab stays, so you can read what the review
+waits for. It also stays while the reviewer has a question open. If you close the tab by hand, the cleanup still runs after the merge. A
 closed Claude review can be reopened with `claude --resume`.
 
 Each result is one line in `~/.cache/orca-tabs/finished.log`. The process stops

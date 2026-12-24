@@ -464,6 +464,7 @@ test('a worktree is created from the main tree on the branch, linked to its pull
   const porcelain = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n\nworktree /repo/sub\nHEAD a\ndetached\n'
   const { git, calls } = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': 'refs/heads/master\nrefs/heads/fix-2' })
   const asked = []
+  const marked = []
   const worktree = { path: '/trees/review-2097', branch: 'refs/heads/fix' }
   const result = createTree({
     forge: 'gitlab',
@@ -472,12 +473,14 @@ test('a worktree is created from the main tree on the branch, linked to its pull
     remote: 'upstream',
     tree: '/repo/sub',
     git,
+    mark: ({ tree }) => marked.push(tree),
     orcaCall: args => {
       asked.push(args)
       return { ok: true, result: { worktree } }
     }
   })
   assert.deepEqual(result, { ok: true, path: '/trees/review-2097', created: true })
+  assert.deepEqual(marked, ['/trees/review-2097'])
   assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
   assert.deepEqual(calls.slice(-2), [
     ['/trees/review-2097', 'config', 'branch.fix.remote', 'upstream'],
@@ -607,6 +610,7 @@ test('a review is watched once its claim is recorded, and not when it failed to 
   assert.deepEqual(watched, [{ url: GITHUB, handle: 'term_1', tree: '/repo', claim: { ok: true, path: '/claim', token: 't' } }])
   assert.equal(review({ claim, watch, launch: () => ({ ok: false }) }).ok, false)
   assert.equal(review({ claim, watch, record: () => false, pause: () => {} }).ok, false)
+  assert.equal(review({ claim, watch, launch: () => ({ ok: true, result: {} }) }).ok, true)
   assert.equal(watched.length, 1)
 })
 
@@ -1240,7 +1244,7 @@ test('a claim is written under the default reviews cache', t => {
   mkdirSync(home)
   fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
   fake('orca', `echo '${ORCA_OK}'`)
-  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home, ORCA_TERMINAL_HANDLE: CALLER_TAB }
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home, ORCA_TERMINAL_HANDLE: CALLER_TAB, ORCA_TABS_WATCH: 'off' }
   delete env.CLAUDE_CONFIG_DIR
   delete env.ORCA_TABS_STATE_DIR
   const result = spawnSync(process.execPath, [entry('claude'), `--target=${GITHUB}`], { cwd: here, encoding: 'utf8', env })
