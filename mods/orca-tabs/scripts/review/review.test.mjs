@@ -58,6 +58,7 @@ const sandbox = t => {
         ORCA_WORKTREE_ID: caller,
         ORCA_TABS_STATE_DIR: join(dir, 'state'),
         ORCA_TERMINAL_HANDLE: CALLER_TAB,
+        ORCA_TABS_WATCH: 'off',
         CLAUDE_CONFIG_DIR: join(dir, 'claude')
       }
     })
@@ -573,7 +574,7 @@ test('github and gitlab report their own open state', () => {
   const github = pullRequest({ forge: 'github', target: GITHUB, tree: '/repo', runCommand })
   assert.equal(github.open, true)
   assert.equal(github.url, GITHUB)
-  assert.deepEqual(calls[0], ['gh', 'pr', 'view', GITHUB, '--json', 'url,state,headRefName,isCrossRepository'])
+  assert.deepEqual(calls[0], ['gh', 'pr', 'view', GITHUB, '--json', 'url,state,headRefName,headRefOid,isCrossRepository'])
   assert.equal(github.branch, 'fix-login')
   const gitlab = pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand })
   assert.equal(gitlab.open, true)
@@ -582,6 +583,31 @@ test('github and gitlab report their own open state', () => {
   assert.deepEqual(calls[1], ['glab', 'mr', 'view', '--output', 'json'])
   assert.equal(pullRequest({ forge: 'github', target: null, tree: '/repo', runCommand: () => JSON.stringify({ url: GITHUB, state: 'CLOSED' }) }).open, false)
   assert.equal(pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand: () => JSON.stringify({ web_url: GITLAB, state: 'merged' }) }).open, false)
+})
+
+test('github and gitlab report a merge and its head apart from a close', () => {
+  const read = (forge, reply) => {
+    const { open, merged, head } = pullRequest({ forge, target: null, tree: '/repo', runCommand: () => JSON.stringify(reply) })
+    return { open, merged, head }
+  }
+  const github = state => read('github', { url: GITHUB, state, headRefOid: 'abc' })
+  const gitlab = state => read('gitlab', { web_url: GITLAB, state, sha: 'abc' })
+  assert.deepEqual(github('MERGED'), { open: false, merged: true, head: 'abc' })
+  assert.deepEqual(github('CLOSED'), { open: false, merged: false, head: 'abc' })
+  assert.deepEqual(gitlab('merged'), { open: false, merged: true, head: 'abc' })
+  assert.deepEqual(gitlab('closed'), { open: false, merged: false, head: 'abc' })
+  assert.deepEqual(gitlab('locked'), { open: true, merged: false, head: 'abc' })
+})
+
+test('a review is watched once its claim is recorded, and not when it failed to start', () => {
+  const watched = []
+  const watch = spec => watched.push(spec)
+  const claim = () => ({ ok: true, path: '/claim', token: 't' })
+  assert.equal(review({ claim, watch }).ok, true)
+  assert.deepEqual(watched, [{ url: GITHUB, handle: 'term_1', tree: '/repo', claim: { ok: true, path: '/claim', token: 't' } }])
+  assert.equal(review({ claim, watch, launch: () => ({ ok: false }) }).ok, false)
+  assert.equal(review({ claim, watch, record: () => false, pause: () => {} }).ok, false)
+  assert.equal(watched.length, 1)
 })
 
 test('the branch of a fork is not a branch of this repo', () => {

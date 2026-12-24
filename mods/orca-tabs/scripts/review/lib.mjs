@@ -69,6 +69,18 @@ export const renameTabArgs = ({ handle, title }) => ['terminal', 'rename', '--te
 
 export const closeTabArgs = ({ handle }) => ['terminal', 'close', '--terminal', handle, '--json']
 
+export const showTabArgs = ({ handle }) => ['terminal', 'show', '--terminal', handle, '--json']
+
+const IDLE_TIMEOUT_MS = '3000'
+
+export const idleArgs = ({ handle }) => ['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', IDLE_TIMEOUT_MS, '--json']
+
+export const listTabsArgs = () => ['terminal', 'list', '--limit', '10000', '--json']
+
+export const removeTreeArgs = ({ tree }) => ['worktree', 'rm', '--worktree', `path:${tree}`, '--json']
+
+export const orcaReason = reply => reply.error?.message ?? 'unknown error'
+
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
 const launchInTreeArgs = ({ agent, url, tree }) => [
