@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { cacheTreeOf, isIdleReply, lastLineOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { cacheTreesOf, isIdleReply, lastLineOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -121,11 +121,19 @@ test('only finished listings of folders and open files are trusted', () => {
   }
 })
 
-test('the loop-review tree of a pull request is named from its URL', () => {
-  const env = { LOOP_REVIEW_CACHE: '/cache' }
-  assert.equal(cacheTreeOf(URL, env), '/cache/github.com/acme/app/7')
-  assert.equal(cacheTreeOf('https://gitlab.com/acme/tools/api/-/merge_requests/9', env), '/cache/gitlab.com/acme/tools/api/9')
-  assert.match(cacheTreeOf(URL, {}), /\/\.cache\/loop-review\/github\.com\/acme\/app\/7$/)
+test('the loop-review trees of a pull request are found where the pruner looks', t => {
+  const main = realpathSync(mkdtempSync(join(tmpdir(), 'review-cache-')))
+  t.after(() => rmSync(main, { recursive: true, force: true }))
+  const at = (...names) => join(main, 'cache', ...names)
+  for (const tree of [at('github.com', 'Acme', 'app', '7'), at('gitlab.com', 'acme', 'tools', 'api', '9')]) mkdirSync(tree, { recursive: true })
+  const found = url => cacheTreesOf(url, { env: { LOOP_REVIEW_CACHE: 'cache' }, cwd: main })
+  assert.deepEqual(found(URL), [at('github.com', 'Acme', 'app', '7')])
+  assert.deepEqual(found('https://gitlab.com/acme/tools/api/-/merge_requests/9'), [at('gitlab.com', 'acme', 'tools', 'api', '9')])
+  assert.deepEqual(found('https://github.com/acme/app/pull/8'), [])
+})
+
+test('without a cache of its own the pruner and the watcher look under the home folder', () => {
+  assert.deepEqual(cacheTreesOf('https://github.com/no-such-owner/no-such-repo/pull/1', { env: {}, cwd: '/' }), [])
 })
 
 test('an unreadable tab breaks the run of idle checks', async () => {
@@ -472,7 +480,7 @@ test('a worktree removed by someone else keeps its branch', t => {
 
 const prune = (made, over = {}) =>
   pruneCacheTree({
-    tree: made.tree,
+    trees: () => [made.tree],
     git,
     openPaths: () => 'p1\ncfish\nfcwd\nn/',
     argsOf: IDLE,
@@ -493,8 +501,7 @@ test('the loop-review tree is pruned only when nothing in it is at risk', async 
 
 test('a prune that did not finish is tried again', async t => {
   const made = checkout(t)
-  const tree = join(made.dir, 'gone')
-  const after = async line => (await prune({ tree }, { prune: async () => line })).settled
+  const after = async line => (await prune(made, { trees: () => [], prune: async () => line })).settled
   assert.equal(await after('no loop-review trees for this pull request under /c'), true)
   assert.equal(await after('removed 0, kept 1, skipped 0'), true)
   assert.equal(await after('removed 0, kept 0, skipped 1'), false)
@@ -665,8 +672,8 @@ for (const [who, command, args] of [
 }
 
 test('a program running in the loop-review tree holds the prune until it ends', async t => {
-  const { dir, merged, log, seen, times } = startWatched(t)
-  const cached = join(dir, 'cache', 'github.com', 'acme', 'app', '7')
+  const { main, merged, log, seen, times } = startWatched(t, { LOOP_REVIEW_CACHE: 'cache' })
+  const cached = join(main, 'cache', 'github.com', 'acme', 'app', '7')
   mkdirSync(cached, { recursive: true })
   must(['init', '-q'], cached)
   const program = spawn('sleep', ['30'], { cwd: cached, stdio: 'ignore' })
@@ -693,4 +700,25 @@ test('a kept tree says which check could not be made', t => {
   const made = checkout(t)
   assert.match(remove(made, { openPaths: () => null }), /: the programs running in it could not be listed$/)
   assert.match(remove(made, { listAgents: () => ({ ok: false, error: { message: 'down' } }) }), /: Orca did not list its agents: down$/)
+})
+
+test('a finished removal is not repeated against a branch made again', t => {
+  const made = checkout(t)
+  const pr = { open: false, merged: true, branch: 'fix', head: made.head }
+  const remover = laterRemoval(made, { removeTree: () => ({ ok: git(['worktree', 'remove', made.tree], made.main) !== null }) })
+  const first = remover(pr)
+  must(['branch', 'fix', made.head], made.main)
+  assert.deepEqual(remover(pr), first)
+  assert.equal(hasBranch(made.main), true)
+})
+
+test('a branch checked out while its ref is read is kept', t => {
+  const made = checkout(t)
+  const checkingOut = (args, cwd) => {
+    const out = git(args, cwd)
+    if (args[0] === 'for-each-ref') must(['switch', '-q', 'fix'], made.main)
+    return out
+  }
+  assert.match(remove(made, { git: checkingOut }), /kept its branch fix$/)
+  assert.equal(hasBranch(made.main), true)
 })

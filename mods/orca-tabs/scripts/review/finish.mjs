@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
-import { existsSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
 
@@ -39,9 +39,23 @@ export const openPathsOf = (tree, lsof) => {
   return folders && files !== null ? `${folders}\n${files}` : null
 }
 
-export const cacheTreeOf = (url, env) => {
+const namesIn = dir => {
+  try {
+    return readdirSync(dir)
+  } catch {
+    return []
+  }
+}
+
+const anyCaseOf = (dir, name) =>
+  namesIn(dir)
+    .filter(found => found.toLowerCase() === name.toLowerCase())
+    .map(found => join(dir, found))
+
+export const cacheTreesOf = (url, { env, cwd }) => {
   const [, host, repo, number] = PULL_REQUEST_PATH.exec(url)
-  return join(env.LOOP_REVIEW_CACHE || join(homedir(), '.cache', 'loop-review'), host, repo, number)
+  const root = resolve(cwd, env.LOOP_REVIEW_CACHE || join(homedir(), '.cache', 'loop-review'))
+  return [host, ...repo.split('/'), number].reduce((dirs, name) => dirs.flatMap(dir => anyCaseOf(dir, name)), [root])
 }
 
 export const lastLineOf = (command, args, { cwd, timeoutMs }) =>
@@ -181,10 +195,10 @@ const fetchHead = ({ tree, forge, number, pr, git }) => {
 
 const deleteBranch = ({ branch, head, main, git }) => {
   const ref = `refs/heads/${branch}`
-  const worktrees = git(['worktree', 'list', '--porcelain'], main)
-  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
   const refs = git(['for-each-ref', '--format=%(refname)', ref], main)
   if (refs !== null && !refs.split('\n').includes(ref)) return true
+  const worktrees = git(['worktree', 'list', '--porcelain'], main)
+  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
   if (git(['update-ref', '-d', ref, head], main) === null) return false
   git(['config', '--remove-section', `branch.${branch}`], main)
   return true
@@ -214,18 +228,30 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
 
 export const reviewTreeRemoval = spec => {
   let asked
-  return pr => {
+  let final
+  const attempt = pr => {
     if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: head => (asked = head) })
     return asked ? removed({ ...spec, pr, head: asked }) : settled(`${spec.tree} was already gone`)
   }
+  return pr => {
+    if (final) return final
+    const result = attempt(pr)
+    if (result.settled) final = result
+    return result
+  }
 }
 
-export const pruneCacheTree = async ({ tree, git, openPaths, argsOf, listAgents, prune }) => {
-  if (existsSync(tree)) {
-    const unsaved = unsavedFile({ tree, git })
-    if (unsaved) return settled(`kept ${tree}: ${unsaved}`)
-    const user = userOf({ tree, openPaths, argsOf, listAgents })
-    if (user) return retry(`kept ${tree}: ${user}`)
+const heldCacheTree = ({ tree, git, openPaths, argsOf, listAgents }) => {
+  const unsaved = unsavedFile({ tree, git })
+  if (unsaved) return settled(`kept ${tree}: ${unsaved}`)
+  const user = userOf({ tree, openPaths, argsOf, listAgents })
+  return user ? retry(`kept ${tree}: ${user}`) : null
+}
+
+export const pruneCacheTree = async ({ trees, prune, ...checks }) => {
+  for (const tree of trees()) {
+    const held = heldCacheTree({ ...checks, tree })
+    if (held) return held
   }
   const line = await prune()
   return PRUNE_DONE.test(line) ? settled(line) : retry(line)

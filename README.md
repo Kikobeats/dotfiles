@@ -226,7 +226,8 @@ It never forces a removal. A worktree stays when the pull request was closed
 without merging, or when it has uncommitted changes, commits the pull request
 lacks, another branch checked out, an ignored file that is not build output (an
 `.env`, for example), an agent chat, or a program running in it or holding one
-of its files open. The same rules keep the `loop-review` tree. The watcher
+of its files open. The same file and program checks keep the `loop-review`
+tree, and `loop-review-prune` then applies its own rule for commits. The watcher
 retries while something is running or the pruner could not finish, 10 checks in
 all, then leaves it. A checkout the review did not create, such as the one the
 feature was written in, always stays: the review marks the ones it creates in
