@@ -12,7 +12,8 @@ const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
 const LSOF_PARTIAL_EXIT = 1
 const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--interactive))*$/
-const ORCA_SHELL = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
+const ORCA_FISH = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
+const ORCA_BASH = /^-?(\S*\/)?bash( -[li]+)* --rcfile .*\/shell-ready\/bash\/rcfile( -[li]+)*$/
 const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
 const PULL_REQUEST_PATH = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)/
 
@@ -115,7 +116,7 @@ const isReviewTree = spec => {
 
 const SHELLS = new Set(['fish', 'zsh', 'bash', 'sh', 'dash', 'login'])
 
-const isIdleArgs = args => IDLE_SHELL.test(args) || ORCA_SHELL.test(args)
+const isIdleArgs = args => [IDLE_SHELL, ORCA_FISH, ORCA_BASH].some(shape => shape.test(args))
 
 const isIdleShell = ({ command, pid, argsOf }) => SHELLS.has(command) && (command === 'login' || isIdleArgs(argsOf(pid)))
 
