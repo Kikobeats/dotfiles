@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isIdleReply, lastLineOf, markReviewTree, openFoldersOf, programIn, removeReviewTree, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { cacheTreeOf, isIdleReply, lastLineOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -108,12 +108,29 @@ const failing = fields => () => {
   throw Object.assign(new Error('lsof failed'), fields)
 }
 
-test('only a finished listing of open folders is trusted', () => {
-  assert.equal(openFoldersOf(() => 'all'), 'all')
-  assert.equal(openFoldersOf(failing({ status: 1, stdout: 'all' })), 'all')
-  assert.equal(openFoldersOf(failing({ status: 1, stdout: '' })), null)
-  assert.equal(openFoldersOf(failing({ status: null, code: 'ETIMEDOUT', stdout: 'part' })), null)
-  assert.equal(openFoldersOf(failing({ status: 2, stdout: 'part' })), null)
+const listing = ({ cwd = () => 'folders', files = () => 'files' }) => openPathsOf(tmpdir(), args => (args.includes('cwd') ? cwd() : files()))
+
+test('only finished listings of folders and open files are trusted', () => {
+  assert.equal(listing({}), 'folders\nfiles')
+  assert.equal(listing({ cwd: failing({ status: 1, stdout: 'some' }) }), 'some\nfiles')
+  assert.equal(listing({ files: failing({ status: 1, stdout: '' }) }), 'folders\n')
+  assert.equal(listing({ cwd: failing({ status: 1, stdout: '' }) }), null)
+  for (const broken of [{ status: null, code: 'ETIMEDOUT', stdout: 'part' }, { status: 2, stdout: 'part' }]) {
+    assert.equal(listing({ cwd: failing(broken) }), null)
+    assert.equal(listing({ files: failing(broken) }), null)
+  }
+})
+
+test('the loop-review tree of a pull request is named from its URL', () => {
+  const env = { LOOP_REVIEW_CACHE: '/cache' }
+  assert.equal(cacheTreeOf(URL, env), '/cache/github.com/acme/app/7')
+  assert.equal(cacheTreeOf('https://gitlab.com/acme/tools/api/-/merge_requests/9', env), '/cache/gitlab.com/acme/tools/api/9')
+  assert.match(cacheTreeOf(URL, {}), /\/\.cache\/loop-review\/github\.com\/acme\/app\/7$/)
+})
+
+test('an unreadable tab breaks the run of idle checks', async () => {
+  const { pauses } = await watch({ tabState: inTurn(['open', 'unknown', 'open']) })
+  assert.equal(pauses, 4)
 })
 
 test('a command reports its last line, or why it has none', async () => {
@@ -140,9 +157,9 @@ test('every plain shell is ignored, in a symlinked worktree too', t => {
   const link = join(dir, 'link')
   symlinkSync(tree, link)
   for (const shell of ['fish', 'zsh', 'bash', 'sh', 'dash', 'login']) {
-    assert.equal(programIn(tree, `p1\nc${shell}\nfcwd\nn${tree}`), null, shell)
+    assert.equal(programIn(tree, `p1\nc${shell}\nfcwd\nn${tree}`, () => `-/bin/${shell} -l`), null, shell)
   }
-  assert.equal(programIn(link, `p1\ncclaude\nfcwd\nn${tree}`), 'claude')
+  assert.equal(programIn(link, `p1\ncclaude\nfcwd\nn${tree}`, () => ''), 'claude')
 })
 
 test('a reviewer waiting on a person is not idle', () => {
@@ -153,11 +170,25 @@ test('a reviewer waiting on a person is not idle', () => {
   assert.equal(isIdleReply({ ok: false, error: { code: 'timeout' } }), false)
 })
 
-test('a program counts as in the worktree by its folder, a plain shell does not', t => {
+const IDLE = () => '-/opt/homebrew/bin/fish -l'
+
+test('a program counts as in the worktree by its folder, an idle shell does not', t => {
   const { tree } = checkout(t)
-  assert.equal(programIn(tree, `p1\ncfish\nfcwd\nn${tree}\np2\ncclaude\nfcwd\nn${tree}-2`), null)
-  assert.equal(programIn(tree, `p1\ncfish\nfcwd\nn/\np2\ncclaude\nfcwd\nn${tree}`), 'claude')
-  assert.equal(programIn(tree, `p2\ncnode\nfcwd\nn${tree}/src`), 'node')
+  assert.equal(programIn(tree, `p1\ncfish\nfcwd\nn${tree}\np2\ncclaude\nfcwd\nn${tree}-2`, IDLE), null)
+  assert.equal(programIn(tree, `p1\ncfish\nfcwd\nn/\np2\ncclaude\nfcwd\nn${tree}`, IDLE), 'claude')
+  assert.equal(programIn(tree, `p2\ncnode\nfcwd\nn${tree}/src`, IDLE), 'node')
+})
+
+test('a shell is idle only when it was given nothing to run', t => {
+  const { tree } = checkout(t)
+  const held = args => programIn(tree, `p9\ncbash\nfcwd\nn${tree}`, pid => (pid === '9' ? args : ''))
+  for (const args of ['bash', '-bash', '-/bin/zsh -il', 'fish --login --interactive', '-/opt/homebrew/bin/fish -l -C function report\n  set x "$PWD"\nend', 'fish --init-command set x', 'bash --rcfile /Users/a/Application Support/orca/rc']) {
+    assert.equal(held(args), null, args)
+  }
+  for (const args of ['bash deploy.sh', 'sh -c npm test', '/bin/zsh -c source x && run', 'bash -l deploy.sh', 'bash --norc -x run', 'bash -s', 'sh -c', '']) {
+    assert.equal(held(args), 'bash', args)
+  }
+  assert.equal(programIn(tree, `p1\nclogin\nfcwd\nn${tree}`, () => 'login -pf me'), null)
 })
 
 test('only a stale handle or a disconnected tab counts as gone', () => {
@@ -204,7 +235,8 @@ const removal = ({ main, tree, head }, over = {}) =>
     number: '7',
     pr: { open: false, merged: true, branch: 'fix', head },
     git,
-    openFolders: () => 'p1\ncfish\nfcwd\nn/',
+    openPaths: () => 'p1\ncfish\nfcwd\nn/',
+    argsOf: IDLE,
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     removeTree: () => ({ ok: git(['worktree', 'remove', tree], main) !== null }),
     ...over
@@ -265,8 +297,8 @@ const KEPT = {
     writeFileSync(join(made.main, '.git', 'info', 'exclude'), '.env\n')
     writeFileSync(join(made.tree, '.env'), 'KEY=1')
   },
-  'a program running in it': made => ({ openFolders: () => `p1\ncclaude\nfcwd\nn${made.tree}` }),
-  'programs that cannot be listed': () => ({ openFolders: () => null }),
+  'a program running in it': made => ({ openPaths: () => `p1\ncclaude\nfcwd\nn${made.tree}` }),
+  'programs that cannot be listed': () => ({ openPaths: () => null }),
   'an agent chat': made => ({ listAgents: () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${made.tree}` }] } }) }),
   'agents that cannot be listed': () => ({ listAgents: () => ({ ok: false }) }),
   'a partial list of agents': () => ({ listAgents: () => ({ ok: true, result: { truncated: true, agents: [] } }) }),
@@ -355,6 +387,121 @@ test('a branch that moved during the removal is kept', t => {
   assert.equal(hasBranch(made.main), true)
 })
 
+const commitOn = (made, message) => must(['commit-tree', `${made.head}^{tree}`, '-p', made.head, '-m', message], made.main)
+
+test('a commit made while the users are checked keeps the branch', t => {
+  const made = checkout(t)
+  const listAgents = () => {
+    must(['commit', '-q', '--allow-empty', '-m', 'landed while checking'], made.tree)
+    return { ok: true, result: { agents: [] } }
+  }
+  assert.match(remove(made, { listAgents }), /kept its branch fix$/)
+  assert.equal(hasBranch(made.main), true)
+})
+
+test('a branch that moves just before the delete is kept', t => {
+  const made = checkout(t)
+  const moving = (args, cwd) => {
+    if (args[0] === 'update-ref') must(['update-ref', 'refs/heads/fix', commitOn(made, 'raced')], made.main)
+    return git(args, cwd)
+  }
+  assert.match(remove(made, { git: moving }), /kept its branch fix$/)
+  assert.equal(hasBranch(made.main), true)
+})
+
+test('a branch checked out elsewhere is kept', t => {
+  const made = checkout(t)
+  const removeTree = () => {
+    must(['worktree', 'remove', made.tree], made.main)
+    must(['switch', '-q', 'fix'], made.main)
+    return { ok: true }
+  }
+  assert.match(remove(made, { removeTree }), /kept its branch fix$/)
+  assert.equal(hasBranch(made.main), true)
+})
+
+test('a deleted branch leaves no configuration behind', t => {
+  const made = checkout(t)
+  must(['config', 'branch.fix.remote', 'origin'], made.main)
+  remove(made)
+  assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
+})
+
+for (const command of ['worktree', 'for-each-ref']) {
+  test(`a branch is not reported gone when git ${command} fails after the removal`, t => {
+    const made = checkout(t)
+    let gone = false
+    const failingLater = (args, cwd) => (gone && [command, 'update-ref'].includes(args[0]) ? null : git(args, cwd))
+    const removeTree = () => {
+      gone = true
+      return { ok: git(['worktree', 'remove', made.tree], made.main) !== null }
+    }
+    assert.match(remove(made, { git: failingLater, removeTree }), /kept its branch fix$/)
+  })
+}
+
+const laterRemoval = (made, over) =>
+  reviewTreeRemoval({
+    tree: made.tree,
+    main: made.main,
+    forge: 'github',
+    number: '7',
+    git,
+    openPaths: () => 'p1\ncfish\nfcwd\nn/',
+    argsOf: IDLE,
+    listAgents: () => ({ ok: true, result: { agents: [] } }),
+    ...over
+  })
+
+test('a removal that finishes late still takes the branch', t => {
+  const made = checkout(t)
+  const pr = { open: false, merged: true, branch: 'fix', head: made.head }
+  const remover = laterRemoval(made, { removeTree: () => ({ ok: true }) })
+  assert.equal(remover(pr).settled, false)
+  must(['worktree', 'remove', made.tree], made.main)
+  assert.deepEqual(remover(pr), { settled: true, message: `removed ${made.tree} and its branch` })
+  assert.equal(hasBranch(made.main), false)
+})
+
+test('a worktree removed by someone else keeps its branch', t => {
+  const made = checkout(t)
+  must(['worktree', 'remove', made.tree], made.main)
+  assert.equal(laterRemoval(made, {})({ branch: 'fix' }).message, `${made.tree} was already gone`)
+  assert.equal(hasBranch(made.main), true)
+})
+
+const prune = (made, over = {}) =>
+  pruneCacheTree({
+    tree: made.tree,
+    git,
+    openPaths: () => 'p1\ncfish\nfcwd\nn/',
+    argsOf: IDLE,
+    listAgents: () => ({ ok: true, result: { agents: [] } }),
+    prune: async () => 'removed 1, kept 0, skipped 0',
+    ...over
+  })
+
+test('the loop-review tree is pruned only when nothing in it is at risk', async t => {
+  const made = checkout(t)
+  const never = async () => assert.fail('pruned')
+  assert.deepEqual(await prune(made), { settled: true, message: 'removed 1, kept 0, skipped 0' })
+  const used = await prune(made, { openPaths: () => `p2\ncnode\nfcwd\nn${made.tree}`, prune: never })
+  assert.deepEqual(used, { settled: false, message: `kept ${made.tree}: node is running in it` })
+  writeFileSync(join(made.tree, '.env'), 'KEY=1')
+  assert.deepEqual(await prune(made, { prune: never }), { settled: true, message: `kept ${made.tree}: it has uncommitted changes` })
+})
+
+test('a prune that did not finish is tried again', async t => {
+  const made = checkout(t)
+  const tree = join(made.dir, 'gone')
+  const after = async line => (await prune({ tree }, { prune: async () => line })).settled
+  assert.equal(await after('no loop-review trees for this pull request under /c'), true)
+  assert.equal(await after('removed 0, kept 1, skipped 0'), true)
+  assert.equal(await after('removed 0, kept 0, skipped 1'), false)
+  assert.equal(await after('loop-review-prune did not run: ENOENT'), false)
+  assert.equal(await after('loop-review-prune said nothing'), false)
+})
+
 const POLL_MS = 50
 const DEADLINE_MS = 20_000
 
@@ -394,6 +541,7 @@ esac`)
     ORCA_TERMINAL_HANDLE: 'term_caller',
     ORCA_PANE_KEY: 'pane',
     ORCA_TABS_STATE_DIR: state,
+    LOOP_REVIEW_CACHE: at('cache'),
     ORCA_TABS_WATCH: '',
     ORCA_TABS_WATCH_MS: String(DEADLINE_MS),
     ORCA_TABS_WATCH_POLL_MS: String(POLL_MS),
@@ -493,3 +641,42 @@ for (const command of ['rev-parse', 'status', 'ls-files']) {
     assert.equal(existsSync(made.tree), true)
   })
 }
+
+for (const [who, command, args] of [
+  ['a process holding one of its files open', 'tail', tree => ['-f', join(tree, 'file')]],
+  ['a shell running a script', 'sh', () => ['-c', 'sleep 30; true']]
+]) {
+  test(`${who} holds the removal until it ends`, async t => {
+    const { tree, dir, merged, log, seen, times } = startWatched(t)
+    const program = spawn(command, args(tree), { cwd: command === 'sh' ? tree : dir, stdio: 'ignore', detached: true })
+    const stop = () => {
+      try {
+        process.kill(-program.pid, 'SIGKILL')
+      } catch {}
+    }
+    t.after(stop)
+    writeFileSync(merged, '')
+    await until(() => times('prune --pr') > 0)
+    assert.doesNotMatch(seen(), /worktree rm/)
+    stop()
+    await until(() => existsSync(log))
+    assert.equal(existsSync(tree), false)
+  })
+}
+
+test('a program running in the loop-review tree holds the prune until it ends', async t => {
+  const { dir, merged, log, seen, times } = startWatched(t)
+  const cached = join(dir, 'cache', 'github.com', 'acme', 'app', '7')
+  mkdirSync(cached, { recursive: true })
+  must(['init', '-q'], cached)
+  const program = spawn('sleep', ['30'], { cwd: cached, stdio: 'ignore' })
+  t.after(() => program.kill())
+  writeFileSync(merged, '')
+  await until(() => times('worktree rm') > 0)
+  await sleep(POLL_MS * 10)
+  assert.doesNotMatch(seen(), /prune --pr/)
+  assert.equal(existsSync(log), false)
+  program.kill()
+  await until(() => existsSync(log))
+  assert.match(seen(), /prune --pr/)
+})

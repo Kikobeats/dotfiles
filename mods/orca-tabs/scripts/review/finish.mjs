@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process'
 import { existsSync, realpathSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
@@ -9,7 +10,10 @@ const CLEANUP_TRIES = 10
 const MARKER = 'orca-tabs-review'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
-const LSOF_WARNING_EXIT = 1
+const LSOF_PARTIAL_EXIT = 1
+const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--interactive))*( (-C|--init-command|--rcfile) .*)?$/s
+const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
+const PULL_REQUEST_PATH = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)/
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -19,12 +23,23 @@ export const watchTimings = env => {
   return { pollMs, checks: Math.ceil((Number(env.ORCA_TABS_WATCH_MS) || WATCH_MS) / pollMs) }
 }
 
-export const openFoldersOf = list => {
+const listingOf = list => {
   try {
     return list()
   } catch (error) {
-    return (error.status === LSOF_WARNING_EXIT && error.stdout) || null
+    return error.status === LSOF_PARTIAL_EXIT ? (error.stdout ?? '') : null
   }
+}
+
+export const openPathsOf = (tree, lsof) => {
+  const folders = listingOf(() => lsof(['-a', '-d', 'cwd', '-Fpcn']))
+  const files = listingOf(() => lsof(['-Fpcn', '+D', realpathSync.native(tree)]))
+  return folders && files !== null ? `${folders}\n${files}` : null
+}
+
+export const cacheTreeOf = (url, env) => {
+  const [, host, repo, number] = PULL_REQUEST_PATH.exec(url)
+  return join(env.LOOP_REVIEW_CACHE || join(homedir(), '.cache', 'loop-review'), host, repo, number)
 }
 
 export const lastLineOf = (command, args, { cwd, timeoutMs }) =>
@@ -50,7 +65,10 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
     const owned = ownsClaim()
     if (owned === false) return null
     const tab = owned ? tabState() : 'unknown'
-    if (tab === 'unknown') continue
+    if (tab === 'unknown') {
+      idleChecks = 0
+      continue
+    }
     if (tab === 'open') {
       idleChecks = isIdle() ? idleChecks + 1 : 0
       if (idleChecks < IDLE_CHECKS_TO_CLOSE) continue
@@ -96,22 +114,27 @@ const isReviewTree = spec => {
 
 const SHELLS = new Set(['fish', 'zsh', 'bash', 'sh', 'dash', 'login'])
 
-export const programIn = (tree, openFolders) => {
+const isIdleShell = ({ command, pid, argsOf }) => SHELLS.has(command) && (command === 'login' || IDLE_SHELL.test(argsOf(pid)))
+
+export const programIn = (tree, openPaths, argsOf) => {
   const root = realpathSync.native(tree)
+  let pid
   let command
-  for (const line of openFolders.split('\n')) {
+  for (const line of openPaths.split('\n')) {
+    if (line[0] === 'p') pid = line.slice(1)
     if (line[0] === 'c') command = line.slice(1)
-    if (line[0] !== 'n' || SHELLS.has(command)) continue
-    const folder = line.slice(1)
-    if (folder === root || folder.startsWith(`${root}/`)) return command
+    if (line[0] !== 'n') continue
+    const path = line.slice(1)
+    if (path !== root && !path.startsWith(`${root}/`)) continue
+    if (!isIdleShell({ command, pid, argsOf })) return command
   }
   return null
 }
 
-const userOf = ({ tree, openFolders, listAgents }) => {
-  const folders = openFolders()
-  if (!folders) return 'the programs running in it could not be listed'
-  const program = programIn(tree, folders)
+const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
+  const paths = openPaths(tree)
+  if (!paths) return 'the programs running in it could not be listed'
+  const program = programIn(tree, paths, argsOf)
   if (program) return `${program} is running in it`
   const agents = listAgents()
   if (!agents.ok) return `Orca did not list its agents: ${orcaReason(agents)}`
@@ -144,7 +167,21 @@ const fetchHead = ({ tree, forge, number, pr, git }) => {
   return hasCommit({ sha: pr.head, tree, git })
 }
 
-export const removeReviewTree = ({ tree, main, forge, number, pr, git, openFolders, listAgents, removeTree }) => {
+const deleteBranch = ({ branch, head, main, git }) => {
+  const ref = `refs/heads/${branch}`
+  const worktrees = git(['worktree', 'list', '--porcelain'], main)
+  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
+  const refs = git(['for-each-ref', '--format=%(refname)', ref], main)
+  if (refs !== null && !refs.split('\n').includes(ref)) return true
+  if (git(['update-ref', '-d', ref, head], main) === null) return false
+  git(['config', '--remove-section', `branch.${branch}`], main)
+  return true
+}
+
+const removed = ({ tree, main, pr, git, head }) =>
+  settled(`removed ${tree}${deleteBranch({ branch: pr.branch, head, main, git }) ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
+
+export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
   const kept = reason => `kept ${tree}: ${reason}`
   if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
   if (!pr.merged) return settled(kept('the pull request was closed without merging'))
@@ -152,14 +189,32 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openFolde
   const unsaved = unsavedFile({ tree, git })
   if (unsaved) return settled(kept(unsaved))
   if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
-  if (git(['merge-base', '--is-ancestor', 'HEAD', pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
-  const user = userOf({ tree, openFolders, listAgents })
-  if (user) return retry(kept(user))
   const head = git(['rev-parse', 'HEAD'], tree)
+  if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
+  const user = userOf({ tree, openPaths, argsOf, listAgents })
+  if (user) return retry(kept(user))
+  onRemove(head)
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
   if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
-  const left = git(['rev-parse', '-q', '--verify', `refs/heads/${pr.branch}`], main)
-  const isBranchGone = left === null || (left === head && git(['branch', '-D', pr.branch], main) !== null)
-  return settled(`removed ${tree}${isBranchGone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
+  return removed({ tree, main, pr, git, head })
+}
+
+export const reviewTreeRemoval = spec => {
+  let asked
+  return pr => {
+    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: head => (asked = head) })
+    return asked ? removed({ ...spec, pr, head: asked }) : settled(`${spec.tree} was already gone`)
+  }
+}
+
+export const pruneCacheTree = async ({ tree, git, openPaths, argsOf, listAgents, prune }) => {
+  if (existsSync(tree)) {
+    const unsaved = unsavedFile({ tree, git })
+    if (unsaved) return settled(`kept ${tree}: ${unsaved}`)
+    const user = userOf({ tree, openPaths, argsOf, listAgents })
+    if (user) return retry(`kept ${tree}: ${user}`)
+  }
+  const line = await prune()
+  return PRUNE_DONE.test(line) ? settled(line) : retry(line)
 }

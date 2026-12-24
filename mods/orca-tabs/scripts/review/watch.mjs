@@ -1,8 +1,8 @@
-import { appendFileSync, existsSync } from 'node:fs'
+import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isIdleReply, lastLineOf, openFoldersOf, removeReviewTree, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { cacheTreeOf, isIdleReply, lastLineOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
 import { claimHasHandle } from './registry.mjs'
 import { gitOr, orcaOr, pullRequest, run } from './review.mjs'
@@ -21,24 +21,38 @@ const readPull = () => {
   }
 }
 
-const openFolders = () => openFoldersOf(() => run('lsof', ['-a', '-d', 'cwd', '-Fcn']))
+const argsOf = pid => {
+  try {
+    return run('ps', ['-o', 'args=', '-p', pid])
+  } catch {
+    return ''
+  }
+}
+
+const users = {
+  git: gitOr,
+  openPaths: path => openPathsOf(path, args => run('lsof', args)),
+  argsOf,
+  listAgents: () => orcaOr(listAgentsArgs())
+}
+
+const removeTree = reviewTreeRemoval({
+  ...users,
+  tree,
+  main,
+  forge,
+  number: pullRequestNumber(url),
+  removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
+})
 
 const cleanUp = async pr => {
-  const removal = existsSync(tree)
-    ? removeReviewTree({
-      tree,
-      main,
-      forge,
-      number: pullRequestNumber(url),
-      pr,
-      git: gitOr,
-      openFolders,
-      listAgents: () => orcaOr(listAgentsArgs()),
-      removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
-    })
-    : { settled: true, message: `${tree} was already gone` }
-  const pruned = await lastLineOf('loop-review-prune', ['--pr', url], { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS })
-  return { ...removal, message: `${removal.message}; ${pruned}` }
+  const removal = removeTree(pr)
+  const cache = await pruneCacheTree({
+    ...users,
+    tree: cacheTreeOf(url, process.env),
+    prune: () => lastLineOf('loop-review-prune', ['--pr', url], { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS })
+  })
+  return { settled: removal.settled && cache.settled, message: `${removal.message}; ${cache.message}` }
 }
 
 const outcome = await watchReview({

@@ -36,8 +36,8 @@ label_of() {
 lowercase() { tr '[:upper:]' '[:lower:]'; }
 
 tree_of_url() {
-  local path='^https://([^/]+)/(.+)/(-/merge_requests|pull)/([0-9]+)([/?#].*)?$'
-  [[ "$1" =~ $path ]] || return 1
+  local url="${1%%[?#]*}" path='^https://([^/]+)/(.+)/(-/merge_requests|pull)/([0-9]+)(/.*)?$'
+  [[ "$url" =~ $path ]] || return 1
   echo "$CACHE/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${BASH_REMATCH[4]}"
 }
 
