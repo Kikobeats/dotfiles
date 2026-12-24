@@ -722,3 +722,19 @@ test('a branch checked out while its ref is read is kept', t => {
   assert.match(remove(made, { git: checkingOut }), /kept its branch fix$/)
   assert.equal(hasBranch(made.main), true)
 })
+
+test('a tree kept for a closed pull request is looked at again once it is merged', t => {
+  const made = checkout(t)
+  const remover = laterRemoval(made, { removeTree: () => ({ ok: git(['worktree', 'remove', made.tree], made.main) !== null }) })
+  assert.match(remover({ open: false, merged: false, branch: 'fix', head: made.head }).message, /^kept /)
+  assert.match(remover({ open: false, merged: true, branch: 'fix', head: made.head }).message, /^removed /)
+})
+
+test('a removal Orca reports as failed after doing it still takes the branch', t => {
+  const made = checkout(t)
+  const pr = { open: false, merged: true, branch: 'fix', head: made.head }
+  const removeTree = () => ({ ok: git(['worktree', 'remove', made.tree], made.main) === null, error: { message: 'timeout' } })
+  const remover = laterRemoval(made, { removeTree })
+  assert.equal(remover(pr).settled, false)
+  assert.equal(remover(pr).message, `removed ${made.tree} and its branch`)
+})

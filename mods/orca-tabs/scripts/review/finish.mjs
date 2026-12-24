@@ -236,7 +236,7 @@ export const reviewTreeRemoval = spec => {
   return pr => {
     if (final) return final
     const result = attempt(pr)
-    if (result.settled) final = result
+    if (result.settled && !existsSync(spec.tree)) final = result
     return result
   }
 }
