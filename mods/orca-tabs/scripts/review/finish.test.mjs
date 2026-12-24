@@ -491,3 +491,12 @@ test('a program running in the worktree holds the removal until it ends', async 
   await until(() => existsSync(log))
   assert.equal(existsSync(tree), false)
 })
+
+for (const command of ['rev-parse', 'status', 'ls-files']) {
+  test(`a review worktree is kept when git ${command} fails`, t => {
+    const made = checkout(t)
+    const failingGit = (args, cwd) => (args[0] === command ? null : git(args, cwd))
+    assert.match(remove(made, { git: failingGit }), /^kept /)
+    assert.equal(existsSync(made.tree), true)
+  })
+}
