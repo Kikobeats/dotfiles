@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, withoutCaller } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -599,7 +599,10 @@ test('github and gitlab report a merge and its head apart from a close', () => {
   assert.deepEqual(github('CLOSED'), { open: false, merged: false, head: 'abc' })
   assert.deepEqual(gitlab('merged'), { open: false, merged: true, head: 'abc' })
   assert.deepEqual(gitlab('closed'), { open: false, merged: false, head: 'abc' })
-  assert.deepEqual(gitlab('locked'), { open: true, merged: false, head: 'abc' })
+  assert.deepEqual(gitlab('locked'), { open: false, merged: false, head: 'abc' })
+  const merging = state => pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand: () => JSON.stringify({ web_url: GITLAB, state }) }).merging
+  assert.equal(merging('locked'), true)
+  assert.equal(merging('closed'), false)
 })
 
 test('a review is watched once its claim is recorded, and not when it failed to start', () => {
@@ -1280,4 +1283,10 @@ test('a second start is refused while the recorded tab is connected', t => {
   assert.equal(again.status, 1)
   assert.match(again.stdout, /already running in term_1/)
   assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.includes('agent launch')).length, 1)
+})
+
+test('a watcher inherits no variable that names the calling terminal', () => {
+  const caller = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
+  const env = Object.fromEntries([...caller, 'ORCA_USER_DATA_PATH', 'PATH'].map(name => [name, name]))
+  assert.deepEqual(withoutCaller(env), { ORCA_USER_DATA_PATH: 'ORCA_USER_DATA_PATH', PATH: 'PATH' })
 })

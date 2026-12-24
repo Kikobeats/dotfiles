@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process'
 import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
@@ -6,9 +7,39 @@ import { orcaReason } from './lib.mjs'
 const IDLE_CHECKS_TO_CLOSE = 2
 const CLEANUP_TRIES = 10
 const MARKER = 'orca-tabs-review'
+const POLL_MS = 60_000
+const WATCH_MS = 7 * 24 * 60 * 60 * 1000
+const LSOF_WARNING_EXIT = 1
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
+
+export const watchTimings = env => {
+  const pollMs = Number(env.ORCA_TABS_WATCH_POLL_MS) || POLL_MS
+  return { pollMs, checks: Math.ceil((Number(env.ORCA_TABS_WATCH_MS) || WATCH_MS) / pollMs) }
+}
+
+export const openFoldersOf = list => {
+  try {
+    return list()
+  } catch (error) {
+    return error.status === LSOF_WARNING_EXIT ? error.stdout || null : null
+  }
+}
+
+export const lastLineOf = (command, args, { cwd, timeoutMs }) =>
+  new Promise(resolve => {
+    const child = spawn(command, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const timer = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), timeoutMs)
+    let output = ''
+    const finish = line => {
+      clearTimeout(timer)
+      resolve(line)
+    }
+    child.stdout.on('data', chunk => (output += chunk))
+    child.on('error', error => finish(`${command} did not run: ${error.message}`))
+    child.on('close', () => finish(output.trim().split('\n').at(-1) || `${command} said nothing`))
+  })
 
 export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
   let idleChecks = 0
@@ -25,7 +56,7 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
       if (idleChecks < IDLE_CHECKS_TO_CLOSE) continue
     }
     const pr = pull()
-    if (!pr || pr.open) continue
+    if (!pr || pr.open || pr.merging) continue
     if (tab === 'open') {
       if (!closeTab()) continue
       closed = true
@@ -117,10 +148,10 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openFolde
   const kept = reason => `kept ${tree}: ${reason}`
   if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
   if (!pr.merged) return settled(kept('the pull request was closed without merging'))
-  if (!pr.branch || git(['branch', '--show-current'], tree) !== pr.branch) return settled(kept('it is not on the branch of the pull request'))
+  if (git(['branch', '--show-current'], tree) !== pr.branch) return settled(kept('it is not on the branch of the pull request'))
   const unsaved = unsavedFile({ tree, git })
   if (unsaved) return settled(kept(unsaved))
-  if (!pr.head || !fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
+  if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
   if (git(['merge-base', '--is-ancestor', 'HEAD', pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
   const user = userOf({ tree, openFolders, listAgents })
   if (user) return retry(kept(user))

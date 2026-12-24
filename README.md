@@ -232,8 +232,9 @@ stays: the review marks the ones it creates in their git folder. A plain shell
 open in a removed worktree is closed with it.
 
 While the pull request is open the tab stays, so you can read what the review
-waits for. It also stays while the reviewer has a question open. If you close the tab by hand, the cleanup still runs after the merge. A
-closed Claude review can be reopened with `claude --resume`.
+waits for. It also stays while the reviewer has a question open. If you close
+the tab by hand, the cleanup still runs after the merge. A closed Claude review
+can be reopened with `claude --resume`.
 
 Each result is one line in `~/.cache/orca-tabs/finished.log`. The process stops
 after 7 days, when another review of the same pull request starts, or when the Mac

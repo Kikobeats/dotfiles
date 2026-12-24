@@ -403,6 +403,17 @@ check "--pr takes a gitlab merge request in a subgroup" missing "$one/gitlab.com
 status=0
 LOOP_REVIEW_CACHE="$one" "$prune" --pr "https://github.com/acme/app/pull/92" >"$sandbox/output" || status=$?
 check "--pr with no tree is not an error" [ "$status" -eq 0 ]
+check "--pr with no tree says it looked for one" grep -q "no loop-review trees for this pull request" "$sandbox/output"
+number=93
+for flag in "-p plain" "--pr #discussion" "--pr ?w=1"; do
+  url="https://github.com/acme/app/pull/$number${flag##* }"
+  url="${url%plain}"
+  review_tree "$app" "$one/github.com/acme/app/$number"
+  github_pull_request acme/app "$number" merged "$(head_of "$one/github.com/acme/app/$number")"
+  LOOP_REVIEW_CACHE="$one" "$prune" "${flag%% *}" "$url" >"$sandbox/output" || true
+  check "${flag%% *} $url removes that tree" missing "$one/github.com/acme/app/$number"
+  number=$((number + 1))
+done
 for url in "" 91 "https://github.com/acme/app"; do
   status=0
   LOOP_REVIEW_CACHE="$one" "$prune" --pr "$url" >"$sandbox/output" 2>&1 || status=$?

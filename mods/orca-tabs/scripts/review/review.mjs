@@ -89,7 +89,8 @@ export const pullRequest = ({ forge, target, tree, runCommand = run }) => {
   const isFork = mr.source_project_id !== mr.target_project_id
   return {
     url: mr.web_url,
-    open: mr.state === 'opened' || mr.state === 'locked',
+    open: mr.state === 'opened',
+    merging: mr.state === 'locked',
     merged: mr.state === 'merged',
     head: mr.sha,
     branch: isFork ? null : mr.source_branch
@@ -330,7 +331,7 @@ const trustFolder = spec => {
 
 const CALLER_VARIABLES = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
 
-const withoutCaller = env => Object.fromEntries(Object.entries(env).filter(([name]) => !CALLER_VARIABLES.includes(name)))
+export const withoutCaller = env => Object.fromEntries(Object.entries(env).filter(([name]) => !CALLER_VARIABLES.includes(name)))
 
 const watchUntilFinished = ({ url, handle, tree, claim }) => {
   if (process.env.ORCA_TABS_WATCH === 'off') return

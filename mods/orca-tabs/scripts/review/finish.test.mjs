@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isIdleReply, markReviewTree, programIn, removeReviewTree, tabStateOf, watchReview } from './finish.mjs'
+import { isIdleReply, lastLineOf, markReviewTree, openFoldersOf, programIn, removeReviewTree, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -93,7 +93,60 @@ test('a cleanup that is not settled is tried again, up to a limit', async () => 
   assert.equal(never.pauses, 10)
 })
 
+test('a merge request that is being merged is read again', async () => {
+  const { pauses, did } = await watch({ pull: inTurn([{ open: false, merged: false, merging: true }, MERGED]) })
+  assert.equal(pauses, 3)
+  assert.deepEqual(did, ['close', 'clean'])
+})
+
+test('the watch checks once a minute for seven days unless told otherwise', () => {
+  assert.deepEqual(watchTimings({}), { pollMs: 60_000, checks: 10_080 })
+  assert.deepEqual(watchTimings({ ORCA_TABS_WATCH_POLL_MS: '10', ORCA_TABS_WATCH_MS: '95' }), { pollMs: 10, checks: 10 })
+})
+
+const failing = fields => () => {
+  throw Object.assign(new Error('lsof failed'), fields)
+}
+
+test('only a finished listing of open folders is trusted', () => {
+  assert.equal(openFoldersOf(() => 'all'), 'all')
+  assert.equal(openFoldersOf(failing({ status: 1, stdout: 'all' })), 'all')
+  assert.equal(openFoldersOf(failing({ status: 1, stdout: '' })), null)
+  assert.equal(openFoldersOf(failing({ status: null, code: 'ETIMEDOUT', stdout: 'part' })), null)
+  assert.equal(openFoldersOf(failing({ status: 2, stdout: 'part' })), null)
+})
+
+test('a command reports its last line, or why it has none', async () => {
+  const options = { cwd: tmpdir(), timeoutMs: DEADLINE_MS }
+  assert.equal(await lastLineOf('sh', ['-c', 'echo one; echo two'], options), 'two')
+  assert.equal(await lastLineOf('sh', ['-c', 'true'], options), 'sh said nothing')
+  assert.match(await lastLineOf('no-such-command', [], options), /^no-such-command did not run: /)
+})
+
+test('a command that outlives its time is killed with its children', async () => {
+  const started = Date.now()
+  assert.equal(await lastLineOf('sh', ['-c', 'sleep 30; echo late'], { cwd: tmpdir(), timeoutMs: 200 }), 'sh said nothing')
+  assert.ok(Date.now() - started < DEADLINE_MS)
+})
+
+test('a review tree that cannot be marked is reported, not thrown', t => {
+  const logged = t.mock.method(console, 'error', () => {})
+  markReviewTree({ tree: '/trees/review-7', git: () => null })
+  assert.match(logged.mock.calls[0].arguments[0], /\/trees\/review-7 will not be removed by itself/)
+})
+
+test('every plain shell is ignored, in a symlinked worktree too', t => {
+  const { dir, tree } = checkout(t)
+  const link = join(dir, 'link')
+  symlinkSync(tree, link)
+  for (const shell of ['fish', 'zsh', 'bash', 'sh', 'dash', 'login']) {
+    assert.equal(programIn(tree, `p1\nc${shell}\nfcwd\nn${tree}`), null, shell)
+  }
+  assert.equal(programIn(link, `p1\ncclaude\nfcwd\nn${tree}`), 'claude')
+})
+
 test('a reviewer waiting on a person is not idle', () => {
+  assert.equal(isIdleReply({ ok: false, result: { wait: { satisfied: true } } }), false)
   assert.equal(isIdleReply({ ok: true, result: { wait: { satisfied: true } } }), true)
   assert.equal(isIdleReply({ ok: true, result: { wait: { satisfied: false, blockedReason: 'question' } } }), false)
   assert.equal(isIdleReply({ ok: true }), false)
@@ -143,7 +196,7 @@ const checkout = (t, { created = true } = {}) => {
   return { dir, main, tree, head: must(['rev-parse', 'HEAD'], tree) }
 }
 
-const remove = ({ main, tree, head }, over = {}) =>
+const removal = ({ main, tree, head }, over = {}) =>
   removeReviewTree({
     tree,
     main,
@@ -155,7 +208,9 @@ const remove = ({ main, tree, head }, over = {}) =>
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     removeTree: () => ({ ok: git(['worktree', 'remove', tree], main) !== null }),
     ...over
-  }).message
+  })
+
+const remove = (made, over) => removal(made, over).message
 
 const hasBranch = main => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], main) !== null
 
@@ -227,12 +282,73 @@ const KEPT = {
   'a removal Orca refuses': () => ({ removeTree: () => ({ ok: false, error: { message: 'busy' } }) })
 }
 
+const TRIED_AGAIN = new Set([
+  'no known head',
+  'an unknown merged commit',
+  'a program running in it',
+  'programs that cannot be listed',
+  'an agent chat',
+  'agents that cannot be listed',
+  'a partial list of agents',
+  'a removal still under way',
+  'a removal Orca refuses'
+])
+
 for (const [why, prepare] of Object.entries(KEPT)) {
   test(`a review worktree is kept: ${why}`, t => {
     const made = checkout(t)
-    assert.match(remove(made, prepare(made)), /^kept /)
+    const { message, settled } = removal(made, prepare(made))
+    assert.match(message, /^kept /)
+    assert.equal(settled, !TRIED_AGAIN.has(why))
     assert.equal(existsSync(made.tree), true)
     assert.equal(hasBranch(made.main), true)
+  })
+}
+
+for (const name of ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store']) {
+  test(`an ignored ${name} does not keep a worktree`, t => {
+    const made = checkout(t)
+    writeFileSync(join(made.main, '.git', 'info', 'exclude'), `${name}\n`)
+    writeFileSync(join(made.tree, name), '')
+    assert.match(remove(made, { removeTree: () => ({ ok: git(['worktree', 'remove', '--force', made.tree], made.main) !== null }) }), /^removed/)
+  })
+}
+
+test('a terminal agent here, or a chat elsewhere, does not keep a worktree', t => {
+  const made = checkout(t)
+  const agents = [{ kind: 'terminal', worktreeId: `id::${made.tree}` }, { kind: 'chat', worktreeId: `id::${made.tree}-2` }]
+  assert.match(remove(made, { listAgents: () => ({ ok: true, result: { agents } }) }), /^removed/)
+})
+
+test('a branch Orca deletes with the worktree counts as gone', t => {
+  const made = checkout(t)
+  const removeTree = () => ({ ok: git(['worktree', 'remove', made.tree], made.main) !== null && git(['branch', '-D', 'fix'], made.main) !== null })
+  assert.match(remove(made, { removeTree }), /and its branch$/)
+})
+
+const recording = calls => (args, cwd) => {
+  calls.push(args[0])
+  return git(args, cwd)
+}
+
+test('a merged head already here is not fetched', t => {
+  const made = checkout(t)
+  const calls = []
+  remove(made, { git: recording(calls) })
+  assert.ok(calls.includes('cat-file'))
+  assert.ok(!calls.includes('fetch'))
+})
+
+for (const [forge, ref] of [['github', 'refs/pull/7/head'], ['gitlab', 'refs/merge-requests/7/head']]) {
+  test(`a merged head is fetched from the remote of the branch on ${forge}`, t => {
+    const made = checkout(t)
+    const fork = join(made.dir, 'remote')
+    must(['clone', '-q', '--bare', made.main, fork], made.dir)
+    must(['remote', 'add', 'mine', fork], made.main)
+    must(['config', 'branch.fix.remote', 'mine'], made.main)
+    const tip = must(['commit-tree', `${made.head}^{tree}`, '-p', made.head, '-m', 'pushed elsewhere'], fork)
+    must(['update-ref', ref, tip], fork)
+    assert.match(remove({ ...made, head: tip }, { forge }), /^removed .* and its branch$/)
   })
 }
 
@@ -257,7 +373,7 @@ const until = async condition => {
   }
 }
 
-const startWatched = t => {
+const startWatched = (t, over = {}) => {
   const made = checkout(t)
   must(['remote', 'add', 'origin', 'https://github.com/acme/app.git'], made.main)
   const at = name => join(made.dir, name)
@@ -265,7 +381,8 @@ const startWatched = t => {
   mkdirSync(bin)
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   const pr = pullState => JSON.stringify({ url: URL, state: pullState, headRefName: 'fix', headRefOid: made.head, isCrossRepository: false })
-  fake('gh', `if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
+  fake('gh', `[ -e '${at('broken')}' ] && exit 1
+if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
   fake('loop-review-prune', `echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
   fake('orca', `echo "$*" >> '${calls}'
 case "$1 $2" in
@@ -286,13 +403,14 @@ esac`)
     ORCA_TABS_STATE_DIR: state,
     ORCA_TABS_WATCH: '',
     ORCA_TABS_WATCH_MS: String(DEADLINE_MS),
-    ORCA_TABS_WATCH_POLL_MS: String(POLL_MS)
+    ORCA_TABS_WATCH_POLL_MS: String(POLL_MS),
+    ...over
   }
   const started = spawnSync(process.execPath, [join(import.meta.dirname, 'claude', 'start.mjs'), `--target=${URL}`], { cwd: made.tree, encoding: 'utf8', env })
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const seen = () => readFileSync(calls, 'utf8')
   const times = text => seen().split(text).length - 1
-  return { ...made, state, log: join(state, 'finished.log'), merged, waiting, seen, times }
+  return { ...made, state, log: join(state, 'finished.log'), broken: at('broken'), merged, waiting, seen, times }
 }
 
 test('a started review closes its tab and removes its worktree by itself once merged', async t => {
@@ -331,6 +449,34 @@ test('a watcher stops when another review takes the claim', async t => {
   await sleep(POLL_MS * 10)
   assert.equal(seen(), before)
   assert.doesNotMatch(before, /terminal close/)
+  assert.equal(existsSync(join(state, 'finished.log')), false)
+})
+
+test('a pull request that cannot be read does not end the watcher', async t => {
+  const { broken, merged, log, seen, times } = startWatched(t)
+  await until(() => times('--for tui-idle') > 1)
+  writeFileSync(broken, '')
+  const before = times('--for tui-idle')
+  await until(() => times('--for tui-idle') > before + 3)
+  writeFileSync(merged, '')
+  rmSync(broken)
+  await until(() => existsSync(log))
+  assert.match(seen(), /worktree rm/)
+})
+
+test('a worktree removed by hand is reported as gone', async t => {
+  const { tree, main, merged, log, seen } = startWatched(t)
+  must(['worktree', 'remove', tree], main)
+  writeFileSync(merged, '')
+  await until(() => existsSync(log))
+  assert.match(readFileSync(log, 'utf8'), /review-7 was already gone; removed 0/)
+  assert.doesNotMatch(seen(), /worktree rm/)
+})
+
+test('a review started with the watch off is not watched', async t => {
+  const { seen } = startWatched(t, { ORCA_TABS_WATCH: 'off' })
+  await sleep(POLL_MS * 10)
+  assert.doesNotMatch(seen(), /terminal wait|terminal show/)
 })
 
 test('a program running in the worktree holds the removal until it ends', async t => {
