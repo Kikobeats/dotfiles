@@ -7,7 +7,6 @@ import { orcaReason } from './lib.mjs'
 const IDLE_CHECKS_TO_CLOSE = 2
 const CLEANUP_TRIES = 10
 const MARKER = 'orca-tabs-review'
-const OWNS_BRANCH = 'owns-branch'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
 const LSOF_PARTIAL_EXIT = 1
@@ -63,6 +62,14 @@ export const linesOf = async (command, args, options) => {
   return code === 0 ? output.split('\n').filter(Boolean) : null
 }
 
+const cleanedOr = async (cleanUp, pr) => {
+  try {
+    return await cleanUp(pr)
+  } catch (error) {
+    return retry(`the cleanup failed: ${error.message}`)
+  }
+}
+
 export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
@@ -86,7 +93,7 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
       if (!closeTab()) continue
       closed = true
     }
-    const cleaned = await cleanUp(pr)
+    const cleaned = await cleanedOr(cleanUp, pr)
     if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
       return `${closed ? 'closed the tab' : 'the tab was already closed'}; ${cleaned.message}`
     }
@@ -106,9 +113,9 @@ const markerOf = ({ tree, git }) => {
   return gitDir && join(gitDir, MARKER)
 }
 
-export const markReviewTree = ({ tree, git, ownsBranch = false }) => {
+export const markReviewTree = ({ tree, git, ownedBranch = '' }) => {
   try {
-    writeFileSync(markerOf({ tree, git }), ownsBranch ? OWNS_BRANCH : '')
+    writeFileSync(markerOf({ tree, git }), ownedBranch)
   } catch (error) {
     console.error(`review: ${tree} will not be removed by itself: ${error.message}`)
   }
@@ -150,15 +157,7 @@ const realPathOf = path => {
 
 const isChatIn = tree => ({ kind, worktreeId = '' }) => kind !== 'terminal' && realPathOf(worktreeId.replace(/^.*?::/, '')) === realPathOf(tree)
 
-const userOf = spec => {
-  try {
-    return foundUser(spec)
-  } catch (error) {
-    return `its users could not be checked: ${error.message}`
-  }
-}
-
-const foundUser = ({ tree, openPaths, argsOf, listAgents }) => {
+const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
   const paths = openPaths(tree)
   if (!paths) return 'the programs running in it could not be listed'
   const program = programIn(tree, paths, argsOf)
@@ -221,7 +220,7 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
   const user = userOf({ tree, openPaths, argsOf, listAgents })
   if (user) return retry(kept(user))
-  const ownsBranch = readFileSync(markerOf({ tree, git }), 'utf8') === OWNS_BRANCH
+  const ownsBranch = readFileSync(markerOf({ tree, git }), 'utf8') === pr.branch
   onRemove({ head, ownsBranch })
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))

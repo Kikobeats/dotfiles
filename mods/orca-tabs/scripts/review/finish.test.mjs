@@ -213,7 +213,7 @@ const must = (args, cwd) => {
   return out
 }
 
-const checkout = (t, { created = true, ownsBranch = true } = {}) => {
+const checkout = (t, { created = true, ownedBranch = 'fix' } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-finish-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const main = join(dir, 'app')
@@ -225,7 +225,7 @@ const checkout = (t, { created = true, ownsBranch = true } = {}) => {
   must(['commit', '-q', '-m', 'first'], main)
   must(['worktree', 'add', '-q', '-b', 'fix', tree], main)
   must(['commit', '-q', '--allow-empty', '-m', 'fix'], tree)
-  if (created) markReviewTree({ tree, git, ownsBranch })
+  if (created) markReviewTree({ tree, git, ownedBranch })
   return { dir, main, tree, head: must(['rev-parse', 'HEAD'], tree) }
 }
 
@@ -684,12 +684,13 @@ test('a program running in the loop-review tree holds the prune until it ends', 
   assert.match(seen(), /prune --pr/)
 })
 
-test('a tree that vanishes while its users are checked is kept, not thrown', t => {
-  const made = checkout(t)
-  const openPaths = () => {
+test('a cleanup that throws is tried again, then reported', async () => {
+  const cleanUp = async () => {
     throw new Error('ENOENT')
   }
-  assert.deepEqual(removal(made, { openPaths }), { settled: false, message: `kept ${made.tree}: its users could not be checked: ENOENT` })
+  const { outcome, pauses } = await watch({ checks: 50, tabState: () => 'gone', cleanUp })
+  assert.equal(outcome, 'the tab was already closed; the cleanup failed: ENOENT')
+  assert.equal(pauses, 10)
 })
 
 test('a kept tree says which check could not be made', t => {
@@ -743,7 +744,7 @@ test('the pruner is not run without a listed tree', async t => {
 })
 
 test('a worktree for a branch that was already here goes, and the branch stays', t => {
-  const made = checkout(t, { ownsBranch: false })
+  const made = checkout(t, { ownedBranch: '' })
   assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
   assert.equal(hasBranch(made.main), true)
 })
@@ -763,4 +764,9 @@ test('an agent chat in a path that holds :: keeps the worktree', t => {
   symlinkSync(made.tree, odd)
   const listAgents = () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${odd}` }] } })
   assert.match(remove(made, { listAgents }), /: it has an agent chat$/)
+})
+
+test('the branch of another review in a reused worktree stays', t => {
+  const made = checkout(t, { ownedBranch: 'earlier' })
+  assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
 })

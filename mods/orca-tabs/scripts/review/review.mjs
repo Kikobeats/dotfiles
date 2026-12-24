@@ -302,7 +302,7 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller
   const tracking = [['remote', remote], ['merge', `refs/heads/${branch}`]]
   const tracks = tracking.every(([key, value]) => git(['config', `branch.${branch}.${key}`, value], created.path) !== null)
   if (!tracks) return { ok: false, message: `${created.path} is on ${branch} but cannot track ${remote}/${branch}` }
-  mark({ tree: created.path, git, ownsBranch: !existed.has(`refs/heads/${branch}`) })
+  mark({ tree: created.path, git, ownedBranch: existed.has(`refs/heads/${branch}`) ? '' : branch })
   return { ok: true, path: created.path, created: true }
 }
 
