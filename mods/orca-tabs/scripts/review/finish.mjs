@@ -1,0 +1,263 @@
+import { spawn } from 'node:child_process'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
+
+import { orcaReason } from './lib.mjs'
+
+const IDLE_CHECKS_TO_CLOSE = 2
+const CLEANUP_TRIES = 10
+const MARKER = 'orca-tabs-review'
+const POLL_MS = 60_000
+const WATCH_MS = 7 * 24 * 60 * 60 * 1000
+const LSOF_PARTIAL_EXIT = 1
+const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--interactive))*$/
+const ORCA_FISH = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
+const ORCA_BASH = /^-?(\S*\/)?bash( -[li]+)* --rcfile .*\/shell-ready\/bash\/rcfile( -[li]+)*$/
+const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
+
+const settled = message => ({ settled: true, message })
+const retry = message => ({ settled: false, message })
+
+export const watchTimings = env => {
+  const pollMs = Number(env.ORCA_TABS_WATCH_POLL_MS) || POLL_MS
+  return { pollMs, checks: Math.ceil((Number(env.ORCA_TABS_WATCH_MS) || WATCH_MS) / pollMs) }
+}
+
+const listingOf = list => {
+  try {
+    return list()
+  } catch (error) {
+    return error.status === LSOF_PARTIAL_EXIT ? (error.stdout ?? '') : null
+  }
+}
+
+export const openPathsOf = (tree, lsof) => {
+  const folders = listingOf(() => lsof(['-a', '-d', 'cwd', '-Fpcn']))
+  const files = listingOf(() => lsof(['-Fpcn', '+D', realpathSync.native(tree)]))
+  return folders && files !== null ? `${folders}\n${files}` : null
+}
+
+const groupRun = (command, args, { cwd, timeoutMs }) =>
+  new Promise(resolve => {
+    const child = spawn(command, args, { cwd, detached: true, stdio: ['ignore', 'pipe', 'ignore'] })
+    const timer = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), timeoutMs)
+    let output = ''
+    const finish = result => {
+      clearTimeout(timer)
+      resolve(result)
+    }
+    child.stdout.on('data', chunk => (output += chunk))
+    child.on('error', error => finish({ error }))
+    child.on('close', code => finish({ code, output }))
+  })
+
+export const lastLineOf = async (command, args, options) => {
+  const { error, output } = await groupRun(command, args, options)
+  if (error) return `${command} did not run: ${error.message}`
+  return output.trim().split('\n').at(-1) || `${command} said nothing`
+}
+
+export const linesOf = async (command, args, options) => {
+  const { code, output } = await groupRun(command, args, options)
+  return code === 0 ? output.split('\n').filter(Boolean) : null
+}
+
+const cleanedOr = async (cleanUp, pr) => {
+  try {
+    return await cleanUp(pr)
+  } catch (error) {
+    return retry(`the cleanup failed: ${error.message}`)
+  }
+}
+
+export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
+  let idleChecks = 0
+  let cleanups = 0
+  let closed = false
+  for (let check = 0; check < checks; check++) {
+    await pause()
+    const owned = ownsClaim()
+    if (owned === false) return null
+    const tab = owned ? tabState() : 'unknown'
+    if (tab === 'unknown') {
+      idleChecks = 0
+      continue
+    }
+    if (tab === 'open') {
+      idleChecks = isIdle() ? idleChecks + 1 : 0
+      if (idleChecks < IDLE_CHECKS_TO_CLOSE) continue
+    }
+    const pr = pull()
+    if (!pr || pr.open || pr.merging) continue
+    if (tab === 'open') {
+      if (!closeTab()) continue
+      closed = true
+    }
+    const cleaned = await cleanedOr(cleanUp, pr)
+    if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
+      return `${closed ? 'closed the tab' : 'the tab was already closed'}; ${cleaned.message}`
+    }
+  }
+  return null
+}
+
+export const tabStateOf = reply => {
+  if (reply.ok) return reply.result?.terminal?.connected && !reply.result.terminal.orphaned ? 'open' : 'gone'
+  return reply.error?.code === 'terminal_handle_stale' ? 'gone' : 'unknown'
+}
+
+export const isIdleReply = reply => reply.ok && reply.result?.wait?.satisfied === true
+
+const markerOf = ({ tree, git }) => {
+  const gitDir = git(['rev-parse', '--path-format=absolute', '--git-dir'], tree)
+  return gitDir && join(gitDir, MARKER)
+}
+
+export const markReviewTree = ({ tree, git, ownedBranch = '' }) => {
+  try {
+    writeFileSync(markerOf({ tree, git }), ownedBranch)
+  } catch (error) {
+    console.error(`review: ${tree} will not be removed by itself: ${error.message}`)
+  }
+}
+
+const isReviewTree = spec => {
+  const marker = markerOf(spec)
+  return Boolean(marker && existsSync(marker))
+}
+
+const SHELLS = new Set(['fish', 'zsh', 'bash', 'sh', 'dash', 'login'])
+
+const isIdleArgs = args => [IDLE_SHELL, ORCA_FISH, ORCA_BASH].some(shape => shape.test(args))
+
+const isIdleShell = ({ command, pid, argsOf }) => SHELLS.has(command) && (command === 'login' || isIdleArgs(argsOf(pid)))
+
+export const programIn = (tree, openPaths, argsOf) => {
+  const root = realpathSync.native(tree)
+  let pid
+  let command
+  for (const line of openPaths.split('\n')) {
+    if (line[0] === 'p') pid = line.slice(1)
+    if (line[0] === 'c') command = line.slice(1)
+    if (line[0] !== 'n') continue
+    const path = line.slice(1)
+    if (path !== root && !path.startsWith(`${root}/`)) continue
+    if (!isIdleShell({ command, pid, argsOf })) return command
+  }
+  return null
+}
+
+const realPathOf = path => {
+  try {
+    return realpathSync.native(path)
+  } catch {
+    return path
+  }
+}
+
+const isChatIn = tree => ({ kind, worktreeId = '' }) => kind !== 'terminal' && realPathOf(worktreeId.replace(/^.*?::/, '')) === realPathOf(tree)
+
+const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
+  const paths = openPaths(tree)
+  if (!paths) return 'the programs running in it could not be listed'
+  const program = programIn(tree, paths, argsOf)
+  if (program) return `${program} is running in it`
+  const agents = listAgents()
+  if (!agents.ok) return `Orca did not list its agents: ${orcaReason(agents)}`
+  if (agents.result.truncated) return 'Orca listed only part of its agents'
+  return agents.result.agents.some(isChatIn(tree)) ? 'it has an agent chat' : null
+}
+
+const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
+const HIDDEN_EDIT_FLAG = /^[a-zS]/m
+
+const unsavedFile = ({ tree, git }) => {
+  const status = git(['status', '--porcelain', '--ignored', '--untracked-files=normal'], tree)
+  const flags = git(['ls-files', '-v'], tree)
+  if (status === null || flags === null) return 'its files could not be read'
+  const lines = status.split('\n').filter(Boolean)
+  if (lines.some(line => !line.startsWith('!!')) || HIDDEN_EDIT_FLAG.test(flags)) return 'it has uncommitted changes'
+  const ignored = lines.map(line => line.slice(3)).find(path => !REBUILT.has(basename(path)))
+  return ignored ? `it has the ignored file ${ignored}` : null
+}
+
+const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number => `refs/merge-requests/${number}/head` }
+
+const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
+
+const fetchHead = ({ tree, forge, number, pr, git }) => {
+  if (hasCommit({ sha: pr.head, tree, git })) return true
+  const remote = git(['config', `branch.${pr.branch}.remote`], tree) ?? 'origin'
+  git(['fetch', '-q', remote, HEAD_REF[forge](number)], tree)
+  return hasCommit({ sha: pr.head, tree, git })
+}
+
+const deleteBranch = ({ branch, head, main, git }) => {
+  const ref = `refs/heads/${branch}`
+  const refs = git(['for-each-ref', '--format=%(refname)', ref], main)
+  if (refs !== null && !refs.split('\n').includes(ref)) return true
+  const worktrees = git(['worktree', 'list', '--porcelain'], main)
+  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
+  if (git(['update-ref', '-d', ref, head], main) === null) return false
+  git(['config', '--remove-section', `branch.${branch}`], main)
+  return true
+}
+
+const removed = ({ tree, main, pr, git, head, ownsBranch }) => {
+  const gone = ownsBranch && deleteBranch({ branch: pr.branch, head, main, git })
+  return settled(`removed ${tree}${gone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
+}
+
+export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
+  const kept = reason => `kept ${tree}: ${reason}`
+  if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
+  if (!pr.merged) return settled(kept('the pull request was closed without merging'))
+  if (git(['branch', '--show-current'], tree) !== pr.branch) return settled(kept('it is not on the branch of the pull request'))
+  const unsaved = unsavedFile({ tree, git })
+  if (unsaved) return settled(kept(unsaved))
+  if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
+  const head = git(['rev-parse', 'HEAD'], tree)
+  if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
+  const user = userOf({ tree, openPaths, argsOf, listAgents })
+  if (user) return retry(kept(user))
+  const ownsBranch = readFileSync(markerOf({ tree, git }), 'utf8') === pr.branch
+  onRemove({ head, ownsBranch })
+  const reply = removeTree()
+  if (!reply.ok) return retry(kept(orcaReason(reply)))
+  if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
+  return removed({ tree, main, pr, git, head, ownsBranch })
+}
+
+export const reviewTreeRemoval = spec => {
+  let asked
+  let final
+  const attempt = pr => {
+    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: found => (asked = found) })
+    return asked ? removed({ ...spec, pr, ...asked }) : settled(`${spec.tree} was already gone`)
+  }
+  return pr => {
+    if (final) return final
+    const result = attempt(pr)
+    if (result.settled && !existsSync(spec.tree)) final = result
+    return result
+  }
+}
+
+const heldCacheTree = ({ tree, git, openPaths, argsOf, listAgents }) => {
+  const unsaved = unsavedFile({ tree, git })
+  if (unsaved) return settled(`kept ${tree}: ${unsaved}`)
+  const user = userOf({ tree, openPaths, argsOf, listAgents })
+  return user ? retry(`kept ${tree}: ${user}`) : null
+}
+
+export const pruneCacheTree = async ({ list, prune, ...checks }) => {
+  const trees = await list()
+  if (!trees) return retry('the loop-review trees could not be listed')
+  if (!trees.length) return settled('no loop-review tree')
+  for (const tree of trees) {
+    const held = heldCacheTree({ ...checks, tree })
+    if (held) return held
+  }
+  const line = await prune()
+  return PRUNE_DONE.test(line) ? settled(line) : retry(line)
+}

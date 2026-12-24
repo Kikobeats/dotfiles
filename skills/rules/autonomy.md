@@ -32,9 +32,10 @@ or merge.
    and `opened` in place of `OPEN`. A dev server or any other background task
    does not count as a watch.
 3. **Act when it wakes you.** Merged: verify the result, clean up, start what
-   was waiting on it. Still open: read the reviewer's tab
-   (`orca terminal read`). If it is still working, or waiting out a bot's rate
-   limit, only watch again. If it ended, fix what stopped it, start a new
+   was waiting on it. The review's tab and the `review-<number>` worktree it
+   created go by themselves: leave both alone. Still open: read the reviewer's
+   tab (`orca terminal read`). If it is still working, or waiting out a bot's
+   rate limit, only watch again. If it ended, fix what stopped it, start a new
    review, and watch again.
 4. **Merge when it is clear.** The review normally squash-merges by itself. If
    it finished clean without merging, merge it yourself when all of these hold:

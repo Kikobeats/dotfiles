@@ -35,6 +35,8 @@ is merged, the tree is dead weight:
 loop-review-prune --dry-run   # list what would go
 loop-review-prune             # remove merged trees and their branches
 loop-review-prune --closed    # also remove pull requests closed without merging
+loop-review-prune --pr <url>  # only look at the tree of this pull request
+loop-review-prune --list      # print the trees it would look at, remove nothing
 ```
 
 It asks `gh` (GitHub) or `glab` (GitLab) for each pull request's state. A tree
@@ -210,6 +212,39 @@ review is nested under your workspace in the sidebar.
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
 it cannot give the branch a worktree.
+
+### When a review is done
+
+A started review leaves a small background process, `scripts/review/watch.mjs`,
+that checks once a minute. When the pull request is merged or closed and the
+reviewer has been idle for two checks in a row, it closes the review tab. After a
+merge it also cleans up:
+
+- the worktree the review created (`review-<number>`), and its local branch when
+  the review created that too;
+- the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`.
+
+It never forces a removal. A worktree stays when the pull request was closed
+without merging, or when it has uncommitted changes, commits the pull request
+lacks, another branch checked out, an ignored file that is not build output (an
+`.env`, for example), an agent chat, or a program running in it or holding one
+of its files open. The same file and program checks keep the `loop-review`
+tree, and `loop-review-prune` then applies its own rule for commits. The watcher
+retries while something is running or the pruner could not finish, 10 checks in
+all, then leaves it. A checkout the review did not create, such as the one the
+feature was written in, always stays: the review marks the ones it creates in
+their git folder. An idle shell open in a removed worktree is closed with it; a
+shell running a script or a command keeps it.
+
+While the pull request is open the tab stays, so you can read what the review
+waits for. It also stays while the reviewer has a question open. If you close
+the tab by hand, the cleanup still runs after the merge. A closed Claude review
+can be reopened with `claude --resume`.
+
+Each result is one line in `~/.cache/orca-tabs/finished.log`. The process stops
+after 7 days, when another review of the same pull request starts, or when the Mac
+restarts; the tab then stays until you close it. Set `ORCA_TABS_WATCH=off` to
+start a review without it. Reviews started before this existed are not watched.
 
 `/review-gemini` needs a Google AI plan and a signed-in Antigravity CLI. The
 `Brewfile` installs `agy`; run `agy login` once, and `agy usage` shows the quota.

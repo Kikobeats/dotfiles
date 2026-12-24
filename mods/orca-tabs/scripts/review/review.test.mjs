@@ -7,7 +7,7 @@ import test from 'node:test'
 
 import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -58,6 +58,7 @@ const sandbox = t => {
         ORCA_WORKTREE_ID: caller,
         ORCA_TABS_STATE_DIR: join(dir, 'state'),
         ORCA_TERMINAL_HANDLE: CALLER_TAB,
+        ORCA_TABS_WATCH: 'off',
         CLAUDE_CONFIG_DIR: join(dir, 'claude')
       }
     })
@@ -463,6 +464,7 @@ test('a worktree is created from the main tree on the branch, linked to its pull
   const porcelain = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n\nworktree /repo/sub\nHEAD a\ndetached\n'
   const { git, calls } = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': 'refs/heads/master\nrefs/heads/fix-2' })
   const asked = []
+  const marked = []
   const worktree = { path: '/trees/review-2097', branch: 'refs/heads/fix' }
   const result = createTree({
     forge: 'gitlab',
@@ -471,12 +473,14 @@ test('a worktree is created from the main tree on the branch, linked to its pull
     remote: 'upstream',
     tree: '/repo/sub',
     git,
+    mark: ({ tree, ownedBranch }) => marked.push([tree, ownedBranch]),
     orcaCall: args => {
       asked.push(args)
       return { ok: true, result: { worktree } }
     }
   })
   assert.deepEqual(result, { ok: true, path: '/trees/review-2097', created: true })
+  assert.deepEqual(marked, [['/trees/review-2097', 'fix']])
   assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
   assert.deepEqual(calls.slice(-2), [
     ['/trees/review-2097', 'config', 'branch.fix.remote', 'upstream'],
@@ -573,7 +577,7 @@ test('github and gitlab report their own open state', () => {
   const github = pullRequest({ forge: 'github', target: GITHUB, tree: '/repo', runCommand })
   assert.equal(github.open, true)
   assert.equal(github.url, GITHUB)
-  assert.deepEqual(calls[0], ['gh', 'pr', 'view', GITHUB, '--json', 'url,state,headRefName,isCrossRepository'])
+  assert.deepEqual(calls[0], ['gh', 'pr', 'view', GITHUB, '--json', 'url,state,headRefName,headRefOid,isCrossRepository'])
   assert.equal(github.branch, 'fix-login')
   const gitlab = pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand })
   assert.equal(gitlab.open, true)
@@ -582,6 +586,35 @@ test('github and gitlab report their own open state', () => {
   assert.deepEqual(calls[1], ['glab', 'mr', 'view', '--output', 'json'])
   assert.equal(pullRequest({ forge: 'github', target: null, tree: '/repo', runCommand: () => JSON.stringify({ url: GITHUB, state: 'CLOSED' }) }).open, false)
   assert.equal(pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand: () => JSON.stringify({ web_url: GITLAB, state: 'merged' }) }).open, false)
+})
+
+test('github and gitlab report a merge and its head apart from a close', () => {
+  const read = (forge, reply) => {
+    const { open, merged, head } = pullRequest({ forge, target: null, tree: '/repo', runCommand: () => JSON.stringify(reply) })
+    return { open, merged, head }
+  }
+  const github = state => read('github', { url: GITHUB, state, headRefOid: 'abc' })
+  const gitlab = state => read('gitlab', { web_url: GITLAB, state, sha: 'abc' })
+  assert.deepEqual(github('MERGED'), { open: false, merged: true, head: 'abc' })
+  assert.deepEqual(github('CLOSED'), { open: false, merged: false, head: 'abc' })
+  assert.deepEqual(gitlab('merged'), { open: false, merged: true, head: 'abc' })
+  assert.deepEqual(gitlab('closed'), { open: false, merged: false, head: 'abc' })
+  assert.deepEqual(gitlab('locked'), { open: false, merged: false, head: 'abc' })
+  const merging = state => pullRequest({ forge: 'gitlab', target: null, tree: '/repo', runCommand: () => JSON.stringify({ web_url: GITLAB, state }) }).merging
+  assert.equal(merging('locked'), true)
+  assert.equal(merging('closed'), false)
+})
+
+test('a review is watched once its claim is recorded, and not when it failed to start', () => {
+  const watched = []
+  const watch = spec => watched.push(spec)
+  const claim = () => ({ ok: true, path: '/claim', token: 't' })
+  assert.equal(review({ claim, watch }).ok, true)
+  assert.deepEqual(watched, [{ url: GITHUB, handle: 'term_1', tree: '/repo', claim: { ok: true, path: '/claim', token: 't' } }])
+  assert.equal(review({ claim, watch, launch: () => ({ ok: false }) }).ok, false)
+  assert.equal(review({ claim, watch, record: () => false, pause: () => {} }).ok, false)
+  assert.equal(review({ claim, watch, launch: () => ({ ok: true, result: {} }) }).ok, true)
+  assert.equal(watched.length, 1)
 })
 
 test('the branch of a fork is not a branch of this repo', () => {
@@ -1214,7 +1247,7 @@ test('a claim is written under the default reviews cache', t => {
   mkdirSync(home)
   fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
   fake('orca', `echo '${ORCA_OK}'`)
-  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home, ORCA_TERMINAL_HANDLE: CALLER_TAB }
+  const env = { ...process.env, PATH: `${join(dir, 'bin')}:${process.env.PATH}`, HOME: home, ORCA_TERMINAL_HANDLE: CALLER_TAB, ORCA_TABS_WATCH: 'off' }
   delete env.CLAUDE_CONFIG_DIR
   delete env.ORCA_TABS_STATE_DIR
   const result = spawnSync(process.execPath, [entry('claude'), `--target=${GITHUB}`], { cwd: here, encoding: 'utf8', env })
@@ -1250,4 +1283,36 @@ test('a second start is refused while the recorded tab is connected', t => {
   assert.equal(again.status, 1)
   assert.match(again.stdout, /already running in term_1/)
   assert.equal(readFileSync(log, 'utf8').split('\n').filter(line => line.includes('agent launch')).length, 1)
+})
+
+test('a watcher inherits no variable that names the calling terminal', () => {
+  const caller = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
+  const env = Object.fromEntries([...caller, 'ORCA_USER_DATA_PATH', 'PATH'].map(name => [name, name]))
+  assert.deepEqual(withoutCaller(env), { ORCA_USER_DATA_PATH: 'ORCA_USER_DATA_PATH', PATH: 'PATH' })
+})
+
+test('the watcher works from the main checkout, or the tree itself when git cannot list', () => {
+  assert.equal(mainTreeFor('/trees/review-7', () => 'worktree /repo\nHEAD a\n\nworktree /trees/review-7\nHEAD a\n'), '/repo')
+  assert.equal(mainTreeFor('/trees/review-7', () => null), '/trees/review-7')
+})
+
+test('an orca call takes the time limit it is given', t => {
+  const bin = mkdtempSync(join(tmpdir(), 'review-orca-'))
+  const { PATH } = process.env
+  t.after(() => {
+    process.env.PATH = PATH
+    rmSync(bin, { recursive: true, force: true })
+  })
+  writeFileSync(join(bin, 'orca'), `#!/bin/sh\nexec sleep 2\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${PATH}`
+  assert.match(orcaOr(['worktree', 'rm'], { timeout: 100 }).error.message, /ETIMEDOUT/)
+})
+
+test('a branch that was already here is not the review\'s to delete', () => {
+  const porcelain = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n'
+  const { git } = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': 'refs/heads/master\nrefs/heads/fix' })
+  const marked = []
+  const orcaCall = () => ({ ok: true, result: { worktree: { path: '/trees/review-7', branch: 'refs/heads/fix' } } })
+  createTree({ forge: 'github', url: GITHUB, branch: 'fix', tree: '/repo', git, mark: ({ ownedBranch }) => marked.push(ownedBranch), orcaCall })
+  assert.deepEqual(marked, [''])
 })

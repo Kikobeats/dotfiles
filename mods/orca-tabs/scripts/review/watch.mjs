@@ -1,0 +1,71 @@
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+import { isIdleReply, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
+import { claimHasHandle } from './registry.mjs'
+import { gitOr, orcaOr, pullRequest, run } from './review.mjs'
+
+const { pollMs, checks } = watchTimings(process.env)
+const REMOVE_TIMEOUT_MS = 10 * 60 * 1000
+
+const { url, handle, tree, main, claim, stateDir } = JSON.parse(process.argv[2])
+const forge = forgeOf(pullRequestRepo(url))
+
+const readPull = () => {
+  try {
+    return pullRequest({ forge, target: url, tree: main })
+  } catch {
+    return null
+  }
+}
+
+const argsOf = pid => {
+  try {
+    return run('ps', ['-o', 'args=', '-p', pid])
+  } catch {
+    return ''
+  }
+}
+
+const users = {
+  git: gitOr,
+  openPaths: path => openPathsOf(path, args => run('lsof', args)),
+  argsOf,
+  listAgents: () => orcaOr(listAgentsArgs())
+}
+
+const removeTree = reviewTreeRemoval({
+  ...users,
+  tree,
+  main,
+  forge,
+  number: pullRequestNumber(url),
+  removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
+})
+
+const cleanUp = async pr => {
+  const removal = removeTree(pr)
+  const pruneArgs = ['--pr', url]
+  const options = { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS }
+  const cache = await pruneCacheTree({
+    ...users,
+    list: () => linesOf('loop-review-prune', [...pruneArgs, '--list'], options),
+    prune: () => lastLineOf('loop-review-prune', pruneArgs, options)
+  })
+  return { settled: removal.settled && cache.settled, message: `${removal.message}; ${cache.message}` }
+}
+
+const outcome = await watchReview({
+  checks,
+  pause: () => sleep(pollMs),
+  ownsClaim: () => claimHasHandle(claim.path, { token: claim.token, handle }),
+  tabState: () => tabStateOf(orcaOr(showTabArgs({ handle }))),
+  isIdle: () => isIdleReply(orcaOr(idleArgs({ handle }))),
+  pull: readPull,
+  closeTab: () => orcaOr(closeTabArgs({ handle })).ok,
+  cleanUp
+})
+
+if (outcome) appendFileSync(join(stateDir, 'finished.log'), `${new Date().toISOString()} ${url} ${handle}: ${outcome}\n`)

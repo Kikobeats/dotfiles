@@ -387,6 +387,57 @@ check "the cache root stays when its last tree is removed" exists "$only"
 check "a path next to the cache stays" exists "$sandbox/only-sibling"
 check "empty parents inside the cache are removed" missing "$only/github.com"
 
+one="$sandbox/one-cache"
+review_tree "$app" "$one/github.com/Acme/app/180"
+mkdir -p "$one/github.com/Acme/app/181" "$sandbox/linked"
+git -C "$sandbox/linked" init -q
+echo "gitdir: $sandbox/nowhere" >"$one/github.com/Acme/app/181/.git"
+ln -s one-cache "$sandbox/one-link"
+ln -s "$sandbox/linked" "$one/github.com/Acme/app/182"
+listed() { (cd "$sandbox" && LOOP_REVIEW_CACHE="$1" "$prune" "${@:2}" >"$sandbox/output"); }
+for flag in --list -l; do
+  listed one-link --pr https://github.com/acme/app/pull/180 "$flag"
+  check "$flag prints the physical path of the tree" [ "$(cat "$sandbox/output")" = "$(cd "$one/github.com/Acme/app/180" && pwd -P)" ]
+done
+check "--list removes nothing" exists "$one/github.com/Acme/app/180"
+for number in 181 182 183; do
+  listed one-cache --pr "https://github.com/acme/app/pull/$number" --list
+  check "--list prints nothing for tree $number" [ ! -s "$sandbox/output" ]
+done
+rm -rf "$one/github.com/Acme"
+for number in 90 91; do
+  review_tree "$app" "$one/github.com/acme/app/$number"
+  github_pull_request acme/app "$number" merged "$(head_of "$one/github.com/acme/app/$number")"
+done
+review_tree "$api" "$one/gitlab.com/microlink/tools/api/90"
+gitlab_merge_request microlink/tools/api 90 merged "$(head_of "$one/gitlab.com/microlink/tools/api/90")"
+LOOP_REVIEW_CACHE="$one" "$prune" --pr "https://github.com/ACME/app/pull/90/files?w=1" >"$sandbox/output" || true
+check "--pr removes the tree of that pull request" missing "$one/github.com/acme/app/90"
+check "--pr leaves the other pull requests of the repository" exists "$one/github.com/acme/app/91"
+check "--pr leaves the same number of another repository" exists "$one/gitlab.com/microlink/tools/api/90"
+LOOP_REVIEW_CACHE="$one" "$prune" --pr "https://gitlab.com/microlink/tools/api/-/merge_requests/90" >"$sandbox/output" || true
+check "--pr takes a gitlab merge request in a subgroup" missing "$one/gitlab.com"
+status=0
+LOOP_REVIEW_CACHE="$one" "$prune" --pr "https://github.com/acme/app/pull/92" >"$sandbox/output" || status=$?
+check "--pr with no tree is not an error" [ "$status" -eq 0 ]
+check "--pr with no tree says it looked for one" grep -q "no loop-review trees for this pull request" "$sandbox/output"
+number=93
+for flag in "-p plain" "--pr #discussion" "--pr ?w=1" "--pr ?return_to=/acme/app/pull/1"; do
+  url="https://github.com/acme/app/pull/$number${flag##* }"
+  url="${url%plain}"
+  review_tree "$app" "$one/github.com/acme/app/$number"
+  github_pull_request acme/app "$number" merged "$(head_of "$one/github.com/acme/app/$number")"
+  LOOP_REVIEW_CACHE="$one" "$prune" "${flag%% *}" "$url" >"$sandbox/output" || true
+  check "${flag%% *} $url removes that tree" missing "$one/github.com/acme/app/$number"
+  number=$((number + 1))
+done
+for url in "" 91 "https://github.com/acme/app"; do
+  status=0
+  LOOP_REVIEW_CACHE="$one" "$prune" --pr "$url" >"$sandbox/output" 2>&1 || status=$?
+  check "--pr '$url' exits 2" [ "$status" -eq 2 ]
+done
+check "a refused --pr removes nothing" exists "$one/github.com/acme/app/91"
+
 broken_clone="$sandbox/broken-clone"
 broken="$sandbox/broken-only"
 new_clone "$broken_clone"

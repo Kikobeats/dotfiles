@@ -7,7 +7,7 @@ PULL_REQUEST_STATE='^(open|merged|closed|locked) [0-9a-f]{40}$'
 
 usage() {
   cat <<EOF
-Usage: loop-review-prune [--dry-run] [--closed]
+Usage: loop-review-prune [--dry-run] [--closed] [--pr <url>] [--list]
 
 Removes what loop-review keeps under $CACHE
 for pull requests that are merged: the review worktree, its loop-review/<number>
@@ -18,6 +18,8 @@ build output) are removed with it.
 
   -n, --dry-run   print what would be removed, remove nothing
   -c, --closed    also remove trees of pull requests closed without merging
+  -p, --pr <url>  only look at the tree of this pull request
+  -l, --list      print the path of each tree it would look at, remove nothing
   -h, --help      show this help
 EOF
 }
@@ -31,6 +33,16 @@ label_of() {
   [ "$(host_of "$1")" = gitlab.com ] && separator='!'
   echo "$(slug_of "$1")$separator$(number_of "$1")"
 }
+
+lowercase() { tr '[:upper:]' '[:lower:]'; }
+
+tree_of_url() {
+  local url="${1%%[?#]*}" path='^https://([^/]+)/(.+)/(-/merge_requests|pull)/([0-9]+)(/.*)?$'
+  [[ "$url" =~ $path ]] || return 1
+  echo "$CACHE/${BASH_REMATCH[1]}/${BASH_REMATCH[2]}/${BASH_REMATCH[4]}"
+}
+
+is_same_path() { [ "$(lowercase <<<"$1")" = "$(lowercase <<<"$2")" ]; }
 
 pull_request_state() {
   local host slug number
@@ -112,11 +124,16 @@ remove_tree() {
 report() { printf '%-13s %-40s %s\n' "$1" "$2" "$3"; }
 
 main() {
-  local dry_run=false include_closed=false
+  local dry_run=false include_closed=false list=false only=""
   while [ $# -gt 0 ]; do
     case "$1" in
       -n | --dry-run) dry_run=true ;;
       -c | --closed) include_closed=true ;;
+      -l | --list) list=true ;;
+      -p | --pr)
+        only="$(tree_of_url "${2:-}")" || { usage >&2; return 2; }
+        shift
+        ;;
       -h | --help) usage; return 0 ;;
       *) usage >&2; return 2 ;;
     esac
@@ -127,17 +144,24 @@ main() {
   local tree trees=""
   if [ -d "$CACHE" ]; then
     while IFS= read -r tree; do
+      [ -z "$only" ] || is_same_path "$tree" "$only" || continue
       if is_review_tree "$tree"; then
         trees="$trees$tree"$'\n'
-      else
+      elif ! $list; then
         report skipped "$(label_of "$tree")" "not a working git worktree, its clone may be gone: $tree"
         skipped=$((skipped + 1))
       fi
     done < <(numbered_trees "$CACHE")
   fi
   trees="${trees%$'\n'}"
+  if $list; then
+    while IFS= read -r tree; do
+      [ -z "$tree" ] || (cd "$tree" && pwd -P) || return 1
+    done <<<"$trees"
+    return 0
+  fi
   if [ -z "$trees" ] && [ "$skipped" -eq 0 ]; then
-    echo "no loop-review trees under $CACHE"
+    echo "no loop-review trees ${only:+for this pull request }under $CACHE"
     return 0
   fi
 

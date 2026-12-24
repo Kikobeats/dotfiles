@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { join } from 'node:path'
 
-import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, showTabArgs } from './lib.mjs'
+import { markReviewTree } from './finish.mjs'
 import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
@@ -20,7 +21,7 @@ const RECORD_RETRY_PAUSE_MS = 20
 const retryPause = new Int32Array(new SharedArrayBuffer(4))
 const pauseBetweenRecords = ms => Atomics.wait(retryPause, 0, 0, ms)
 
-export const run = (cmd, args, cwd) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, cwd }).trim()
+export const run = (cmd, args, cwd, options) => execFileSync(cmd, args, { ...COMMAND_OPTIONS, ...options, cwd }).trim()
 
 const fail = message => {
   console.log(`review: ${oneLine(message)}`)
@@ -66,8 +67,6 @@ export const readOrca = (runCommand, args) => {
   return reply
 }
 
-const orcaReason = reply => reply.error?.message ?? 'unknown error'
-
 const readPullRequest = (runCommand, cmd, args, tree) => {
   const reply = parseJson(runCommand(cmd, args, tree))
   if (!reply?.state || !(reply.url ?? reply.web_url)) throw new Error(`unexpected reply from ${cmd}`)
@@ -76,13 +75,26 @@ const readPullRequest = (runCommand, cmd, args, tree) => {
 
 export const pullRequest = ({ forge, target, tree, runCommand = run }) => {
   if (forge === 'github') {
-    const fields = 'url,state,headRefName,isCrossRepository'
+    const fields = 'url,state,headRefName,headRefOid,isCrossRepository'
     const pr = readPullRequest(runCommand, 'gh', ['pr', 'view', ...(target ? [target] : []), '--json', fields], tree)
-    return { url: pr.url, open: pr.state === 'OPEN', branch: pr.isCrossRepository ? null : pr.headRefName }
+    return {
+      url: pr.url,
+      open: pr.state === 'OPEN',
+      merged: pr.state === 'MERGED',
+      head: pr.headRefOid,
+      branch: pr.isCrossRepository ? null : pr.headRefName
+    }
   }
   const mr = readPullRequest(runCommand, 'glab', ['mr', 'view', ...(target ? [target] : []), '--output', 'json'], tree)
   const isFork = mr.source_project_id !== mr.target_project_id
-  return { url: mr.web_url, open: mr.state === 'opened', branch: isFork ? null : mr.source_branch }
+  return {
+    url: mr.web_url,
+    open: mr.state === 'opened',
+    merging: mr.state === 'locked',
+    merged: mr.state === 'merged',
+    head: mr.sha,
+    branch: isFork ? null : mr.source_branch
+  }
 }
 
 const originOfTree = tree => {
@@ -120,7 +132,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), pause = pauseBetweenRecords }) => {
+export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), watch = () => {}, prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), pause = pauseBetweenRecords }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -199,6 +211,7 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
       }
     }
   }
+  if (recorded) watch({ url, handle, tree: reviewTree, claim: claimed })
   const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
 }
@@ -217,7 +230,7 @@ const labelReview = ({ url, handle, tree, renameTab, nameWorkspace }) => {
   return failures.length ? ` It is not labeled ${title}: ${failures.map(reply => oneLine(String(orcaReason(reply)))).join('; ')}.` : ''
 }
 
-const gitOr = (args, cwd) => {
+export const gitOr = (args, cwd) => {
   try {
     return run('git', args, cwd)
   } catch {
@@ -237,6 +250,8 @@ export const holderOf = (porcelain, branch) =>
     ?.replace(/^worktree /, '') ?? null
 
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
+
+export const mainTreeFor = (tree, git = gitOr) => mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '') ?? tree
 
 export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => {
   const listed = git(['worktree', 'list', '--porcelain'], tree)
@@ -270,7 +285,7 @@ const undoRenamed = ({ created, existed, orcaCall }) => {
   return reply.ok ? 'it was removed' : `remove it by hand: ${orcaReason(reply)}`
 }
 
-export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller = null, git = gitOr, orcaCall }) => {
+export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller = null, git = gitOr, mark = markReviewTree, orcaCall }) => {
   const synced = syncBranch({ branch, remote, tree, git })
   if (!synced.ok) return synced
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
@@ -287,14 +302,15 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller
   const tracking = [['remote', remote], ['merge', `refs/heads/${branch}`]]
   const tracks = tracking.every(([key, value]) => git(['config', `branch.${branch}.${key}`, value], created.path) !== null)
   if (!tracks) return { ok: false, message: `${created.path} is on ${branch} but cannot track ${remote}/${branch}` }
+  mark({ tree: created.path, git, ownedBranch: existed.has(`refs/heads/${branch}`) ? '' : branch })
   return { ok: true, path: created.path, created: true }
 }
 
 const orca = (failure, args) => attempt(() => readOrca(run, args), failure)
 
-const orcaOr = args => {
+export const orcaOr = (args, options) => {
   try {
-    return readOrca(run, args)
+    return readOrca((cmd, words) => run(cmd, words, undefined, options), args)
   } catch (error) {
     return { ok: false, error: { message: failureLine(error) } }
   }
@@ -313,6 +329,19 @@ const trustFolder = spec => {
   } catch (error) {
     return `${spec.agent} cannot trust ${spec.tree}: ${failureLine(error)}`
   }
+}
+
+const CALLER_VARIABLES = ['ORCA_TERMINAL_HANDLE', 'ORCA_PANE_KEY', 'ORCA_TAB_ID', 'ORCA_WORKTREE_ID', 'ORCA_WORKSPACE_ID', 'ORCA_AGENT_PANE']
+
+export const withoutCaller = env => Object.fromEntries(Object.entries(env).filter(([name]) => !CALLER_VARIABLES.includes(name)))
+
+const watchUntilFinished = ({ url, handle, tree, claim }) => {
+  if (process.env.ORCA_TABS_WATCH === 'off') return
+  const main = mainTreeFor(tree)
+  const spec = JSON.stringify({ url, handle, tree, main, claim, stateDir: STATE_DIR })
+  const watcher = spawn(process.execPath, [join(import.meta.dirname, 'watch.mjs'), spec], { cwd: homedir(), env: withoutCaller(process.env), detached: true, stdio: 'ignore' })
+  watcher.on('error', error => console.error(`review: the tab will not close by itself: ${error.message}`))
+  watcher.unref()
 }
 
 export const main = agent => {
@@ -359,10 +388,11 @@ export const main = agent => {
           claimReview({
             dir: join(STATE_DIR, 'reviews'),
             url,
-            isAlive: handle => isTerminalAlive(orcaOr(['terminal', 'show', '--terminal', handle, '--json']))
+            isAlive: handle => isTerminalAlive(orcaOr(showTabArgs({ handle })))
           }),
         'cannot claim the review'
       ),
+    watch: watchUntilFinished,
     record: recordHandle,
     release: releaseClaim,
     renameTab: spec => orcaOr(renameTabArgs(spec)),
