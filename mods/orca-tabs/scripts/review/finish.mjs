@@ -23,7 +23,7 @@ export const openFoldersOf = list => {
   try {
     return list()
   } catch (error) {
-    return error.status === LSOF_WARNING_EXIT ? error.stdout || null : null
+    return (error.status === LSOF_WARNING_EXIT && error.stdout) || null
   }
 }
 

@@ -245,14 +245,6 @@ test('a merged head that was never fetched is fetched first', t => {
   assert.match(remove({ ...made, head: tip }), /^removed .* and its branch$/)
 })
 
-test('rebuildable ignored folders do not keep a worktree', t => {
-  const made = checkout(t)
-  writeFileSync(join(made.main, '.git', 'info', 'exclude'), 'node_modules\n')
-  mkdirSync(join(made.tree, 'node_modules'))
-  writeFileSync(join(made.tree, 'node_modules', 'x'), '')
-  assert.match(remove(made, { removeTree: () => ({ ok: git(['worktree', 'remove', '--force', made.tree], made.main) !== null }) }), /^removed/)
-})
-
 const KEPT = {
   'was closed without merging': made => ({ pr: { open: false, merged: false, branch: 'fix', head: made.head } }),
   'an untracked file': made => { writeFileSync(join(made.tree, 'notes'), 'x') },
@@ -309,7 +301,8 @@ for (const name of ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', 
   test(`an ignored ${name} does not keep a worktree`, t => {
     const made = checkout(t)
     writeFileSync(join(made.main, '.git', 'info', 'exclude'), `${name}\n`)
-    writeFileSync(join(made.tree, name), '')
+    mkdirSync(join(made.tree, name))
+    writeFileSync(join(made.tree, name, 'x'), '')
     assert.match(remove(made, { removeTree: () => ({ ok: git(['worktree', 'remove', '--force', made.tree], made.main) !== null }) }), /^removed/)
   })
 }
