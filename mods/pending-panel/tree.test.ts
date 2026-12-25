@@ -189,6 +189,7 @@ describe('the list in the panel', () => {
     const host = liveHost(on)
     host.files.set(LIST, '# Chat')
     host.files.set(CLAUDE_PLAN, '# Ship it')
+    on('fs.exists', (_, e) => ({ value: host.files.has(e.path) }))
     await open($)
     expect(await drawn($, /Chat/)).toBe(true)
     expect(await drawn($, /Goal|Plan|Ship it/)).toBe(false)
