@@ -26,37 +26,30 @@ const liveHost = (on: On) => {
     files: new Map<string, string>(),
     entries: [] as { name: string; kind: 'file' | 'dir'; size: number; mtimeMs: number; isLink: boolean }[],
     reads: [] as string[],
-    probes: [] as string[],
     listed: [] as string[],
     lists: 0,
     treeWrites: 0,
     status: 0,
     argv: [] as string[][],
     isSwitchRefused: false,
-    list: (async () => listing([tab('a', 'main'), tab('b', 'shell')])) as (call: number) => Promise<ReturnType<typeof listing>>,
-    exists: null as ((path: string) => Promise<boolean> | null) | null
+    list: (async () => listing([tab('a', 'main'), tab('b', 'shell')])) as (call: number) => Promise<ReturnType<typeof listing>>
   }
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.id', () => ({ value: host.sessionId }))
   on('session.info', () => ({ value: { transcriptPath: '' } }))
   on('env.get', (_, e) => ({ value: host.env[e.name] }))
-  on('fs.stat', () => ({ deny: 'ENOENT' }))
+  on('fs.stat', (_, e) => {
+    const text = host.files.get(e.path)
+    return text === undefined ? { deny: 'ENOENT' } : { value: { kind: 'file', size: text.length, mtimeMs: 1, isLink: false } }
+  })
   on('fs.list', (_, e) => {
     host.listed.push(e.path)
     return { value: host.entries }
   })
-  on('fs.exists', async (_, e) => {
-    host.probes.push(e.path)
-    return { value: (await host.exists?.(e.path)) ?? host.files.has(e.path) }
-  })
   on('fs.read', (_, e) => {
     host.reads.push(e.path)
     return host.files.has(e.path) ? { value: host.files.get(e.path) ?? '' } : { deny: 'ENOENT' }
-  })
-  on('fs.write', (_, e) => {
-    host.files.set(e.path, e.text)
-    return { value: undefined }
   })
   on('state.set', (_, e, next) => {
     if (JSON.stringify(e).includes('"tree"')) host.treeWrites++
@@ -86,7 +79,8 @@ const drawn = async ($: Live, text: RegExp) => {
   await ui.unmount()
   return found !== undefined
 }
-const DRAFT = '/c/plans/s-drafts/plan-for-review.md'
+const LIST = '/c/pending/s.md'
+const CLAUDE_PLAN = '/c/plans/s-drafts/plan-for-review.md'
 const settle = async () => {
   for (let turn = 0; turn < 200; turn++) await null
 }
@@ -190,73 +184,24 @@ describe('the tree in the panel', () => {
   })
 })
 
-const withoutTabs = (on: On) => {
-  const host = liveHost(on)
-  delete host.env.ORCA_TERMINAL_HANDLE
-  return host
-}
-
-describe('the plan view', () => {
-  test('switches between the goal and a drafted plan', async ($, on) => {
-    withoutTabs(on).files.set(DRAFT, '# Ship it')
-    await open($)
-    const ui = await look($)
-    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
-    await ui.press({ key: 'plan' })
-    expect((await ui.find({ type: 'Markdown', text: /Ship it/ }))?.props).toMatchObject({ text: '**Ship it**' })
-    await ui.press({ key: 'goal' })
-    expect(await ui.find({ type: 'Markdown', text: /Ship it/ })).toBeUndefined()
-    await ui.unmount()
-  })
-
-  test('keeps the plan approved in plan mode, over an older draft', async ($, on) => {
-    const host = withoutTabs(on)
-    host.files.set(DRAFT, '# Draft')
-    on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
-    await open($)
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    expect(host.files.get('/c/pending/s.plan.md')).toBe('# Approved')
-    const ui = await look($)
-    await ui.press({ key: 'plan' })
-    expect(await ui.find({ type: 'Markdown', text: /Approved/ })).toBeDefined()
-    await ui.unmount()
-  })
-
-  test('shows no switcher without a plan', async ($, on) => {
-    withoutTabs(on)
-    await open($)
-    const ui = await look($)
-    expect(await ui.find({ type: 'Button' })).toBeUndefined()
-    await ui.unmount()
-  })
-})
-
-describe('the plan the chat followed', () => {
-  test('is not replaced by the plan of a subagent', async ($, on) => {
+describe('the list in the panel', () => {
+  test('leaves a plan to the Plan tab of Claude Code, with no second row of tabs', async ($, on) => {
     const host = liveHost(on)
-    on('tool.call', () => ({ result: { plan: '# Sub', isAgent: true } }))
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    expect([...host.files.keys()]).toEqual([])
-  })
-
-  test('is not kept when the plan is rejected or the call fails', async ($, on) => {
-    const host = liveHost(on)
-    let ran: object = { deny: 'keep planning' }
-    on('tool.call', () => ran as never)
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    ran = { isError: true, result: { plan: '# No', isAgent: false }, text: 'failed' }
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    expect([...host.files.keys()]).toEqual([])
+    host.files.set(LIST, '# Chat')
+    host.files.set(CLAUDE_PLAN, '# Ship it')
+    on('fs.exists', (_, e) => ({ value: host.files.has(e.path) }))
+    await open($)
+    expect(await drawn($, /Chat/)).toBe(true)
+    expect(await drawn($, /Goal|Plan|Ship it/)).toBe(false)
   })
 
   test('shows headings upright and leaves fenced code and bold alone', async ($, on) => {
-    const draft = ['# Fix **all**', '', '```inline``` text', '', '# After inline', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
-    withoutTabs(on).files.set(DRAFT, draft)
+    const written = ['# Fix **all**', '', '```inline``` text', '', '# After inline', '', '```sh', '```js', '# a comment', '```', '', '~~~', '# other', '~~~', '', '# Last', '', '```', '# open'].join('\r\n')
+    liveHost(on).files.set(LIST, written)
     await open($)
     const ui = await look($)
-    await ui.press({ key: 'plan' })
     expect((await ui.find({ type: 'Markdown' }))?.props).toMatchObject({
-      text: draft.replace('# Fix **all**', '**Fix all**').replace('# After inline', '**After inline**').replace('# Last', '**Last**')
+      text: written.replace('# Fix **all**', '**Fix all**').replace('# After inline', '**After inline**').replace('# Last', '**Last**')
     })
     await ui.unmount()
   })
@@ -352,85 +297,6 @@ describe('keeping the panel current', () => {
     expect(await drawn($, /list 2/)).toBe(true)
   })
 
-  test('an approved plan is not replaced by a slower read of the draft', async ($, on) => {
-    const host = liveHost(on)
-    host.files.set(DRAFT, '# Draft')
-    on('tool.call', () => ({ result: { plan: '# Approved', isAgent: false } }))
-    let release = () => {}
-    const gate = new Promise<void>(resolve => (release = resolve))
-    let held = () => {}
-    const reading = new Promise<void>(resolve => (held = resolve))
-    let isHeld = true
-    host.exists = path => {
-      if (!isHeld || !path.endsWith('.plan.md')) return null
-      isHeld = false
-      held()
-      return gate.then(() => false)
-    }
-    const slow = open($)
-    await reading
-    const approved = $.tool.call({ tool: 'ExitPlanMode' })
-    await settle()
-    release()
-    await Promise.all([slow, approved])
-    const ui = await look($)
-    await ui.press({ key: 'plan' })
-    expect((await ui.find({ type: 'Markdown' }))?.props).toMatchObject({ text: '**Approved**' })
-    await ui.unmount()
-  })
-
-  test('looks for no plan without a config folder', async ($, on) => {
-    const host = liveHost(on)
-    delete host.env.CLAUDE_CONFIG_DIR
-    await open($)
-    expect(host.probes).toEqual([])
-  })
-
-  test('keeps the plan of the new chat even when its text is the same', async ($, on) => {
-    const host = liveHost(on)
-    host.files.set(DRAFT, '# Same')
-    host.files.set('/c/plans/t-drafts/plan-for-review.md', '# Same')
-    await open($)
-    host.sessionId = 't'
-    await open($)
-    expect(await drawn($, /Plan/)).toBe(true)
-  })
-
-  test('hides the plan of the chat before this one', async ($, on) => {
-    const host = liveHost(on)
-    host.files.set(DRAFT, '# Old')
-    await open($)
-    host.sessionId = 't'
-    expect(await drawn($, /Plan/)).toBe(false)
-  })
-
-  test('goes back to the goal when the plan is gone', async ($, on) => {
-    const host = liveHost(on)
-    host.files.set(DRAFT, '# Gone soon')
-    await open($)
-    const ui = await look($)
-    await ui.press({ key: 'plan' })
-    await ui.unmount()
-    host.files.delete(DRAFT)
-    await open($)
-    expect(await drawn($, /shell/)).toBe(true)
-  })
-
-  test('says nothing when a plan is rejected', async ($, on) => {
-    const host = liveHost(on)
-    on('tool.call', () => ({ deny: 'keep planning' }) as never)
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    expect(host.status).toBe(0)
-  })
-
-  test('writes nothing for an approval that carries no plan', async ($, on) => {
-    const host = liveHost(on)
-    on('tool.call', () => ({ result: { plan: null, isAgent: false } }))
-    await $.tool.call({ tool: 'ExitPlanMode' })
-    expect([...host.files.keys()]).toEqual([])
-    expect(host.status).toBe(0)
-  })
-
   test('marks this chat once, with its name bold and a gap before a pull request', async ($, on) => {
     const host = liveHost(on)
     host.list = async () => listing([tab('a', 'main'), tab('b', 'rev: r#1')])
@@ -449,8 +315,9 @@ describe('keeping the panel current', () => {
   test('draws no tab heading without tabs', async ($, on) => {
     const host = liveHost(on)
     host.list = async () => listing([tab('a', 'main')])
-    host.files.set(DRAFT, '# Alone')
+    host.files.set(LIST, '# Alone')
     await open($)
+    expect(await drawn($, /Alone/)).toBe(true)
     expect(await drawn($, /^Tabs$/)).toBe(false)
   })
 })
