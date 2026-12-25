@@ -471,11 +471,9 @@ there is only one tab. Press a tab's name to switch to it. In a review tab,
 the review claims in
 `~/.cache/orca-tabs/reviews`.
 
-When the chat followed a plan, a `[ Goal ] [ Plan ]` switcher shows at the top.
-The plan is the one approved in plan mode, kept in
-`~/.claude/pending/<session id>.plan.md`, or else the draft in
-`~/.claude/plans/<session id>-drafts/plan-for-review.md`. A subagent's plan is
-not kept.
+The panel does not show plans. When you ask for a plan, Claude Code can open its
+own `Plan` tab next to `Mission control`, where you can comment on it and start
+it. A plan approved in plan mode shows in the chat and stays in `~/.claude/plans`.
 
 `skills/hooks/stale-pending.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends and the session changed a pull request or issue after
