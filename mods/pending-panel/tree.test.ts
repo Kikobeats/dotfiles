@@ -47,7 +47,6 @@ const liveHost = (on: On) => {
     host.listed.push(e.path)
     return { value: host.entries }
   })
-  on('fs.exists', (_, e) => ({ value: host.files.has(e.path) }))
   on('fs.read', (_, e) => {
     host.reads.push(e.path)
     return host.files.has(e.path) ? { value: host.files.get(e.path) ?? '' } : { deny: 'ENOENT' }
