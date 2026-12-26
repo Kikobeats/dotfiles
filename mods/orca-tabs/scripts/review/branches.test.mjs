@@ -99,6 +99,19 @@ test('a branch brought back while another step is retried is not deleted again',
   assert.equal(remote(made), made.head)
 })
 
+test('a branch that was already absent is not deleted when it appears on a later pass', async t => {
+  const made = repository(t)
+  must(['branch', '-D', 'fix'], made.main)
+  must(['update-ref', '-d', 'refs/heads/fix'], made.origin)
+  const remove = removal(made)
+  await remove()
+  must(['branch', 'fix', made.head], made.main)
+  must(['push', '-q', 'origin', 'fix'], made.main)
+  assert.equal((await remove()).message, 'no local branch, no remote branch')
+  assert.equal(local(made), made.head)
+  assert.equal(remote(made), made.head)
+})
+
 test('a local branch a worktree let go of is deleted on a later pass', async t => {
   const made = repository(t)
   const remove = removal(made)
