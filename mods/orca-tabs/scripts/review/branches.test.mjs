@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { removeMergedBranches } from './branches.mjs'
+import { mergedBranchRemoval } from './branches.mjs'
 import { linesOf } from './finish.mjs'
 
 const git = (args, cwd) => {
@@ -57,17 +57,20 @@ const listing = ({ main, open = {}, parent, over = () => undefined }) => async (
   return [String(open[roleOf(command, args)] ?? 0)]
 }
 
-const clean = (made, { pr, open, parent, over, ...spec } = {}) =>
-  removeMergedBranches({
+const removal = (made, { open, parent, over, ...spec } = {}) => {
+  const remover = mergedBranchRemoval({
     main: made.main,
     forge: 'github',
     repo: 'github.com/acme/app',
     number: '7',
-    pr: { open: false, merged: true, branch: 'fix', head: made.head, ...pr },
     git,
     list: listing({ main: made.main, open, parent, over }),
     ...spec
   })
+  return pr => remover({ open: false, merged: true, branch: 'fix', head: made.head, ...pr })
+}
+
+const clean = (made, { pr, ...spec } = {}) => removal(made, spec)(pr)
 
 const local = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.main)
 const remote = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.origin)
@@ -83,6 +86,26 @@ test('a second cleanup finds nothing left', async t => {
   const made = repository(t)
   await clean(made)
   assert.deepEqual(await clean(made), { settled: true, message: 'no local branch, no remote branch' })
+})
+
+test('a branch brought back while another step is retried is not deleted again', async t => {
+  const made = repository(t)
+  const remove = removal(made)
+  const first = await remove()
+  must(['branch', 'fix', made.head], made.main)
+  must(['push', '-q', 'origin', 'fix'], made.main)
+  assert.deepEqual(await remove(), first)
+  assert.equal(local(made), made.head)
+  assert.equal(remote(made), made.head)
+})
+
+test('only the side that did not settle is tried again', async t => {
+  const made = repository(t)
+  let failing = true
+  const remove = removal(made, { over: (command, args) => (failing && args[0] === 'push' ? null : undefined) })
+  assert.equal((await remove()).settled, false)
+  failing = false
+  assert.deepEqual(await remove(), { settled: true, message: 'deleted the local branch, deleted the remote branch' })
 })
 
 test('a pull request closed without merging keeps both branches', async t => {

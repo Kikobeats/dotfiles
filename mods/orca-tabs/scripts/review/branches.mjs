@@ -3,6 +3,7 @@ import { remoteRepo } from './lib.mjs'
 
 const OPEN_FROM_BRANCH = 'query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){associatedPullRequests(states:OPEN){totalCount}}}}'
 const COUNT_ONLY = /^\d+$/
+const FETCH_WRITING_NOTHING_ELSE = ['fetch', '-q', '--no-tags', '--no-prune', '--no-write-fetch-head', '--no-recurse-submodules', '.']
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -45,7 +46,7 @@ const localBranchOutcome = spec => {
   if (!tip) return settled('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   if (git(['merge-base', '--is-ancestor', tip, pr.head], main) === null) return settled('kept the local branch: it has commits the pull request does not')
-  if (git(['branch', '--no-track', '-f', pr.branch, ref], main) === null) {
+  if (git([...FETCH_WRITING_NOTHING_ELSE, `${ref}:${ref}`], main) === null) {
     const inUse = 'kept the local branch: a worktree is using it'
     return checkedOut(spec) ? settled(inUse) : retry(inUse)
   }
@@ -73,7 +74,23 @@ const remoteBranchOutcome = async ({ tip, ...spec }) => {
   return deleted ? settled('deleted the remote branch') : retry('the remote branch could not be deleted')
 }
 
-export const removeMergedBranches = async spec => {
+const finalOnceSettled = outcomeOf => {
+  let final
+  return async spec => {
+    if (final) return final
+    const outcome = await outcomeOf(spec)
+    if (outcome.settled) final = outcome
+    return outcome
+  }
+}
+
+export const mergedBranchRemoval = fixed => {
+  const local = finalOnceSettled(localBranchOutcome)
+  const remote = finalOnceSettled(remoteBranchOutcome)
+  return pr => removeMergedBranches({ ...fixed, pr }, { local, remote })
+}
+
+const removeMergedBranches = async (spec, sides) => {
   const { pr, list } = spec
   if (!pr.merged) return settled('kept the branches: the pull request was closed without merging')
   if (!pr.branch) return settled('the branch belongs to a fork')
@@ -82,7 +99,7 @@ export const removeMergedBranches = async spec => {
   if (!found) return retry('kept the branches: origin could not be read')
   if (found.includes(`ref: ${ref}\tHEAD`)) return settled(`kept ${pr.branch}: it is the default branch`)
   const tip = found.map(line => line.split('\t')).find(([, name]) => name === ref)?.[0]
-  const outcomes = [localBranchOutcome({ ...spec, ref }), await remoteBranchOutcome({ ...spec, ref, tip })]
+  const outcomes = [await sides.local({ ...spec, ref }), await sides.remote({ ...spec, ref, tip })]
   return {
     settled: outcomes.every(outcome => outcome.settled),
     message: outcomes.map(outcome => outcome.message).join(', ')
