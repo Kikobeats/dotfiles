@@ -43,7 +43,9 @@ const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, git } = spec
-  const tip = git(['rev-parse', '-q', '--verify', ref], main)
+  const listed = git(['for-each-ref', '--format=%(objectname) %(refname)', ref], main)
+  if (listed === null) return retry('kept the local branch: it could not be read')
+  const tip = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref)?.[0]
   if (!tip) return gone('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   if (git(['merge-base', '--is-ancestor', tip, pr.head], main) === null) return settled('kept the local branch: it has commits the pull request does not')
@@ -60,12 +62,13 @@ const localBranchOutcome = spec => {
   return gone('deleted the local branch')
 }
 
-const originIs = ({ main, repo, git }) =>
-  [[], ['--push']].every(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main)?.split('\n').every(url => remoteRepo(url) === repo))
+const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))
 
 const remoteBranchOutcome = async ({ tip, ...spec }) => {
-  const { main, pr, ref, list } = spec
-  if (!originIs(spec)) return settled('kept the remote branch: origin is another repository')
+  const { main, repo, pr, ref, list } = spec
+  const urls = originUrls(spec)
+  if (urls.includes(null)) return retry('kept the remote branch: the URLs of origin could not be read')
+  if (!urls.join('\n').split('\n').every(url => remoteRepo(url) === repo)) return settled('kept the remote branch: origin is another repository')
   if (!tip) return gone('no remote branch')
   if (tip !== pr.head) return settled('kept the remote branch: it moved after the merge')
   const users = await openUsersOf(spec)

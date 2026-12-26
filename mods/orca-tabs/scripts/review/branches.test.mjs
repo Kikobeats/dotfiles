@@ -290,6 +290,21 @@ test('an origin that fetches from another repository keeps its branch', async t 
   assert.equal(remote(made), made.head)
 })
 
+test('the URLs of origin that cannot be read keep the remote branch and are tried again', async t => {
+  const made = repository(t)
+  const failing = (args, cwd) => (args[1] === 'get-url' ? null : git(args, cwd))
+  assert.equal((await clean(made, { git: failing })).settled, false)
+  assert.equal(remote(made), made.head)
+})
+
+test('a branch under this name is not taken for it', async t => {
+  const made = repository(t)
+  must(['branch', '-D', 'fix'], made.main)
+  must(['branch', 'fix/more', made.head], made.main)
+  assert.match((await clean(made)).message, /^no local branch/)
+  assert.equal(must(['rev-parse', 'fix/more'], made.main), made.head)
+})
+
 test('a deleted local branch leaves no configuration behind', async t => {
   const made = repository(t)
   must(['config', 'branch.fix.remote', 'origin'], made.main)
@@ -345,7 +360,7 @@ test('a tag named like the branch does not move it', async t => {
   assert.equal(local(made), null)
 })
 
-for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file']]) {
+for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file'], ['the branch itself', 'for-each-ref']]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
     const failing = (args, cwd) => ([command, 'fetch'].includes(args[0]) ? null : git(args, cwd))
