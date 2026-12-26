@@ -720,7 +720,7 @@ test('a reviewer that moved to another branch keeps its tab, and the merge is st
   assert.equal(outcome, 'left the tab open on another branch; cleaned')
 })
 
-test('a started review whose tab moved to another branch keeps that tab once merged', async t => {
+test('a started review whose worktree moved to another branch keeps its tab once merged', async t => {
   const { tree, merged, log, seen, finished } = startWatched(t)
   must(['switch', '-q', '-c', 'follow-up'], tree)
   writeFileSync(merged, '')

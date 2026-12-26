@@ -78,8 +78,7 @@ export const isOnAnotherBranch = ({ tree, pr, git }) => {
 export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
-  let closed = false
-  let leftOpen = false
+  let tabOutcome = 'the tab was already closed'
   for (let check = 0; check < checks; check++) {
     await pause()
     const owned = ownsClaim()
@@ -96,16 +95,13 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
     const pr = pull()
     if (!pr || pr.open || pr.merging) continue
     if (tab === 'open') {
-      leftOpen = movedOn(pr)
-      if (!leftOpen) {
-        if (!closeTab()) continue
-        closed = true
-      }
+      if (movedOn(pr)) tabOutcome = 'left the tab open on another branch'
+      else if (closeTab()) tabOutcome = 'closed the tab'
+      else continue
     }
     if (!ownsClaim()) continue
     const cleaned = await cleanedOr(cleanUp, pr)
     if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
-      const tabOutcome = leftOpen ? 'left the tab open on another branch' : closed ? 'closed the tab' : 'the tab was already closed'
       return `${tabOutcome}; ${cleaned.message}`
     }
   }
