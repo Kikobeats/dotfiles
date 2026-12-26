@@ -846,6 +846,17 @@ test('tabs that cannot be listed leave the shell open, the review started, and s
   }
 })
 
+test('a slow first listing does not widen the 5 seconds', () => {
+  const shell = { handle: 'term_shell', lastOutputAt: null }
+  const listings = tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt: 7_000 }))
+  let clock = 1_000
+  const tabsIn = () => {
+    clock += 6_000
+    return listings()
+  }
+  assert.deepEqual(createdReview({ tabsIn, now: () => clock }).closed, [])
+})
+
 test('no shell is closed in a worktree the review did not make', () => {
   assert.deepEqual(createdReview({ create: () => ({ ok: true, path: '/trees/review-27' }) }).closed, [])
   assert.deepEqual(createdReview({ currentBranch: 'fix', tree: '/repo' }).closed, [])

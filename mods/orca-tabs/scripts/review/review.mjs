@@ -157,7 +157,7 @@ export const startReview = ({ agent, exists = () => true, target = null, tree, c
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
-  const spare = picked.created ? { before: tabsIn(reviewTree), startedBy: now() + SHELL_START_MS } : null
+  const spare = picked.created ? { startedBy: now() + SHELL_START_MS, before: tabsIn(reviewTree) } : null
   if (!exists(reviewTree)) return { ok: false, message: `${reviewTree} no longer exists: run git worktree prune in its repository` }
   const known = worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
