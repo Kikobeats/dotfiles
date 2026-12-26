@@ -43,19 +43,22 @@ const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, git } = spec
-  const listed = git(['for-each-ref', '--format=%(objectname) %(refname)', ref], main)
+  const listed = git(['for-each-ref', '--format=%(objectname) %(refname) %(symref)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  const tip = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref)?.[0]
+  const [tip, , target] = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref) ?? []
   if (!tip) return gone('no local branch')
+  if (target) return settled('kept the local branch: it is a symbolic ref')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
-  if (git(['merge-base', '--is-ancestor', tip, pr.head], main) === null) return settled('kept the local branch: it has commits the pull request does not')
+  const ahead = git(['rev-list', '--count', `${pr.head}..${tip}`], main)
+  if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
+  if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   if (git([...FETCH_WRITING_NOTHING_ELSE, `${ref}:${ref}`], main) === null) {
     const inUse = 'kept the local branch: a worktree is using it'
     return checkedOut(spec) ? settled(inUse) : retry(inUse)
   }
   if (git(['update-ref', '-d', ref, tip], main) === null) return retry('kept the local branch: it could not be deleted')
   if (checkedOut(spec) !== false) {
-    git(['update-ref', ref, tip, ''], main)
+    if (git(['update-ref', ref, tip, ''], main) === null) return gone(`deleted the local branch while a worktree may hold it, restore it with git branch ${pr.branch} ${tip}`)
     return retry('kept the local branch: no proof that no worktree took it during the delete')
   }
   git(['config', '--remove-section', `branch.${pr.branch}`], main)

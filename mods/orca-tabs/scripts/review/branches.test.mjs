@@ -353,6 +353,24 @@ test('a local branch checked out just before the delete is put back', async t =>
   assert.equal(local(made), made.head)
 })
 
+test('a restore that fails says how to bring the branch back', async t => {
+  const made = repository(t)
+  const taking = (args, cwd) => {
+    if (args[0] === 'update-ref' && args[1] === '-d') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'fix'], made.main)
+    return args[0] === 'update-ref' && args[1] !== '-d' ? null : git(args, cwd)
+  }
+  const outcome = await clean(made, { git: taking })
+  assert.ok(outcome.message.includes(`restore it with git branch fix ${made.head}`), outcome.message)
+})
+
+test('a branch that is a symbolic ref is kept, and so is its target', async t => {
+  const made = repository(t)
+  must(['branch', 'target', made.head], made.main)
+  must(['symbolic-ref', 'refs/heads/fix', 'refs/heads/target'], made.main)
+  assert.match((await clean(made)).message, /^kept the local branch: it is a symbolic ref/)
+  assert.equal(must(['rev-parse', 'target'], made.main), made.head)
+})
+
 test('a tag named like the branch does not move it', async t => {
   const made = repository(t)
   must(['tag', 'fix', 'master'], made.main)
@@ -360,7 +378,7 @@ test('a tag named like the branch does not move it', async t => {
   assert.equal(local(made), null)
 })
 
-for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file'], ['the branch itself', 'for-each-ref']]) {
+for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file'], ['the branch itself', 'for-each-ref'], ['the comparison', 'rev-list']]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
     const failing = (args, cwd) => ([command, 'fetch'].includes(args[0]) ? null : git(args, cwd))
