@@ -153,8 +153,8 @@ const removeMergedBranches = async (spec, sides) => {
   const ref = `refs/heads/${pr.branch}`
   const found = await list('git', ['ls-remote', '--symref', 'origin', 'HEAD', ref])
   if (!found) return retry('kept the branches: origin could not be read')
-  if (found.includes(`ref: ${ref}\tHEAD`)) return settled(`kept ${pr.branch}: it is the default branch`)
   const defaults = found.filter(line => line.startsWith('ref: ')).map(line => line.slice('ref: '.length).split('\t')[0])
+  if (defaults.includes(ref)) return settled(`kept ${pr.branch}: it is the default branch`)
   const tip = found.map(line => line.split('\t')).find(([, name]) => name === ref)?.[0]
   const outcomes = [await sides.local({ ...spec, ref, defaults }), await sides.remote({ ...spec, ref, tip })]
   return {
