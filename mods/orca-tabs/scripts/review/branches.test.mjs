@@ -331,7 +331,7 @@ for (const [doing, start] of Object.entries(held)) {
     assert.ok(!must(['worktree', 'list', '--porcelain'], made.main).includes('branch refs/heads/fix'))
     const outcome = await clean(made)
     assert.equal(outcome.settled, false)
-    assert.match(outcome.message, /^kept the local branch: git would not delete it/)
+    assert.match(outcome.message, /^kept the local branch: a rebase or bisect is using it/)
     assert.equal(local(made), made.head)
   })
 }
@@ -410,7 +410,8 @@ for (const [what, commands, message] of [
   ['the merged commit', ['cat-file'], /merged commit could not be fetched/],
   ['the branch itself', ['for-each-ref'], /it could not be read/],
   ['the comparison', ['rev-list'], /could not be compared/],
-  ['the worktrees before the delete', ['worktree'], /the worktrees could not be listed/]
+  ['the worktrees before the delete', ['worktree'], /the worktrees could not be listed/],
+  ['the git directory before the delete', ['rev-parse'], /the worktrees could not be listed/]
 ]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
@@ -476,7 +477,7 @@ test('a branch stored under a folder of another case is deleted', async t => {
   const made = repository(t)
   underAnotherCase(made)
   const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
-  assert.match(message, /^Deleted branch Owner\/fix \(was [0-9a-f]+\), no remote branch$/)
+  assert.match(message, /^Deleted branch owner\/fix \(was [0-9a-f]+\), no remote branch$/i)
   assert.ok(!localRefs(made).includes(FOLDED))
   assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
 })
@@ -488,5 +489,80 @@ test('a branch checked out under another case is kept', async t => {
   must(['worktree', 'add', '-q', join(made.dir, 'other'), 'owner/fix'], made.main)
   const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
   assert.equal(message, 'kept the local branch: a worktree is using it, no remote branch')
+  assert.ok(localRefs(made).includes(FOLDED))
+})
+
+const packed = made => must(['pack-refs', '--all'], made.main)
+
+test('a packed branch stored under another case is deleted with its settings', async t => {
+  const made = repository(t)
+  underAnotherCase(made)
+  packed(made)
+  const { message, settled } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(settled, true)
+  assert.match(message, /^Deleted branch owner\/fix \(was [0-9a-f]+\), no remote branch$/i)
+  assert.ok(!localRefs(made).includes(FOLDED))
+  assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
+})
+
+test('the branch spelled as the pull request spells it wins over another spelling', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['branch', PR_BRANCH, 'master'], made.main)
+  packed(made)
+  must(['update-ref', FOLDED, made.head], made.main)
+  packed(made)
+  await clean(made, { pr: { branch: 'owner/fix' } })
+  assert.deepEqual(must(['for-each-ref', '--format=%(refname)', '--ignore-case', FOLDED], made.main), `refs/heads/${PR_BRANCH}`)
+})
+
+const STOP_AT_FIRST_COMMIT = ['-c', 'sequence.editor=sed -i.bak "1s/^pick/edit/"', 'rebase', '-q', '-i']
+
+const operations = {
+  'a rebase': other => must([...STOP_AT_FIRST_COMMIT, 'HEAD~1'], other),
+  'a rebase with the apply backend': other => {
+    must(['switch', '-q', '-c', 'base', 'master'], other)
+    writeFileSync(join(other, 'clash'), 'base')
+    must(['add', 'clash'], other)
+    must(['commit', '-q', '-m', 'base'], other)
+    must(['switch', '-q', 'owner/fix'], other)
+    writeFileSync(join(other, 'clash'), 'fix')
+    must(['add', 'clash'], other)
+    must(['commit', '-q', '-m', 'clash'], other)
+    assert.equal(git(['rebase', '-q', '--apply', 'base'], other), null)
+  },
+  'a bisect': other => {
+    must(['commit', '-q', '--allow-empty', '-m', 'second'], other)
+    must(['commit', '-q', '--allow-empty', '-m', 'third'], other)
+    must(['bisect', 'start', 'HEAD', 'HEAD~2'], other)
+  },
+  'a rebase that will move it': other => {
+    must(['switch', '-q', '-c', 'above'], other)
+    must(['commit', '-q', '--allow-empty', '-m', 'above'], other)
+    must([...STOP_AT_FIRST_COMMIT, '--update-refs', 'master'], other)
+  }
+}
+
+for (const [what, start] of Object.entries(operations)) {
+  test(`a branch under another case is kept during ${what}`, async t => {
+    const made = onlyWhereCaseIsIgnored(t)
+    if (!made) return
+    underAnotherCase(made)
+    const other = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', other, 'owner/fix'], made.main)
+    start(other)
+    const head = must(['rev-parse', FOLDED], made.main)
+    const { message } = await clean(made, { pr: { branch: PR_BRANCH, head } })
+    assert.equal(message, 'kept the local branch: a rebase or bisect is using it, no remote branch')
+    assert.ok(localRefs(made).includes(FOLDED))
+  })
+}
+
+test('a branch of another case is another branch with reftable', async t => {
+  const made = repository(t)
+  must(['branch', 'owner/fix', made.head], made.main)
+  if (git(['refs', 'migrate', '--ref-format=reftable'], made.main) === null) return t.skip('this git cannot migrate to reftable')
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(message, 'no local branch, no remote branch')
   assert.ok(localRefs(made).includes(FOLDED))
 })

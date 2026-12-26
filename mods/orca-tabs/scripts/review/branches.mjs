@@ -1,3 +1,6 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+
 import { fetchHead } from './finish.mjs'
 import { remoteRepo } from './lib.mjs'
 
@@ -39,17 +42,40 @@ const openUsersOf = async spec => {
   return counts.reduce((total, count) => total + Number(count), 0)
 }
 
-const foldsCase = ({ main, git }) => git(['config', '--type=bool', 'core.ignorecase'], main) === 'true'
+const foldsCase = ({ main, git }) =>
+  git(['config', '--type=bool', 'core.ignorecase'], main) === 'true' && git(['config', 'extensions.refstorage'], main) !== 'reftable'
 
-const listsName = (listed, wanted, folded) => {
-  const comparable = folded ? name => name.toLowerCase() : name => name
-  return listed.split('\n').map(comparable).includes(comparable(wanted))
+const storedName = (names, wanted, folded) => {
+  if (names.includes(wanted)) return wanted
+  return folded ? names.find(name => name.toLowerCase() === wanted.toLowerCase()) : undefined
 }
 
-const checkedOut = spec => {
-  const { main, ref, git } = spec
+const HOLDING_FILES = ['rebase-merge/head-name', 'rebase-merge/update-refs', 'rebase-apply/head-name', 'BISECT_START']
+
+const linesIfPresent = path => {
+  try {
+    return readFileSync(path, 'utf8').split('\n')
+  } catch (error) {
+    if (error.code === 'ENOENT') return []
+    throw error
+  }
+}
+
+const refsHeldByOperations = gitDir => {
+  const linked = join(gitDir, 'worktrees')
+  const gitDirs = [gitDir, ...(existsSync(linked) ? readdirSync(linked).map(name => join(linked, name)) : [])]
+  const held = gitDirs.flatMap(dir => HOLDING_FILES.flatMap(file => linesIfPresent(join(dir, file))))
+  return held.map(name => (name.startsWith('refs/') ? name : `refs/heads/${name}`))
+}
+
+const checkedOut = ({ main, ref, git }, folded) => {
   const listed = git(['worktree', 'list', '--porcelain'], main)
-  return listed === null ? undefined : listsName(listed, `branch ${ref}`, foldsCase(spec))
+  return listed === null ? undefined : storedName(listed.split('\n'), `branch ${ref}`, folded) !== undefined
+}
+
+const underOperation = ({ main, ref, git }, folded) => {
+  const gitDir = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], main)
+  return gitDir === null ? undefined : storedName(refsHeldByOperations(gitDir), ref, folded) !== undefined
 }
 
 const IN_USE = 'kept the local branch: a worktree is using it'
@@ -68,18 +94,22 @@ const localBranchOutcome = spec => {
   const folded = foldsCase(spec)
   const listed = git(['for-each-ref', ...(folded ? ['--ignore-case'] : []), '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  if (!listsName(listed, ref, folded)) return gone('no local branch')
+  const stored = storedName(listed.split('\n'), ref, folded)
+  if (!stored) return gone('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
-  const ahead = git(['rev-list', '--count', `${pr.head}..${ref}`], main)
+  const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
-  const inUse = checkedOut(spec)
-  if (inUse === undefined) return retry('kept the local branch: the worktrees could not be listed')
+  const inUse = checkedOut(spec, folded)
+  const operating = underOperation(spec, folded)
+  if (inUse === undefined || operating === undefined) return retry('kept the local branch: the worktrees could not be listed')
   if (inUse) return settled(IN_USE)
+  if (operating) return retry('kept the local branch: a rebase or bisect is using it')
   if (!owns()) return disowned('local')
-  const deleted = git(['branch', '-D', pr.branch], main)
-  if (deleted !== null) return gone(recorded(deleted.replace(/\.$/, ''), record))
-  return checkedOut(spec) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')
+  const deleted = git(['branch', '-D', stored.slice('refs/heads/'.length)], main)
+  if (deleted === null) return checkedOut(spec, folded) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')
+  if (stored !== ref) git(['config', '--remove-section', `branch.${pr.branch}`], main)
+  return gone(recorded(deleted.replace(/\.$/, ''), record))
 }
 
 const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))
