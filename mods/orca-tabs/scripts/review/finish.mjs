@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, realpathSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
@@ -113,9 +113,9 @@ const markerOf = ({ tree, git }) => {
   return gitDir && join(gitDir, MARKER)
 }
 
-export const markReviewTree = ({ tree, git, ownedBranch = '' }) => {
+export const markReviewTree = ({ tree, git }) => {
   try {
-    writeFileSync(markerOf({ tree, git }), ownedBranch)
+    writeFileSync(markerOf({ tree, git }), '')
   } catch (error) {
     console.error(`review: ${tree} will not be removed by itself: ${error.message}`)
   }
@@ -169,6 +169,7 @@ const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
 }
 
 const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
+const isRebuilt = path => REBUILT.has(basename(path)) || path.endsWith('.tsbuildinfo')
 const HIDDEN_EDIT_FLAG = /^[a-zS]/m
 
 const unsavedFile = ({ tree, git }) => {
@@ -177,7 +178,7 @@ const unsavedFile = ({ tree, git }) => {
   if (status === null || flags === null) return 'its files could not be read'
   const lines = status.split('\n').filter(Boolean)
   if (lines.some(line => !line.startsWith('!!')) || HIDDEN_EDIT_FLAG.test(flags)) return 'it has uncommitted changes'
-  const ignored = lines.map(line => line.slice(3)).find(path => !REBUILT.has(basename(path)))
+  const ignored = lines.map(line => line.slice(3)).find(path => !isRebuilt(path))
   return ignored ? `it has the ignored file ${ignored}` : null
 }
 
@@ -185,27 +186,11 @@ const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number 
 
 const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
 
-const fetchHead = ({ tree, forge, number, pr, git }) => {
+export const fetchHead = ({ tree, forge, number, pr, git }) => {
   if (hasCommit({ sha: pr.head, tree, git })) return true
   const remote = git(['config', `branch.${pr.branch}.remote`], tree) ?? 'origin'
   git(['fetch', '-q', remote, HEAD_REF[forge](number)], tree)
   return hasCommit({ sha: pr.head, tree, git })
-}
-
-const deleteBranch = ({ branch, head, main, git }) => {
-  const ref = `refs/heads/${branch}`
-  const refs = git(['for-each-ref', '--format=%(refname)', ref], main)
-  if (refs !== null && !refs.split('\n').includes(ref)) return true
-  const worktrees = git(['worktree', 'list', '--porcelain'], main)
-  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
-  if (git(['update-ref', '-d', ref, head], main) === null) return false
-  git(['config', '--remove-section', `branch.${branch}`], main)
-  return true
-}
-
-const removed = ({ tree, main, pr, git, head, ownsBranch }) => {
-  const gone = ownsBranch && deleteBranch({ branch: pr.branch, head, main, git })
-  return settled(`removed ${tree}${gone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
 }
 
 export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
@@ -220,20 +205,19 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
   const user = userOf({ tree, openPaths, argsOf, listAgents })
   if (user) return retry(kept(user))
-  const ownsBranch = readFileSync(markerOf({ tree, git }), 'utf8') === pr.branch
-  onRemove({ head, ownsBranch })
+  onRemove()
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
   if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
-  return removed({ tree, main, pr, git, head, ownsBranch })
+  return settled(`removed ${tree}`)
 }
 
 export const reviewTreeRemoval = spec => {
-  let asked
+  let asked = false
   let final
   const attempt = pr => {
-    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: found => (asked = found) })
-    return asked ? removed({ ...spec, pr, ...asked }) : settled(`${spec.tree} was already gone`)
+    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: () => (asked = true) })
+    return settled(asked ? `removed ${spec.tree}` : `${spec.tree} was already gone`)
   }
   return pr => {
     if (final) return final
