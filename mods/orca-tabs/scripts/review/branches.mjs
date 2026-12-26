@@ -7,6 +7,7 @@ const FETCH_WRITING_NOTHING_ELSE = ['fetch', '-q', '--no-tags', '--no-prune', '-
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
+const deletion = message => ({ settled: true, deleted: true, message })
 
 const pathOf = repo => repo.slice(repo.indexOf('/') + 1)
 
@@ -56,7 +57,7 @@ const localBranchOutcome = spec => {
     return retry('kept the local branch: no proof that no worktree took it during the delete')
   }
   git(['config', '--remove-section', `branch.${pr.branch}`], main)
-  return settled('deleted the local branch')
+  return deletion('deleted the local branch')
 }
 
 const originIs = ({ main, repo, git }) =>
@@ -71,22 +72,22 @@ const remoteBranchOutcome = async ({ tip, ...spec }) => {
   if (users === null) return retry('kept the remote branch: its open pull requests could not be listed')
   if (users) return settled('kept the remote branch: an open pull request uses it')
   const deleted = await list('git', ['push', '--quiet', `--force-with-lease=${ref}:${pr.head}`, 'origin', `:${ref}`])
-  return deleted ? settled('deleted the remote branch') : retry('the remote branch could not be deleted')
+  return deleted ? deletion('deleted the remote branch') : retry('the remote branch could not be deleted')
 }
 
-const finalOnceSettled = outcomeOf => {
-  let final
+const onceDeleted = outcomeOf => {
+  let done
   return async spec => {
-    if (final) return final
+    if (done) return done
     const outcome = await outcomeOf(spec)
-    if (outcome.settled) final = outcome
+    if (outcome.deleted) done = outcome
     return outcome
   }
 }
 
 export const mergedBranchRemoval = fixed => {
-  const local = finalOnceSettled(localBranchOutcome)
-  const remote = finalOnceSettled(remoteBranchOutcome)
+  const local = onceDeleted(localBranchOutcome)
+  const remote = onceDeleted(remoteBranchOutcome)
   return pr => removeMergedBranches({ ...fixed, pr }, { local, remote })
 }
 

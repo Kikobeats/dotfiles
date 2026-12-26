@@ -99,7 +99,18 @@ test('a branch brought back while another step is retried is not deleted again',
   assert.equal(remote(made), made.head)
 })
 
-test('only the side that did not settle is tried again', async t => {
+test('a local branch a worktree let go of is deleted on a later pass', async t => {
+  const made = repository(t)
+  const remove = removal(made)
+  const tree = join(made.dir, 'other')
+  must(['worktree', 'add', '-q', tree, 'fix'], made.main)
+  assert.equal((await remove()).message, 'kept the local branch: a worktree is using it, deleted the remote branch')
+  must(['worktree', 'remove', tree], made.main)
+  assert.equal((await remove()).message, 'deleted the local branch, deleted the remote branch')
+  assert.equal(local(made), null)
+})
+
+test('only the side that did not delete is tried again', async t => {
   const made = repository(t)
   let failing = true
   const remove = removal(made, { over: (command, args) => (failing && args[0] === 'push' ? null : undefined) })
