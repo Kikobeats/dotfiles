@@ -725,3 +725,27 @@ test('a stored name that differs in the case of a non-ASCII letter is found', as
   assert.match(message, /^Deleted branch ö\/fix/i)
   assert.ok(!localRefs(made).includes('refs/heads/ö/fix'))
 })
+
+test('a local branch stays when its tip cannot be read', async t => {
+  const made = repository(t)
+  const failing = (args, cwd) => (args.includes('--verify') ? null : git(args, cwd))
+  const outcome = await clean(made, { git: failing })
+  assert.match(outcome.message, /could not be compared/)
+  assert.equal(local(made), made.head)
+})
+
+test('settings without a branch are left alone where case is not ignored', async t => {
+  const made = repository(t)
+  must(['config', 'core.ignorecase', 'false'], made.main)
+  must(['config', `branch.${PR_BRANCH}.remote`, 'origin'], made.main)
+  await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(must(['config', `branch.${PR_BRANCH}.remote`], made.main), 'origin')
+})
+
+test('settings are retried when they cannot be listed', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  const failing = (args, cwd) => (args.includes('--list') && args[0] === 'config' ? null : git(args, cwd))
+  const outcome = await clean(made, { pr: { branch: PR_BRANCH }, git: failing })
+  assert.equal(outcome.settled, false)
+})
