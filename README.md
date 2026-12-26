@@ -173,6 +173,11 @@ A Claude review always runs on Sonnet at medium effort
 not follow the default that the last `/model` in any chat saved to
 `~/.claude/settings.json`.
 
+Permission flags and folder trust come from Orca's agent launch: an agent that
+is not set to full access there stops the review at its first permission
+prompt, and Orca adds the folder of a Gemini review to Antigravity's saved
+`trustedWorkspaces`.
+
 They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
 script with `node` and shows the script's last line as the answer, marked for
