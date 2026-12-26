@@ -1307,4 +1307,3 @@ test('an orca call takes the time limit it is given', t => {
   process.env.PATH = `${bin}:${PATH}`
   assert.match(orcaOr(['worktree', 'rm'], { timeout: 100 }).error.message, /ETIMEDOUT/)
 })
-

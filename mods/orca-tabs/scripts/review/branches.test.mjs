@@ -43,14 +43,21 @@ const repository = t => {
   return { dir, origin, main, head }
 }
 
-const listing = ({ main, open = {}, over = () => undefined }) => async (command, args) => {
+const roleOf = (command, args) => {
+  if (command === 'gh') return args[0] === 'api' ? 'head' : 'base'
+  if (args.includes('--target-branch')) return 'base'
+  return args[args.indexOf('-R') + 1] === 'acme/app' ? 'head' : 'upstream'
+}
+
+const listing = ({ main, open = {}, parent, over = () => undefined }) => async (command, args) => {
   const answer = over(command, args)
   if (answer !== undefined) return answer
   if (command === 'git') return linesOf(command, args, { cwd: main, timeoutMs: 10_000 })
-  return [JSON.stringify(open[args.find(arg => ['--head', '--base', '--source-branch', '--target-branch'].includes(arg))] ?? [])]
+  if (command === 'glab' && args[0] === 'api') return [JSON.stringify(parent ? { forked_from_project: { path_with_namespace: parent } } : {})]
+  return [String(open[roleOf(command, args)] ?? 0)]
 }
 
-const clean = (made, { pr, open, over, ...spec } = {}) =>
+const clean = (made, { pr, open, parent, over, ...spec } = {}) =>
   removeMergedBranches({
     main: made.main,
     forge: 'github',
@@ -58,7 +65,7 @@ const clean = (made, { pr, open, over, ...spec } = {}) =>
     number: '7',
     pr: { open: false, merged: true, branch: 'fix', head: made.head, ...pr },
     git,
-    list: listing({ main: made.main, open, over }),
+    list: listing({ main: made.main, open, parent, over }),
     ...spec
   })
 
@@ -134,39 +141,121 @@ test('a push that lands just before the delete is not lost', async t => {
   assert.equal(remote(made), later)
 })
 
-for (const flag of ['--head', '--base']) {
-  test(`a remote branch an open pull request uses as ${flag} stays`, async t => {
+for (const [forge, role, spec] of [
+  ['github', 'head', {}],
+  ['github', 'base', {}],
+  ['gitlab', 'head', {}],
+  ['gitlab', 'base', {}],
+  ['gitlab', 'upstream', { parent: 'upstream/app' }]
+]) {
+  test(`a remote branch with an open ${role} pull request stays on ${forge}`, async t => {
     const made = repository(t)
-    assert.match((await clean(made, { open: { [flag]: [{ number: 9 }] } })).message, /an open pull request uses it$/)
+    assert.match((await clean(made, { forge, open: { [role]: 1 }, ...spec })).message, /an open pull request uses it$/)
     assert.equal(remote(made), made.head)
   })
 }
 
-test('a gitlab branch is deleted after both merge request listings', async t => {
+const recording = (asked, command) => (ran, args) => {
+  if (ran === command) asked.push(args)
+}
+
+test('github is asked for the pull requests of this branch, upstream ones included', async t => {
   const made = repository(t)
   const asked = []
-  const over = (command, args) => {
-    if (command === 'glab') asked.push(`${args[3]} ${args[4]}`)
-  }
-  await clean(made, { forge: 'gitlab', over })
-  assert.deepEqual(asked, ['acme/app --source-branch', 'acme/app --target-branch'])
+  await clean(made, { over: recording(asked, 'gh') })
+  const [fromBranch, ontoBranch] = asked
+  assert.match(fromBranch[3], /associatedPullRequests\(states:OPEN\)\{totalCount\}/)
+  assert.deepEqual(fromBranch.slice(4), ['-f', 'owner=acme', '-f', 'name=app', '-f', 'ref=refs/heads/fix', '--jq', '.data.repository.ref.associatedPullRequests.totalCount'])
+  assert.deepEqual(ontoBranch, ['pr', 'list', '--repo', 'github.com/acme/app', '--base', 'fix', '--state', 'open', '--json', 'number', '--jq', 'length'])
+})
+
+test('a gitlab fork also asks the project it was forked from', async t => {
+  const made = repository(t)
+  const asked = []
+  await clean(made, { forge: 'gitlab', parent: 'upstream/app', over: recording(asked, 'glab') })
+  assert.deepEqual(asked.map(args => args.slice(0, 5).join(' ')), [
+    'api --hostname gitlab.com projects/acme%2Fapp',
+    'mr list -R acme/app --source-branch',
+    'mr list -R acme/app --target-branch',
+    'mr list -R upstream/app --source-branch'
+  ])
   assert.equal(remote(made), null)
 })
 
-for (const [what, over] of [
-  ['the open pull requests', command => (command === 'gh' ? null : undefined)],
-  ['the remote branch', (command, args) => (args[0] === 'ls-remote' ? null : undefined)],
-  ['the delete', (command, args) => (args[0] === 'push' ? null : undefined)]
+for (const [what, forge, over] of [
+  ['the pull requests from the branch', 'github', (command, args) => (args[0] === 'api' ? null : undefined)],
+  ['the pull requests onto the branch', 'github', (command, args) => (args[0] === 'pr' ? null : undefined)],
+  ['a branch github no longer knows', 'github', (command, args) => (args[0] === 'api' ? ['null'] : undefined)],
+  ['the gitlab project', 'gitlab', (command, args) => (args[0] === 'api' ? null : undefined)],
+  ['the delete', 'github', (command, args) => (args[0] === 'push' ? null : undefined)]
 ]) {
-  test(`a failure of ${what} keeps the branch and is tried again`, async t => {
+  test(`a failure of ${what} keeps the remote branch and is tried again`, async t => {
     const made = repository(t)
-    assert.equal((await clean(made, { over })).settled, false)
+    assert.equal((await clean(made, { forge, over })).settled, false)
     assert.equal(remote(made), made.head)
   })
 }
 
-test('an origin that is another repository is left alone', async t => {
+test('an origin that cannot be read keeps both branches and is tried again', async t => {
+  const made = repository(t)
+  const over = (command, args) => (args[0] === 'ls-remote' ? null : undefined)
+  assert.equal((await clean(made, { over })).settled, false)
+  assert.equal(local(made), made.head)
+  assert.equal(remote(made), made.head)
+})
+
+test('the default branch of origin is kept when the clone never recorded it', async t => {
+  const made = repository(t)
+  must(['remote', 'set-head', 'origin', '--delete'], made.main)
+  const head = must(['rev-parse', 'master'], made.origin)
+  assert.equal((await clean(made, { pr: { branch: 'master', head } })).message, 'kept master: it is the default branch')
+  assert.equal(must(['rev-parse', 'master'], made.main), head)
+  assert.equal(must(['rev-parse', 'master'], made.origin), head)
+})
+
+test('a branch whose name only ends like this one is not taken for it', async t => {
+  const made = repository(t)
+  must(['update-ref', 'refs/heads/a/refs/heads/fix', made.head], made.origin)
+  must(['update-ref', '-d', 'refs/heads/fix'], made.origin)
+  assert.match((await clean(made)).message, /no remote branch$/)
+})
+
+test('an origin that is another repository keeps its branch', async t => {
   const made = repository(t)
   assert.match((await clean(made, { repo: 'github.com/other/app' })).message, /origin is another repository$/)
   assert.equal(remote(made), made.head)
 })
+
+test('an origin that pushes to another repository keeps its branch', async t => {
+  const made = repository(t)
+  must(['remote', 'set-url', '--push', 'origin', 'git@github.com:someone/app.git'], made.main)
+  assert.match((await clean(made)).message, /origin is another repository$/)
+  assert.equal(remote(made), made.head)
+})
+
+test('a deleted local branch leaves no configuration behind', async t => {
+  const made = repository(t)
+  must(['config', 'branch.fix.remote', 'origin'], made.main)
+  await clean(made)
+  assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
+})
+
+test('a local branch that moves just before the delete is kept', async t => {
+  const made = repository(t)
+  const raced = must(['commit-tree', `${made.head}^{tree}`, '-p', made.head, '-m', 'raced'], made.main)
+  const moving = (args, cwd) => {
+    if (args[0] === 'update-ref') must(['update-ref', 'refs/heads/fix', raced], made.main)
+    return git(args, cwd)
+  }
+  assert.equal((await clean(made, { git: moving })).settled, false)
+  assert.equal(local(made), raced)
+})
+
+for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file']]) {
+  test(`a local branch stays when ${what} cannot be read`, async t => {
+    const made = repository(t)
+    const failing = (args, cwd) => ([command, 'fetch'].includes(args[0]) ? null : git(args, cwd))
+    assert.equal((await clean(made, { git: failing })).settled, false)
+    assert.equal(local(made), made.head)
+  })
+}

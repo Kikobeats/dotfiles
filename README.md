@@ -222,22 +222,25 @@ merge it also cleans up:
 
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;
-- the branch of a merged pull request. The local branch goes when all its commits
-  are in the merged head and no checkout holds it. The remote branch goes when it
-  still points at the merged head and no open pull request uses it as its head or
-  base. The default branch and a fork's branch always stay.
+- the pull request's branch, whoever created it. The local branch goes when all
+  its commits are in the merged head and no checkout holds it. The remote branch
+  goes when `origin` is the pull request's repository, the branch still points at
+  the merged head, and no open pull request uses it as its head or base,
+  upstream ones included when the repository is a fork. The default branch of
+  `origin` and the branch of a pull request from a fork always stay.
 
-It never forces a worktree removal. A worktree stays when the pull request was closed
-without merging, or when it has uncommitted changes, commits the pull request
-lacks, another branch checked out, an ignored file that is not build output (an
-`.env`, for example; `*.tsbuildinfo` counts as build output), an agent chat, or a program running in it or holding one
-of its files open. The same file and program checks keep the `loop-review`
-tree, and `loop-review-prune` then applies its own rule for commits. The watcher
-retries while something is running or the pruner could not finish, 10 checks in
-all, then leaves it. A checkout the review did not create, such as the one the
-feature was written in, always stays: the review marks the ones it creates in
-their git folder. An idle shell open in a removed worktree is closed with it; a
-shell running a script or a command keeps it.
+It never forces a worktree removal. A worktree stays when the pull request was
+closed without merging, or when it has uncommitted changes, commits the pull
+request lacks, another branch checked out, an ignored file that is not build
+output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
+agent chat, or a program running in it or holding one of its files open. The
+same file and program checks keep the `loop-review` tree, and
+`loop-review-prune` then applies its own rule for commits. The watcher retries
+while something is running, the pruner could not finish, or a branch could not
+be read or deleted, 10 checks in all, then leaves it. A worktree the review did
+not create, such as the one the feature was written in, always stays: the review
+marks the ones it creates in their git folder. An idle shell open in a removed
+worktree is closed with it; a shell running a script or a command keeps it.
 
 While the pull request is open the tab stays, so you can read what the review
 waits for. It also stays while the reviewer has a question open. If you close

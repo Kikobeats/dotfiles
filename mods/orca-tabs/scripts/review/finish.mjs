@@ -184,29 +184,13 @@ const unsavedFile = ({ tree, git }) => {
 
 const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number => `refs/merge-requests/${number}/head` }
 
-export const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
+const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
 
 export const fetchHead = ({ tree, forge, number, pr, git }) => {
   if (hasCommit({ sha: pr.head, tree, git })) return true
   const remote = git(['config', `branch.${pr.branch}.remote`], tree) ?? 'origin'
   git(['fetch', '-q', remote, HEAD_REF[forge](number)], tree)
   return hasCommit({ sha: pr.head, tree, git })
-}
-
-export const deleteBranch = ({ branch, head, main, git }) => {
-  const ref = `refs/heads/${branch}`
-  const refs = git(['for-each-ref', '--format=%(refname)', ref], main)
-  if (refs !== null && !refs.split('\n').includes(ref)) return true
-  const worktrees = git(['worktree', 'list', '--porcelain'], main)
-  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) return false
-  if (git(['update-ref', '-d', ref, head], main) === null) return false
-  git(['config', '--remove-section', `branch.${branch}`], main)
-  return true
-}
-
-const removed = ({ tree, main, pr, git, head }) => {
-  const gone = deleteBranch({ branch: pr.branch, head, main, git })
-  return settled(`removed ${tree}${gone ? ' and its branch' : `, kept its branch ${pr.branch}`}`)
 }
 
 export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
@@ -221,19 +205,19 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
   const user = userOf({ tree, openPaths, argsOf, listAgents })
   if (user) return retry(kept(user))
-  onRemove({ head })
+  onRemove()
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
   if (existsSync(tree)) return retry(kept('Orca has not finished removing it'))
-  return removed({ tree, main, pr, git, head })
+  return settled(`removed ${tree}`)
 }
 
 export const reviewTreeRemoval = spec => {
-  let asked
+  let asked = false
   let final
   const attempt = pr => {
-    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: found => (asked = found) })
-    return asked ? removed({ ...spec, pr, ...asked }) : settled(`${spec.tree} was already gone`)
+    if (existsSync(spec.tree)) return removeReviewTree({ ...spec, pr, onRemove: () => (asked = true) })
+    return settled(asked ? `removed ${spec.tree}` : `${spec.tree} was already gone`)
   }
   return pr => {
     if (final) return final
