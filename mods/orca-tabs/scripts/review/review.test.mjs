@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
-import { quoteFor } from '../fork-tab/lib.mjs'
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
 import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
 
@@ -669,6 +668,7 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
     'case "$1 $2" in',
     `"worktree list") echo '${list}';;`,
     `"worktree create") git -C '${repo}' worktree add -q '${made}' fix && echo '{"ok":true,"result":{"worktree":{"path":"${made}","branch":"refs/heads/fix"}}}';;`,
+    `"terminal list") echo '{"ok":true,"result":{"truncated":false,"terminals":[{"handle":"term_shell","lastOutputAt":null}]}}';;`,
     `"worktree show") case "$4" in *stale) echo '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1;; *) echo '${ORCA_OK}';; esac;;`,
     `*) echo '${ORCA_OK}';;`,
     'esac'
@@ -682,6 +682,9 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
   assert.match(calls, /orca worktree create --repo path:\S+\/repo --name review-27 --no-parent --base-branch origin\/fix --branch fix --pr 27 --setup skip --json\n/)
   assert.match(calls, new RegExp(`orca agent launch --agent claude --worktree path:${made} `))
   assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
+  assert.equal(calls.split(`orca terminal list --worktree path:${made} --json\n`).length - 1, 2, calls)
+  assert.match(calls, /orca terminal close --terminal term_shell --json\n/)
+  assert.ok(calls.indexOf('orca terminal close') > calls.indexOf('orca agent launch'), calls)
   assert.match(calls, new RegExp(`orca worktree set --worktree path:${made} --display-name rev: dotfiles#27 --json\n`))
 
   sh(made, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'unpushed')
@@ -774,46 +777,104 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
   assert.match(noHandle.message, /It is not labeled rev: dotfiles#27: Orca did not return the tab handle\.$/)
 })
 
-test('started from an Orca tab, the review opens next to it and runs in the pull request checkout, open in Orca or not', t => {
-  const quote = quoteFor(userInfo().shell)
-  for (const [agent, commandOf] of [
-    ['claude', () => 'claude --dangerously-skip-permissions --model sonnet --effort medium --'],
-    ['grok', () => 'grok --permission-mode bypassPermissions --'],
-    ['gemini', tree => {
-      const real = realpathSync(tree)
-      const paths = real === tree ? [tree] : [tree, real]
-      return `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: paths }))} --prompt-interactive`
-    }]
-  ]) {
-    const { dir, fake, checkout, runAs } = sandbox(t)
-    const tree = checkout("it's here", 'git@github.com:Kikobeats/dotfiles.git')
-    const log = join(dir, 'orca.log')
-    fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
-    fake('grok', 'exit 0')
-    fake('orca', `printf '%s\\n' "$@" >> '${log}'\necho '{"ok":true,"result":{"terminal":{"handle":"term_9"}}}'`)
-    const { status, stdout } = runAs(agent, tree, GITHUB, 'repo-id::/caller')
-    assert.equal(status, 0, stdout)
-    assert.doesNotMatch(stdout, /not labeled/)
-    const sent = readFileSync(log, 'utf8')
-    assert.match(sent, /^terminal\ncreate\n--worktree\nid:repo-id::\/caller\n--title\nrev: dotfiles#27\n--command\ncd '/)
-    assert.ok(sent.includes(` && ${commandOf(tree)} '/microlink-loop-review ${GITHUB}'\n`), sent)
-    assert.doesNotMatch(sent, /--focus/)
-    assert.match(sent, /--terminal\nterm_9\n/)
-    assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_9'), 'utf8'), CALLER_TAB)
+for (const [agent, orcaAgent, flags] of [
+  ['claude', 'claude', '--model\nsonnet\n--effort\nmedium\n'],
+  ['gemini', 'antigravity', ''],
+  ['grok', 'grok', '']
+]) test(`started from another workspace, a ${agent} review opens in the workspace it reviews, so removing the caller leaves it running`, t => {
+  const { dir, fake, checkout, runAs } = sandbox(t)
+  const tree = checkout("it's here", origin)
+  const log = join(dir, 'orca.log')
+  fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
+  fake('grok', 'exit 0')
+  fake('orca', `printf '%s\\n' "$@" >> '${log}'\necho '${ORCA_OK}'`)
+  const { status, stdout } = runAs(agent, tree, GITHUB, 'repo-id::/caller')
+  assert.equal(status, 0, stdout)
+  assert.doesNotMatch(stdout, /not labeled/)
+  const sent = readFileSync(log, 'utf8')
+  assert.ok(sent.includes(`agent\nlaunch\n--agent\n${orcaAgent}\n--worktree\npath:${tree}\n--prompt\n/microlink-loop-review ${GITHUB}\n${flags}--surface\nterminal\n--json\n`), sent)
+  assert.ok(sent.includes('--terminal\nterm_1\n--title\nrev: dotfiles#27\n'), sent)
+  assert.doesNotMatch(sent, /repo-id::\/caller|--focus/)
+  assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_1'), 'utf8'), CALLER_TAB)
+})
+
+const listed = (...terminals) => ({ ok: true, result: { terminals } })
+
+const createdReview = (over = {}) => {
+  const closed = []
+  const result = review({
+    currentBranch: 'master',
+    pull: () => ({ url: GITHUB, open: true, branch: 'fix' }),
+    create: () => ({ ok: true, path: '/trees/review-27', created: true }),
+    tabsIn: () => listed({ handle: 'term_shell', lastOutputAt: null }),
+    now: () => 1_000,
+    closeTab: ({ handle }) => (closed.push(handle), { ok: true }),
+    ...over
+  })
+  return { result, closed }
+}
+
+const tabsOverTime = (...listings) => () => (listings.length > 1 ? listings.shift() : listings[0])
+
+test('the empty shell of a worktree made for the review is closed, and its reviewer is not', () => {
+  const shell = { handle: 'term_shell', lastOutputAt: null }
+  const { result, closed } = createdReview({
+    tabsIn: tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt: 1_600 }, { handle: 'term_1', lastOutputAt: 1_700 }))
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(closed, ['term_shell'])
+})
+
+test('a shell that printed after it started, or that opened later, is kept', () => {
+  const shell = { handle: 'term_shell', lastOutputAt: null }
+  const printedAt = lastOutputAt => createdReview({ tabsIn: tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt })) }).closed
+  assert.deepEqual(printedAt(6_000), ['term_shell'])
+  assert.deepEqual(printedAt(6_001), [])
+  assert.deepEqual(printedAt(undefined), [])
+  assert.deepEqual(createdReview({ tabsIn: tabsOverTime(listed(), listed(shell)) }).closed, [])
+  assert.deepEqual(createdReview({ tabsIn: tabsOverTime(listed(shell), listed()) }).closed, [])
+})
+
+test('tabs that cannot be listed leave the shell open, the review started, and say so', () => {
+  const shells = listed({ handle: 'term_shell', lastOutputAt: null })
+  const unreachable = { ok: false, error: { message: 'unreachable' } }
+  for (const listings of [[unreachable, shells], [shells, unreachable]]) {
+    const { result, closed } = createdReview({ tabsIn: tabsOverTime(...listings) })
+    assert.equal(result.ok, true)
+    assert.match(result.message, / Its empty shell tab stayed open: unreachable\.$/)
+    assert.deepEqual(closed, [])
   }
 })
 
-test('a branch held by a worktree Orca does not know is reviewed there when the tab opens next to the caller', () => {
-  const launched = []
-  const spec = {
-    currentBranch: 'master',
-    pull: () => ({ url: GITHUB, open: true, branch: 'fix-login' }),
-    heldBy: () => '/held',
-    worktree: () => NOT_OPEN,
-    launch: ({ tree }) => launched.push(tree) && LAUNCHED
+test('a slow first listing does not widen the 5 seconds', () => {
+  const shell = { handle: 'term_shell', lastOutputAt: null }
+  const listings = tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt: 7_000 }))
+  let clock = 1_000
+  const tabsIn = () => {
+    clock += 6_000
+    return listings()
   }
-  assert.equal(review({ ...spec, caller: 'repo-id::/caller' }).ok, true)
-  assert.deepEqual(launched, ['/held'])
+  assert.deepEqual(createdReview({ tabsIn, now: () => clock }).closed, [])
+})
+
+test('no shell is closed in a worktree the review did not make', () => {
+  assert.deepEqual(createdReview({ create: () => ({ ok: true, path: '/trees/review-27' }) }).closed, [])
+  assert.deepEqual(createdReview({ currentBranch: 'fix', tree: '/repo' }).closed, [])
+})
+
+test('the shell stays until the review has launched and its claim is recorded', () => {
+  assert.deepEqual(createdReview({ launch: () => ({ ok: false }) }).closed, [])
+  assert.deepEqual(createdReview({ launch: () => ({ ok: true }) }).closed, [])
+  assert.deepEqual(createdReview({ record: () => false, pause: () => {} }).closed, ['term_1'])
+  const order = []
+  createdReview({ record: () => order.push('recorded'), closeTab: () => (order.push('closed'), { ok: true }) })
+  assert.deepEqual(order, ['recorded', 'closed'])
+})
+
+test('a shell that cannot be closed leaves the review started and says so', () => {
+  const { result } = createdReview({ closeTab: () => ({ ok: false, error: { message: 'busy' } }) })
+  assert.equal(result.ok, true)
+  assert.match(result.message, / Its empty shell tab stayed open: busy\.$/)
 })
 
 test('a worktree made for the review nests under the workspace that asked for it', () => {
@@ -825,7 +886,7 @@ test('a worktree made for the review nests under the workspace that asked for it
 })
 
 test('a checkout deleted from disk stops with one line instead of opening a tab that fails', () => {
-  const result = review({ caller: 'repo-id::/caller', exists: () => false, launch: () => assert.fail('launched') })
+  const result = review({ exists: () => false, launch: () => assert.fail('launched') })
   assert.deepEqual(result, { ok: false, message: '/repo no longer exists: run git worktree prune in its repository' })
 })
 
