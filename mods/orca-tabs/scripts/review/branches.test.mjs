@@ -410,7 +410,7 @@ for (const [what, commands, message] of [
   ['the merged commit', ['cat-file'], /merged commit could not be fetched/],
   ['the branch itself', ['for-each-ref'], /it could not be read/],
   ['the comparison', ['rev-list'], /could not be compared/],
-  ['the worktrees after git refused the delete', ['branch', 'worktree'], /git would not delete it/]
+  ['the worktrees before the delete', ['worktree'], /the worktrees could not be listed/]
 ]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
@@ -421,6 +421,19 @@ for (const [what, commands, message] of [
     assert.equal(local(made), made.head)
   })
 }
+
+test('a local branch stays when the worktrees after git refused the delete cannot be read', async t => {
+  const made = repository(t)
+  let refused = false
+  const failing = (args, cwd) => {
+    if (args[0] === 'branch') refused = true
+    return refused && ['branch', 'worktree'].includes(args[0]) ? null : git(args, cwd)
+  }
+  const outcome = await clean(made, { git: failing })
+  assert.equal(outcome.settled, false)
+  assert.match(outcome.message, /git would not delete it/)
+  assert.equal(local(made), made.head)
+})
 
 test('a remote branch kept for an open pull request is not reconsidered', async t => {
   const made = repository(t)
@@ -439,4 +452,41 @@ test('a review that no longer holds the pull request deletes neither branch', as
   assert.equal(outcome.message, 'kept the local branch: this review no longer holds the pull request, kept the remote branch: this review no longer holds the pull request')
   assert.equal(local(made), made.head)
   assert.equal(remote(made), made.head)
+})
+
+const FOLDED = 'refs/heads/owner/fix'
+const PR_BRANCH = 'Owner/fix'
+
+const underAnotherCase = made => {
+  must(['branch', 'owner/first', 'master'], made.main)
+  must(['branch', PR_BRANCH, made.head], made.main)
+  must(['config', `branch.${PR_BRANCH}.remote`, 'origin'], made.main)
+}
+
+const localRefs = made => must(['for-each-ref', '--format=%(refname)', 'refs/heads'], made.main).toLowerCase().split('\n')
+
+const onlyWhereCaseIsIgnored = t => {
+  const made = repository(t)
+  if (git(['config', '--type=bool', 'core.ignorecase'], made.main) === 'true') return made
+  t.skip('the filesystem tells the two names apart')
+  return null
+}
+
+test('a branch stored under a folder of another case is deleted', async t => {
+  const made = repository(t)
+  underAnotherCase(made)
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.match(message, /^Deleted branch Owner\/fix \(was [0-9a-f]+\), no remote branch$/)
+  assert.ok(!localRefs(made).includes(FOLDED))
+  assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
+})
+
+test('a branch checked out under another case is kept', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  underAnotherCase(made)
+  must(['worktree', 'add', '-q', join(made.dir, 'other'), 'owner/fix'], made.main)
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(message, 'kept the local branch: a worktree is using it, no remote branch')
+  assert.ok(localRefs(made).includes(FOLDED))
 })

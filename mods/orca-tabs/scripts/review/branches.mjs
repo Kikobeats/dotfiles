@@ -39,7 +39,20 @@ const openUsersOf = async spec => {
   return counts.reduce((total, count) => total + Number(count), 0)
 }
 
-const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain'], main)?.split('\n').includes(`branch ${ref}`)
+const foldsCase = ({ main, git }) => git(['config', '--type=bool', 'core.ignorecase'], main) === 'true'
+
+const listsName = (listed, wanted, folded) => {
+  const comparable = folded ? name => name.toLowerCase() : name => name
+  return listed.split('\n').map(comparable).includes(comparable(wanted))
+}
+
+const checkedOut = spec => {
+  const { main, ref, git } = spec
+  const listed = git(['worktree', 'list', '--porcelain'], main)
+  return listed === null ? undefined : listsName(listed, `branch ${ref}`, foldsCase(spec))
+}
+
+const IN_USE = 'kept the local branch: a worktree is using it'
 
 const recorded = (line, record) => {
   try {
@@ -52,17 +65,21 @@ const recorded = (line, record) => {
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, git, owns, record } = spec
-  const listed = git(['for-each-ref', '--format=%(refname)', ref], main)
+  const folded = foldsCase(spec)
+  const listed = git(['for-each-ref', ...(folded ? ['--ignore-case'] : []), '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  if (!listed.split('\n').includes(ref)) return gone('no local branch')
+  if (!listsName(listed, ref, folded)) return gone('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${ref}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
+  const inUse = checkedOut(spec)
+  if (inUse === undefined) return retry('kept the local branch: the worktrees could not be listed')
+  if (inUse) return settled(IN_USE)
   if (!owns()) return disowned('local')
   const deleted = git(['branch', '-D', pr.branch], main)
   if (deleted !== null) return gone(recorded(deleted.replace(/\.$/, ''), record))
-  return checkedOut(spec) ? settled('kept the local branch: a worktree is using it') : retry('kept the local branch: git would not delete it')
+  return checkedOut(spec) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')
 }
 
 const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))
