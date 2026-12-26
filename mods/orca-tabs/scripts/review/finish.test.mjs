@@ -635,7 +635,7 @@ test('a program running in the loop-review tree holds the prune until it ends', 
   await until(() => times('worktree rm') > 0)
   await sleep(POLL_MS * 10)
   assert.doesNotMatch(seen(), /prune --pr/)
-  assert.equal(existsSync(log), false)
+  assert.equal(finished(), false)
   program.kill()
   await until(finished)
   assert.match(seen(), /prune --pr/)
