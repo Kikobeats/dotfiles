@@ -566,3 +566,12 @@ test('a branch of another case is another branch with reftable', async t => {
   assert.equal(message, 'no local branch, no remote branch')
   assert.ok(localRefs(made).includes(FOLDED))
 })
+
+test('a branch of another case is another branch where git does not ignore case', async t => {
+  const made = repository(t)
+  must(['config', 'core.ignorecase', 'false'], made.main)
+  must(['branch', 'owner/fix', made.head], made.main)
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(message, 'no local branch, no remote branch')
+  assert.ok(localRefs(made).includes(FOLDED))
+})
