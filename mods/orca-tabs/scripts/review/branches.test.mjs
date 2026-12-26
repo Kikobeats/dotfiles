@@ -634,3 +634,94 @@ for (const setting of ['core.ignorecase', 'extensions.refstorage']) {
     assert.equal(local(made), made.head)
   })
 }
+
+test('several stored spellings with none exact are all kept', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['branch', 'owner/fix', made.head], made.main)
+  packed(made)
+  must(['update-ref', 'refs/heads/OWNER/fix', made.head], made.main)
+  packed(made)
+  const { message, settled } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(message, 'kept the local branch: several branches match its name, no remote branch')
+  assert.equal(settled, true)
+  assert.equal(localRefs(made).filter(ref => ref === FOLDED).length, 2)
+})
+
+test('a branch a worktree takes under another case just before the delete is put back', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  underAnotherCase(made)
+  const taking = (args, cwd) => {
+    if (args[0] === 'branch' && args[1] === '-D') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'Owner/fix'], made.main)
+    return git(args, cwd)
+  }
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: taking })
+  assert.equal(message, 'kept the local branch: a worktree is using it, no remote branch')
+  assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/owner/fix'], made.main), made.head)
+})
+
+test('a branch that cannot be put back is reported as deleted', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  underAnotherCase(made)
+  const taking = (args, cwd) => {
+    if (args[0] === 'update-ref') return null
+    if (args[0] === 'branch' && args[1] === '-D') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'Owner/fix'], made.main)
+    return git(args, cwd)
+  }
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: taking })
+  assert.match(message, /^Deleted branch owner\/fix \(was [0-9a-f]+\), which a worktree had just taken, no remote branch$/i)
+})
+
+test('an unreadable worktree state file keeps the local branch and still cleans up origin', async t => {
+  const made = repository(t)
+  mkdirSync(join(made.main, '.git', 'BISECT_START'))
+  const { message, settled } = await clean(made)
+  assert.equal(message, 'kept the local branch: the worktrees could not be listed, deleted the remote branch')
+  assert.equal(settled, false)
+})
+
+test('settings that could not be removed are removed on the next try', async t => {
+  const made = repository(t)
+  underAnotherCase(made)
+  packed(made)
+  if (git(['config', '--type=bool', 'core.ignorecase'], made.main) !== 'true') return t.skip('the filesystem tells the two names apart')
+  let failures = 1
+  const locked = (args, cwd) => (args.includes('--remove-section') && failures-- > 0 ? null : git(args, cwd))
+  const attempt = removal(made, { git: locked })
+  const first = await attempt({ branch: PR_BRANCH })
+  assert.equal(first.settled, false)
+  assert.match(first.message, /but its settings could not be removed/)
+  const second = await attempt({ branch: PR_BRANCH })
+  assert.equal(second.message, 'no local branch, no remote branch')
+  assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
+})
+
+test('leftover settings are retried while they cannot be removed', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['config', `branch.${PR_BRANCH}.remote`, 'origin'], made.main)
+  const locked = (args, cwd) => (args.includes('--remove-section') ? null : git(args, cwd))
+  const outcome = await clean(made, { pr: { branch: PR_BRANCH }, git: locked })
+  assert.equal(outcome.message, 'no local branch, but its settings could not be removed, no remote branch')
+  assert.equal(outcome.settled, false)
+})
+
+test('settings of a branch whose name only starts the same are not taken for leftovers', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['config', `branch.${PR_BRANCH}.v2.remote`, 'origin'], made.main)
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH } })
+  assert.equal(message, 'no local branch, no remote branch')
+})
+
+test('a stored name that differs in the case of a non-ASCII letter is found', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['branch', 'ö/first', 'master'], made.main)
+  must(['branch', 'Ö/fix', made.head], made.main)
+  const { message } = await clean(made, { pr: { branch: 'Ö/fix' } })
+  assert.match(message, /^Deleted branch ö\/fix/i)
+  assert.ok(!localRefs(made).includes('refs/heads/ö/fix'))
+})

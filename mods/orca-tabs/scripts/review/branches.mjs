@@ -51,9 +51,9 @@ const namingOf = ({ main, git }) => {
   return { commonDir, folded }
 }
 
-const storedName = (names, wanted, folded) => {
-  if (names.includes(wanted)) return wanted
-  return folded ? names.find(name => name.toLowerCase() === wanted.toLowerCase()) : undefined
+const matchesOf = (names, wanted, folded) => {
+  if (names.includes(wanted)) return [wanted]
+  return folded ? names.filter(name => name.toLowerCase() === wanted.toLowerCase()) : []
 }
 
 const HOLDING_FILES = ['rebase-merge/head-name', 'rebase-merge/update-refs', 'rebase-apply/head-name', 'BISECT_START']
@@ -67,16 +67,24 @@ const linesIfPresent = path => {
   }
 }
 
-const refsHeldByOperations = commonDir => {
+const readHeldByOperations = commonDir => {
   const linked = join(commonDir, 'worktrees')
   const gitDirs = [commonDir, ...(existsSync(linked) ? readdirSync(linked).map(name => join(linked, name)) : [])]
   const held = gitDirs.flatMap(dir => HOLDING_FILES.flatMap(file => linesIfPresent(join(dir, file))))
   return held.map(name => (name.startsWith('refs/') ? name : `refs/heads/${name}`))
 }
 
+const refsHeldByOperations = commonDir => {
+  try {
+    return readHeldByOperations(commonDir)
+  } catch {
+    return null
+  }
+}
+
 const checkedOut = ({ main, ref, git }, folded) => {
   const listed = git(['worktree', 'list', '--porcelain'], main)
-  return listed === null ? undefined : storedName(listed.split('\n'), `branch ${ref}`, folded) !== undefined
+  return listed === null ? undefined : matchesOf(listed.split('\n'), `branch ${ref}`, folded).length > 0
 }
 
 const IN_USE = 'kept the local branch: a worktree is using it'
@@ -90,29 +98,51 @@ const recorded = (line, record) => {
   }
 }
 
+const holdOn = (spec, { commonDir, folded }) => {
+  const inUse = checkedOut(spec, folded)
+  const operations = refsHeldByOperations(commonDir)
+  if (inUse === undefined || !operations) return retry('kept the local branch: the worktrees could not be listed')
+  if (inUse) return settled(IN_USE)
+  return matchesOf(operations, spec.ref, folded).length ? retry('kept the local branch: a rebase or bisect is using it') : null
+}
+
+const settingsDropped = ({ main, pr, git }) => {
+  const section = `branch.${pr.branch}`
+  git(['config', '--remove-section', section], main)
+  const keys = git(['config', '--list', '--name-only'], main)
+  return keys !== null && keys.split('\n').every(key => key.slice(0, key.lastIndexOf('.')) !== section)
+}
+
+const SETTINGS_STAYED = 'but its settings could not be removed'
+
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, defaults, git, owns, record } = spec
   const naming = namingOf(spec)
   if (!naming) return retry('kept the local branch: the repository could not be read')
-  const { commonDir, folded } = naming
-  const listed = git(['for-each-ref', ...(folded ? ['--ignore-case'] : []), '--format=%(refname)', ref], main)
+  const { folded } = naming
+  const listed = git(['for-each-ref', '--format=%(refname)', folded ? 'refs/heads' : ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  const stored = storedName(listed.split('\n'), ref, folded)
-  if (!stored) return gone('no local branch')
-  if (storedName(defaults, ref, folded)) return settled('kept the local branch: it is the default branch')
+  const [stored, ...others] = matchesOf(listed.split('\n'), ref, folded)
+  if (!stored) return folded && !settingsDropped(spec) ? retry(`no local branch, ${SETTINGS_STAYED}`) : gone('no local branch')
+  if (matchesOf(defaults, ref, folded).length) return settled('kept the local branch: it is the default branch')
+  if (others.length) return settled('kept the local branch: several branches match its name')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
-  if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
+  const tip = git(['rev-parse', '-q', '--verify', stored], main)
+  if (ahead === null || tip === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
-  const inUse = checkedOut(spec, folded)
-  if (inUse === undefined) return retry('kept the local branch: the worktrees could not be listed')
-  if (inUse) return settled(IN_USE)
-  if (storedName(refsHeldByOperations(commonDir), ref, folded)) return retry('kept the local branch: a rebase or bisect is using it')
+  const held = holdOn(spec, naming)
+  if (held) return held
   if (!owns()) return disowned('local')
   const deleted = git(['branch', '-D', stored.slice('refs/heads/'.length)], main)
   if (deleted === null) return checkedOut(spec, folded) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')
-  if (stored !== ref) git(['config', '--remove-section', `branch.${pr.branch}`], main)
-  return gone(recorded(deleted.replace(/\.$/, ''), record))
+  const line = deleted.replace(/\.$/, '')
+  const taken = holdOn(spec, naming)
+  if (taken) {
+    return git(['update-ref', stored, tip, ''], main) === null ? gone(recorded(`${line}, which a worktree had just taken`, record)) : taken
+  }
+  const report = recorded(line, record)
+  return stored !== ref && !settingsDropped(spec) ? retry(`${report}, ${SETTINGS_STAYED}`) : gone(report)
 }
 
 const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))
