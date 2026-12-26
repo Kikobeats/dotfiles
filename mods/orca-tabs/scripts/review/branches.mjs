@@ -128,20 +128,14 @@ const localBranchOutcome = spec => {
   if (others.length) return settled('kept the local branch: several branches match its name')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
-  const tip = git(['rev-parse', '-q', '--verify', stored], main)
-  if (ahead === null || tip === null) return retry('kept the local branch: it could not be compared with the merged commit')
+  if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   const held = holdOn(spec, naming)
   if (held) return held
   if (!owns()) return disowned('local')
   const deleted = git(['branch', '-D', stored.slice('refs/heads/'.length)], main)
   if (deleted === null) return checkedOut(spec, folded) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')
-  const line = deleted.replace(/\.$/, '')
-  const taken = holdOn(spec, naming)
-  if (taken) {
-    return git(['update-ref', stored, tip, ''], main) === null ? gone(recorded(`${line}, which a worktree had just taken`, record)) : taken
-  }
-  const report = recorded(line, record)
+  const report = recorded(deleted.replace(/\.$/, ''), record)
   return stored !== ref && !settingsDropped(spec) ? retry(`${report}, ${SETTINGS_STAYED}`) : gone(report)
 }
 

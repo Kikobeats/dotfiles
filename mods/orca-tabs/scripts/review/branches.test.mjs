@@ -648,32 +648,6 @@ test('several stored spellings with none exact are all kept', async t => {
   assert.equal(localRefs(made).filter(ref => ref === FOLDED).length, 2)
 })
 
-test('a branch a worktree takes under another case just before the delete is put back', async t => {
-  const made = onlyWhereCaseIsIgnored(t)
-  if (!made) return
-  underAnotherCase(made)
-  const taking = (args, cwd) => {
-    if (args[0] === 'branch' && args[1] === '-D') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'Owner/fix'], made.main)
-    return git(args, cwd)
-  }
-  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: taking })
-  assert.equal(message, 'kept the local branch: a worktree is using it, no remote branch')
-  assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/owner/fix'], made.main), made.head)
-})
-
-test('a branch that cannot be put back is reported as deleted', async t => {
-  const made = onlyWhereCaseIsIgnored(t)
-  if (!made) return
-  underAnotherCase(made)
-  const taking = (args, cwd) => {
-    if (args[0] === 'update-ref') return null
-    if (args[0] === 'branch' && args[1] === '-D') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'Owner/fix'], made.main)
-    return git(args, cwd)
-  }
-  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: taking })
-  assert.match(message, /^Deleted branch owner\/fix \(was [0-9a-f]+\), which a worktree had just taken, no remote branch$/i)
-})
-
 test('an unreadable worktree state file keeps the local branch and still cleans up origin', async t => {
   const made = repository(t)
   mkdirSync(join(made.main, '.git', 'BISECT_START'))
@@ -724,14 +698,6 @@ test('a stored name that differs in the case of a non-ASCII letter is found', as
   const { message } = await clean(made, { pr: { branch: 'Ö/fix' } })
   assert.match(message, /^Deleted branch ö\/fix/i)
   assert.ok(!localRefs(made).includes('refs/heads/ö/fix'))
-})
-
-test('a local branch stays when its tip cannot be read', async t => {
-  const made = repository(t)
-  const failing = (args, cwd) => (args.includes('--verify') ? null : git(args, cwd))
-  const outcome = await clean(made, { git: failing })
-  assert.match(outcome.message, /could not be compared/)
-  assert.equal(local(made), made.head)
 })
 
 test('settings without a branch are left alone where case is not ignored', async t => {
