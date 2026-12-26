@@ -37,15 +37,20 @@ const openUsersOf = async spec => {
   return counts.reduce((total, count) => total + Number(count), 0)
 }
 
-const localBranchOutcome = ({ main, forge, number, pr, ref, git }) => {
+const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain'], main)?.split('\n').includes(`branch ${ref}`)
+
+const localBranchOutcome = spec => {
+  const { main, forge, number, pr, ref, git } = spec
   const tip = git(['rev-parse', '-q', '--verify', ref], main)
   if (!tip) return settled('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   if (git(['merge-base', '--is-ancestor', tip, pr.head], main) === null) return settled('kept the local branch: it has commits the pull request does not')
-  if (git(['branch', '--no-track', '-f', pr.branch, ref], main) === null) return settled('kept the local branch: a worktree is using it')
+  if (git(['branch', '--no-track', '-f', pr.branch, ref], main) === null) {
+    const inUse = 'kept the local branch: a worktree is using it'
+    return checkedOut(spec) ? settled(inUse) : retry(inUse)
+  }
   if (git(['update-ref', '-d', ref, tip], main) === null) return retry('kept the local branch: it could not be deleted')
-  const worktrees = git(['worktree', 'list', '--porcelain'], main)
-  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) {
+  if (checkedOut(spec) !== false) {
     git(['update-ref', ref, tip, ''], main)
     return retry('kept the local branch: no proof that no worktree took it during the delete')
   }

@@ -118,7 +118,7 @@ test('commits that are not in the pull request keep the local branch', async t =
 test('a checked out branch is kept and the remote one still goes', async t => {
   const made = repository(t)
   must(['switch', '-q', 'fix'], made.main)
-  assert.equal((await clean(made)).message, 'kept the local branch: a worktree is using it, deleted the remote branch')
+  assert.deepEqual(await clean(made), { settled: true, message: 'kept the local branch: a worktree is using it, deleted the remote branch' })
   assert.equal(local(made), made.head)
   assert.equal(remote(made), null)
 })
@@ -274,7 +274,9 @@ for (const [doing, start] of Object.entries(held)) {
     start(tree)
     if (doing === 'bisecting') must(['checkout', '-q', '--detach'], tree)
     assert.ok(!must(['worktree', 'list', '--porcelain'], made.main).includes('branch refs/heads/fix'))
-    assert.match((await clean(made)).message, /^kept the local branch: a worktree is using it/)
+    const outcome = await clean(made)
+    assert.equal(outcome.settled, false)
+    assert.match(outcome.message, /^kept the local branch: a worktree is using it/)
     assert.equal(local(made), made.head)
   })
 }
