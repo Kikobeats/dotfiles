@@ -258,10 +258,16 @@ const worktreeBlocks = porcelain =>
     .filter(Boolean)
     .map(block => block.split('\n'))
 
-export const holderOf = (porcelain, branch) =>
+const treeWith = (porcelain, isHolding) =>
   worktreeBlocks(porcelain)
-    .find(lines => lines.includes(`branch refs/heads/${branch}`))?.[0]
+    .find(lines => lines.some(isHolding))?.[0]
     ?.replace(/^worktree /, '') ?? null
+
+export const holderOf = (porcelain, branch) => treeWith(porcelain, line => line === `branch refs/heads/${branch}`)
+
+const isSameInAnyCase = (one, other) => one.toLowerCase() === other.toLowerCase()
+
+const holderInAnyCase = (porcelain, branch) => treeWith(porcelain, line => isSameInAnyCase(line, `branch refs/heads/${branch}`))
 
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
 
@@ -272,25 +278,36 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (listed === null) return { ok: false, message: `cannot list the worktrees of ${tree}` }
   const holder = holderOf(listed, branch)
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
+  const namesake = holderInAnyCase(listed, branch)
+  if (namesake) return { ok: false, message: `${branch} is checked out in ${namesake} under another case, which can be the same branch on this disk: switch that worktree to another branch` }
   const tracking = `refs/remotes/${remote}/${branch}`
-  if (git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree) === null) {
-    return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
-  }
-  const tip = git(['rev-parse', tracking], tree)
+  const fetched = git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree)
+  const tip = fetched === null ? null : git(['rev-parse', tracking], tree)
+  if (!tip) return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
   const local = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], tree)
-  if (!local || local === tip) return { ok: true }
+  if (!local || local === tip) return { ok: true, tip }
   if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
     return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
   }
   if (git(['fetch', '-q', remote, `refs/heads/${branch}:refs/heads/${branch}`], tree) === null) {
     return { ok: false, message: `cannot move local ${branch} up to ${remote}: it changed or was checked out meanwhile` }
   }
-  return { ok: true }
+  return { ok: true, tip }
 }
 
-const localBranches = (git, tree) => {
-  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads'], tree)
+const refsOf = ({ git, tree, remote }) => {
+  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads', `refs/remotes/${remote}`], tree)
   return listed === null ? null : new Set(listed.split('\n').filter(Boolean))
+}
+
+const isStoredInAnotherCase = (refs, wanted) =>
+  !refs.has(wanted) && [...refs].some(ref => isSameInAnyCase(ref, wanted))
+
+const switchTo = ({ branch, created, git }) => {
+  const switched = git(['switch', '-q', '--no-track', '-c', branch], created.path) ?? git(['switch', '-q', branch], created.path)
+  if (switched === null) return created
+  git(['branch', '-q', '-D', created.branch.replace('refs/heads/', '')], created.path)
+  return { ...created, branch: `refs/heads/${branch}` }
 }
 
 const undoRenamed = ({ created, existed, orcaCall }) => {
@@ -304,12 +321,16 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller
   if (!synced.ok) return synced
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
   if (!repoRoot) return { ok: false, message: `cannot find the repository of ${tree}` }
-  const existed = localBranches(git, tree)
+  const existed = refsOf({ git, tree, remote })
   if (!existed) return { ok: false, message: `cannot list the local branches of ${tree}` }
-  const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url), caller }))
+  const number = pullRequestNumber(url)
+  const isUnusable = [`refs/remotes/${remote}/${branch}`, `refs/heads/${branch}`].some(ref => isStoredInAnotherCase(existed, ref))
+  const start = isUnusable ? { base: synced.tip, branch: `review-${number}-${synced.tip}` } : { branch }
+  const reply = orcaCall(createTreeArgs({ repoRoot, remote, forge, number, caller, ...start }))
   if (!reply.ok) return { ok: false, message: `cannot create a worktree for ${branch}: ${orcaReason(reply)}` }
-  const created = reply.result?.worktree
-  if (!created?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
+  const made = reply.result?.worktree
+  if (!made?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
+  const created = isUnusable ? switchTo({ branch, created: made, git }) : made
   if (created.branch !== `refs/heads/${branch}`) {
     return { ok: false, message: `Orca put the worktree for ${branch} on ${created.branch} instead, ${undoRenamed({ created, existed, orcaCall })}` }
   }

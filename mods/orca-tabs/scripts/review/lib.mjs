@@ -75,12 +75,12 @@ export const launchedHandle = reply => reply.result?.outcome?.handle
 
 const LINK_FLAG = { github: '--pr', gitlab: '--gitlab-mr' }
 
-export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, number, caller = null }) => [
+export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', base = `${remote}/${branch}`, forge, number, caller = null }) => [
   'worktree', 'create',
   '--repo', `path:${repoRoot}`,
   '--name', `review-${number}`,
   ...(caller ? ['--parent-worktree', `id:${caller}`] : ['--no-parent']),
-  '--base-branch', `${remote}/${branch}`,
+  '--base-branch', base,
   '--branch', branch,
   LINK_FLAG[forge], number,
   '--setup', 'skip',

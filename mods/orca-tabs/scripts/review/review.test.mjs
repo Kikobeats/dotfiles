@@ -450,7 +450,7 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': null }).moved, false)
   assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b' }).moved, false)
   const behind = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a' })
-  assert.deepEqual(behind.result, { ok: true })
+  assert.deepEqual(behind.result, { ok: true, tip: 'b' })
   assert.deepEqual(behind.calls.at(-1), ['/repo', 'fetch', '-q', 'origin', 'refs/heads/fix:refs/heads/fix'])
   const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'merge-base': null })
   assert.equal(ahead.moved, false)
