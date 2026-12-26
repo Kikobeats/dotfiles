@@ -42,8 +42,14 @@ const openUsersOf = async spec => {
   return counts.reduce((total, count) => total + Number(count), 0)
 }
 
-const foldsCase = ({ main, git }) =>
-  git(['config', '--type=bool', 'core.ignorecase'], main) === 'true' && git(['config', 'extensions.refstorage'], main) !== 'reftable'
+const namingOf = ({ main, git }) => {
+  const ignoresCase = git(['config', '--type=bool', '--default=false', 'core.ignorecase'], main)
+  const storage = git(['config', '--default=files', 'extensions.refstorage'], main)
+  const commonDir = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], main)
+  if (ignoresCase === null || storage === null || commonDir === null) return null
+  const folded = ignoresCase === 'true' && !storage.startsWith('reftable') && existsSync(join(commonDir, 'head'))
+  return { commonDir, folded }
+}
 
 const storedName = (names, wanted, folded) => {
   if (names.includes(wanted)) return wanted
@@ -56,7 +62,7 @@ const linesIfPresent = path => {
   try {
     return readFileSync(path, 'utf8').split('\n')
   } catch (error) {
-    if (error.code === 'ENOENT') return []
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return []
     throw error
   }
 }
@@ -73,11 +79,6 @@ const checkedOut = ({ main, ref, git }, folded) => {
   return listed === null ? undefined : storedName(listed.split('\n'), `branch ${ref}`, folded) !== undefined
 }
 
-const underOperation = ({ main, ref, git }, folded) => {
-  const commonDir = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], main)
-  return commonDir === null ? undefined : storedName(refsHeldByOperations(commonDir), ref, folded) !== undefined
-}
-
 const IN_USE = 'kept the local branch: a worktree is using it'
 
 const recorded = (line, record) => {
@@ -91,7 +92,9 @@ const recorded = (line, record) => {
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, defaults, git, owns, record } = spec
-  const folded = foldsCase(spec)
+  const naming = namingOf(spec)
+  if (!naming) return retry('kept the local branch: the repository could not be read')
+  const { commonDir, folded } = naming
   const listed = git(['for-each-ref', ...(folded ? ['--ignore-case'] : []), '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   const stored = storedName(listed.split('\n'), ref, folded)
@@ -102,10 +105,9 @@ const localBranchOutcome = spec => {
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   const inUse = checkedOut(spec, folded)
-  const operating = underOperation(spec, folded)
-  if (inUse === undefined || operating === undefined) return retry('kept the local branch: the worktrees could not be listed')
+  if (inUse === undefined) return retry('kept the local branch: the worktrees could not be listed')
   if (inUse) return settled(IN_USE)
-  if (operating) return retry('kept the local branch: a rebase or bisect is using it')
+  if (storedName(refsHeldByOperations(commonDir), ref, folded)) return retry('kept the local branch: a rebase or bisect is using it')
   if (!owns()) return disowned('local')
   const deleted = git(['branch', '-D', stored.slice('refs/heads/'.length)], main)
   if (deleted === null) return checkedOut(spec, folded) ? settled(IN_USE) : retry('kept the local branch: git would not delete it')

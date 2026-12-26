@@ -411,7 +411,8 @@ for (const [what, commands, message] of [
   ['the branch itself', ['for-each-ref'], /it could not be read/],
   ['the comparison', ['rev-list'], /could not be compared/],
   ['the worktrees before the delete', ['worktree'], /the worktrees could not be listed/],
-  ['the git directory before the delete', ['rev-parse'], /the worktrees could not be listed/]
+  ['the git directory', ['rev-parse'], /the repository could not be read/],
+  ['the repository settings', ['config'], /the repository could not be read/]
 ]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
@@ -584,4 +585,41 @@ test('the local default branch is kept when the pull request spells it in anothe
   assert.equal(message, 'kept the local branch: it is the default branch, no remote branch')
   assert.equal(settled, true)
   assert.ok(localRefs(made).includes('refs/heads/master'))
+})
+
+test('a file that is not a worktree under the worktrees folder is ignored', async t => {
+  const made = repository(t)
+  must(['worktree', 'add', '-q', '--detach', join(made.dir, 'other')], made.main)
+  writeFileSync(join(made.main, '.git', 'worktrees', '.DS_Store'), '')
+  assert.match((await clean(made)).message, DELETED)
+})
+
+test('a branch of another case is another branch with a reftable address', async t => {
+  const made = repository(t)
+  must(['branch', 'owner/fix', made.head], made.main)
+  const addressed = (args, cwd) => (args.at(-1) === 'extensions.refstorage' ? 'reftable:///elsewhere' : git(args, cwd))
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: addressed })
+  assert.equal(message, 'no local branch, no remote branch')
+})
+
+test('a branch of another case is another branch on a disk that tells names apart, whatever git recorded', async t => {
+  const made = repository(t)
+  must(['config', 'core.ignorecase', 'true'], made.main)
+  must(['branch', 'owner/fix', made.head], made.main)
+  const elsewhere = (args, cwd) => (args.includes('--git-common-dir') ? made.dir : git(args, cwd))
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, git: elsewhere })
+  assert.equal(message, 'no local branch, no remote branch')
+})
+
+test('a packed branch spelled like the default branch is kept, since deleting it would take the default', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['switch', '-q', '--detach'], made.main)
+  must(['update-ref', '-d', 'refs/heads/master'], made.main)
+  must(['branch', 'Master', made.head], made.main)
+  packed(made)
+  must(['update-ref', 'refs/heads/master', made.head], made.main)
+  const { message } = await clean(made, { pr: { branch: 'Master' } })
+  assert.equal(message, 'kept the local branch: it is the default branch, no remote branch')
+  assert.notEqual(git(['rev-parse', '-q', '--verify', 'refs/heads/master'], made.main), null)
 })
