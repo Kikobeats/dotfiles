@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { mergedBranchRemoval } from './branches.mjs'
 import { isIdleReply, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
 import { claimHasHandle } from './registry.mjs'
@@ -45,6 +46,21 @@ const removeTree = reviewTreeRemoval({
   removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
 })
 
+const ownsClaim = () => claimHasHandle(claim.path, { token: claim.token, handle })
+
+const log = line => appendFileSync(join(stateDir, 'finished.log'), `${new Date().toISOString()} ${url} ${handle}: ${line}\n`)
+
+const removeBranches = mergedBranchRemoval({
+  owns: ownsClaim,
+  record: log,
+  main,
+  forge,
+  repo: pullRequestRepo(url),
+  number: pullRequestNumber(url),
+  git: gitOr,
+  list: (command, args) => linesOf(command, args, { cwd: main, timeoutMs: REMOVE_TIMEOUT_MS })
+})
+
 const cleanUp = async pr => {
   const removal = removeTree(pr)
   const pruneArgs = ['--pr', url]
@@ -54,13 +70,15 @@ const cleanUp = async pr => {
     list: () => linesOf('loop-review-prune', [...pruneArgs, '--list'], options),
     prune: () => lastLineOf('loop-review-prune', pruneArgs, options)
   })
-  return { settled: removal.settled && cache.settled, message: `${removal.message}; ${cache.message}` }
+  const branches = await removeBranches(pr)
+  const outcomes = [removal, cache, branches]
+  return { settled: outcomes.every(outcome => outcome.settled), message: outcomes.map(outcome => outcome.message).join('; ') }
 }
 
 const outcome = await watchReview({
   checks,
   pause: () => sleep(pollMs),
-  ownsClaim: () => claimHasHandle(claim.path, { token: claim.token, handle }),
+  ownsClaim,
   tabState: () => tabStateOf(orcaOr(showTabArgs({ handle }))),
   isIdle: () => isIdleReply(orcaOr(idleArgs({ handle }))),
   pull: readPull,
@@ -68,4 +86,4 @@ const outcome = await watchReview({
   cleanUp
 })
 
-if (outcome) appendFileSync(join(stateDir, 'finished.log'), `${new Date().toISOString()} ${url} ${handle}: ${outcome}\n`)
+if (outcome) log(outcome)
