@@ -46,7 +46,10 @@ const removeTree = reviewTreeRemoval({
   removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
 })
 
+const ownsClaim = () => claimHasHandle(claim.path, { token: claim.token, handle })
+
 const removeBranches = mergedBranchRemoval({
+  owns: ownsClaim,
   main,
   forge,
   repo: pullRequestRepo(url),
@@ -72,7 +75,7 @@ const cleanUp = async pr => {
 const outcome = await watchReview({
   checks,
   pause: () => sleep(pollMs),
-  ownsClaim: () => claimHasHandle(claim.path, { token: claim.token, handle }),
+  ownsClaim,
   tabState: () => tabStateOf(orcaOr(showTabArgs({ handle }))),
   isIdle: () => isIdleReply(orcaOr(idleArgs({ handle }))),
   pull: readPull,

@@ -64,6 +64,7 @@ const removal = (made, { open, parent, over, ...spec } = {}) => {
     repo: 'github.com/acme/app',
     number: '7',
     git,
+    owns: () => true,
     list: listing({ main: made.main, open, parent, over }),
     ...spec
   })
@@ -72,12 +73,14 @@ const removal = (made, { open, parent, over, ...spec } = {}) => {
 
 const clean = (made, { pr, ...spec } = {}) => removal(made, spec)(pr)
 
+const DELETED = /^deleted the local branch \(was [0-9a-f]{40}\), deleted the remote branch$/
+
 const local = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.main)
 const remote = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.origin)
 
 test('a merged pull request loses its local and its remote branch', async t => {
   const made = repository(t)
-  assert.deepEqual(await clean(made), { settled: true, message: 'deleted the local branch, deleted the remote branch' })
+  assert.deepEqual(await clean(made), { settled: true, message: `deleted the local branch (was ${made.head}), deleted the remote branch` })
   assert.equal(local(made), null)
   assert.equal(remote(made), null)
 })
@@ -119,7 +122,7 @@ test('a local branch a worktree let go of is deleted on a later pass', async t =
   must(['worktree', 'add', '-q', tree, 'fix'], made.main)
   assert.equal((await remove()).message, 'kept the local branch: a worktree is using it, deleted the remote branch')
   must(['worktree', 'remove', tree], made.main)
-  assert.equal((await remove()).message, 'deleted the local branch, deleted the remote branch')
+  assert.match((await remove()).message, DELETED)
   assert.equal(local(made), null)
 })
 
@@ -129,7 +132,7 @@ test('only the side that did not delete is tried again', async t => {
   const remove = removal(made, { over: (command, args) => (failing && args[0] === 'push' ? null : undefined) })
   assert.equal((await remove()).settled, false)
   failing = false
-  assert.deepEqual(await remove(), { settled: true, message: 'deleted the local branch, deleted the remote branch' })
+  assert.match((await remove()).message, DELETED)
 })
 
 test('a pull request closed without merging keeps both branches', async t => {
@@ -312,17 +315,6 @@ test('a deleted local branch leaves no configuration behind', async t => {
   assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
 })
 
-test('a local branch that moves just before the delete is kept', async t => {
-  const made = repository(t)
-  const raced = must(['commit-tree', `${made.head}^{tree}`, '-p', made.head, '-m', 'raced'], made.main)
-  const moving = (args, cwd) => {
-    if (args[0] === 'update-ref') must(['update-ref', 'refs/heads/fix', raced], made.main)
-    return git(args, cwd)
-  }
-  assert.equal((await clean(made, { git: moving })).settled, false)
-  assert.equal(local(made), raced)
-})
-
 const held = {
   bisecting: tree => must(['bisect', 'start'], tree),
   rebasing: tree => assert.equal(git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], tree), null)
@@ -338,36 +330,27 @@ for (const [doing, start] of Object.entries(held)) {
     assert.ok(!must(['worktree', 'list', '--porcelain'], made.main).includes('branch refs/heads/fix'))
     const outcome = await clean(made)
     assert.equal(outcome.settled, false)
-    assert.match(outcome.message, /^kept the local branch: a worktree is using it/)
+    assert.match(outcome.message, /^kept the local branch: git would not delete it/)
     assert.equal(local(made), made.head)
   })
 }
 
-test('a local branch checked out just before the delete is put back', async t => {
+test('git itself refuses a local branch checked out just before the delete', async t => {
   const made = repository(t)
   const taking = (args, cwd) => {
-    if (args[0] === 'update-ref' && args[1] === '-d') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'fix'], made.main)
+    if (args[0] === 'branch') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'fix'], made.main)
     return git(args, cwd)
   }
-  assert.equal((await clean(made, { git: taking })).settled, false)
+  assert.match((await clean(made, { git: taking })).message, /^kept the local branch: a worktree is using it/)
   assert.equal(local(made), made.head)
 })
 
-test('a restore that fails says how to bring the branch back', async t => {
-  const made = repository(t)
-  const taking = (args, cwd) => {
-    if (args[0] === 'update-ref' && args[1] === '-d') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'fix'], made.main)
-    return args[0] === 'update-ref' && args[1] !== '-d' ? null : git(args, cwd)
-  }
-  const outcome = await clean(made, { git: taking })
-  assert.ok(outcome.message.includes(`restore it with git branch fix ${made.head}`), outcome.message)
-})
-
-test('a branch that is a symbolic ref is kept, and so is its target', async t => {
+test('a branch that is a symbolic ref loses the link and keeps its target', async t => {
   const made = repository(t)
   must(['branch', 'target', made.head], made.main)
   must(['symbolic-ref', 'refs/heads/fix', 'refs/heads/target'], made.main)
-  assert.match((await clean(made)).message, /^kept the local branch: it is a symbolic ref/)
+  await clean(made)
+  assert.equal(local(made), null)
   assert.equal(must(['rev-parse', 'target'], made.main), made.head)
 })
 
@@ -378,11 +361,37 @@ test('a tag named like the branch does not move it', async t => {
   assert.equal(local(made), null)
 })
 
-for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file'], ['the branch itself', 'for-each-ref'], ['the comparison', 'rev-list']]) {
+for (const [what, commands, message] of [
+  ['the merged commit', ['cat-file'], /merged commit could not be fetched/],
+  ['the branch itself', ['for-each-ref'], /it could not be read/],
+  ['the comparison', ['rev-list'], /could not be compared/],
+  ['the worktrees after git refused the delete', ['branch', 'worktree'], /git would not delete it/]
+]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)
-    const failing = (args, cwd) => ([command, 'fetch'].includes(args[0]) ? null : git(args, cwd))
-    assert.equal((await clean(made, { git: failing })).settled, false)
+    const failing = (args, cwd) => (commands.includes(args[0]) ? null : git(args, cwd))
+    const outcome = await clean(made, { git: failing })
+    assert.equal(outcome.settled, false)
+    assert.match(outcome.message, message)
     assert.equal(local(made), made.head)
   })
 }
+
+test('a remote branch kept for an open pull request is not reconsidered', async t => {
+  const made = repository(t)
+  const open = { head: 1 }
+  const remove = removal(made, { open })
+  await remove()
+  open.head = 0
+  assert.match((await remove()).message, /an open pull request uses it$/)
+  assert.equal(remote(made), made.head)
+})
+
+test('a review that no longer holds the pull request deletes neither branch', async t => {
+  const made = repository(t)
+  const outcome = await clean(made, { owns: () => false })
+  assert.equal(outcome.settled, false)
+  assert.equal(outcome.message, 'kept the local branch: this review no longer holds the pull request, kept the remote branch: this review no longer holds the pull request')
+  assert.equal(local(made), made.head)
+  assert.equal(remote(made), made.head)
+})

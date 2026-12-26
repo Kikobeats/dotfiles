@@ -3,11 +3,11 @@ import { remoteRepo } from './lib.mjs'
 
 const OPEN_FROM_BRANCH = 'query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){associatedPullRequests(states:OPEN){totalCount}}}}'
 const COUNT_ONLY = /^\d+$/
-const FETCH_WRITING_NOTHING_ELSE = ['fetch', '-q', '--no-tags', '--no-prune', '--no-write-fetch-head', '--no-recurse-submodules', '.']
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
 const gone = message => ({ settled: true, gone: true, message })
+const disowned = side => retry(`kept the ${side} branch: this review no longer holds the pull request`)
 
 const pathOf = repo => repo.slice(repo.indexOf('/') + 1)
 
@@ -42,33 +42,24 @@ const openUsersOf = async spec => {
 const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain'], main)?.split('\n').includes(`branch ${ref}`)
 
 const localBranchOutcome = spec => {
-  const { main, forge, number, pr, ref, git } = spec
-  const listed = git(['for-each-ref', '--format=%(objectname) %(refname) %(symref)', ref], main)
+  const { main, forge, number, pr, ref, git, owns } = spec
+  const listed = git(['for-each-ref', '--format=%(objectname) %(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  const [tip, , target] = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref) ?? []
+  const [tip] = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref) ?? []
   if (!tip) return gone('no local branch')
-  if (target) return settled('kept the local branch: it is a symbolic ref')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${tip}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
-  if (git([...FETCH_WRITING_NOTHING_ELSE, `${ref}:${ref}`], main) === null) {
-    const inUse = 'kept the local branch: a worktree is using it'
-    return checkedOut(spec) ? settled(inUse) : retry(inUse)
-  }
-  if (git(['update-ref', '-d', ref, tip], main) === null) return retry('kept the local branch: it could not be deleted')
-  if (checkedOut(spec) !== false) {
-    if (git(['update-ref', ref, tip, ''], main) === null) return gone(`deleted the local branch while a worktree may hold it, restore it with git branch ${pr.branch} ${tip}`)
-    return retry('kept the local branch: no proof that no worktree took it during the delete')
-  }
-  git(['config', '--remove-section', `branch.${pr.branch}`], main)
-  return gone('deleted the local branch')
+  if (!owns()) return disowned('local')
+  if (git(['branch', '-D', pr.branch], main) !== null) return gone(`deleted the local branch (was ${tip})`)
+  return checkedOut(spec) ? settled('kept the local branch: a worktree is using it') : retry('kept the local branch: git would not delete it')
 }
 
 const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))
 
 const remoteBranchOutcome = async ({ tip, ...spec }) => {
-  const { main, repo, pr, ref, list } = spec
+  const { main, repo, pr, ref, list, owns } = spec
   const urls = originUrls(spec)
   if (urls.includes(null)) return retry('kept the remote branch: the URLs of origin could not be read')
   if (!urls.join('\n').split('\n').every(url => remoteRepo(url) === repo)) return settled('kept the remote branch: origin is another repository')
@@ -77,23 +68,24 @@ const remoteBranchOutcome = async ({ tip, ...spec }) => {
   const users = await openUsersOf(spec)
   if (users === null) return retry('kept the remote branch: its open pull requests could not be listed')
   if (users) return settled('kept the remote branch: an open pull request uses it')
+  if (!owns()) return disowned('remote')
   const deleted = await list('git', ['push', '--quiet', `--force-with-lease=${ref}:${pr.head}`, 'origin', `:${ref}`])
   return deleted ? gone('deleted the remote branch') : retry('the remote branch could not be deleted')
 }
 
-const onceGone = outcomeOf => {
+const cachedOnce = (isFinal, outcomeOf) => {
   let done
   return async spec => {
     if (done) return done
     const outcome = await outcomeOf(spec)
-    if (outcome.gone) done = outcome
+    if (isFinal(outcome)) done = outcome
     return outcome
   }
 }
 
 export const mergedBranchRemoval = fixed => {
-  const local = onceGone(localBranchOutcome)
-  const remote = onceGone(remoteBranchOutcome)
+  const local = cachedOnce(outcome => outcome.gone, localBranchOutcome)
+  const remote = cachedOnce(outcome => outcome.settled, remoteBranchOutcome)
   return pr => removeMergedBranches({ ...fixed, pr }, { local, remote })
 }
 

@@ -462,6 +462,7 @@ const startWatched = (t, over = {}) => {
 case "$1 $2" in 'api --hostname' | 'pr list') echo 0; exit 0 ;; esac
 if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
   fake('loop-review-prune', `case "$*" in *--list) exec '${PRUNER}' "$@" ;; esac
+if [ -e '${at('takeover')}' ]; then for claim in '${state}'/reviews/*.json; do echo '{"token":"other"}' > "$claim"; done; fi
 echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
   fake('orca', `echo "$*" >> '${calls}'
 case "$1 $2" in
@@ -492,7 +493,7 @@ esac`)
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const seen = () => readFileSync(calls, 'utf8')
   const times = text => seen().split(text).length - 1
-  return { ...made, cached, state, log: join(state, 'finished.log'), broken: at('broken'), merged, waiting, seen, times }
+  return { ...made, cached, state, log: join(state, 'finished.log'), takeover: at('takeover'), broken: at('broken'), merged, waiting, seen, times }
 }
 
 test('a started review closes its tab and removes its worktree by itself once merged', async t => {
@@ -504,7 +505,7 @@ test('a started review closes its tab and removes its worktree by itself once me
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
   assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
-  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; deleted the local branch, deleted the remote branch/)
+  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; deleted the local branch \(was [0-9a-f]{40}\), deleted the remote branch/)
   assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)
 })
 
@@ -533,6 +534,17 @@ test('a watcher stops when another review takes the claim', async t => {
   assert.equal(seen(), before)
   assert.doesNotMatch(before, /terminal close/)
   assert.equal(existsSync(join(state, 'finished.log')), false)
+})
+
+test('a review that takes the claim during the cleanup keeps both branches', async t => {
+  const { dir, main, takeover, merged, log, seen } = startWatched(t)
+  writeFileSync(takeover, '')
+  writeFileSync(merged, '')
+  await until(() => seen().includes('prune --pr'))
+  await sleep(POLL_MS * 30)
+  assert.equal(hasBranch(main), true)
+  assert.notEqual(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(dir, 'acme', 'app.git')), null)
+  assert.equal(existsSync(log), false)
 })
 
 test('a pull request that cannot be read does not end the watcher', async t => {
