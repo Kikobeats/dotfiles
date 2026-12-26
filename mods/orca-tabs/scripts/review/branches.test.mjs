@@ -749,3 +749,22 @@ test('settings are retried when they cannot be listed', async t => {
   const outcome = await clean(made, { pr: { branch: PR_BRANCH }, git: failing })
   assert.equal(outcome.settled, false)
 })
+
+test('a setting for the branch outside this repository does not keep the cleanup unsettled', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  const global = join(made.dir, 'global')
+  writeFileSync(global, `[branch "${PR_BRANCH}"]\n\tremote = origin\n`)
+  const withGlobal = (args, cwd) => git(['-c', `include.path=${global}`, ...args], cwd)
+  const outcome = await clean(made, { pr: { branch: PR_BRANCH }, git: withGlobal })
+  assert.equal(outcome.message, 'no local branch, no remote branch')
+  assert.equal(outcome.settled, true)
+})
+
+test('a review that no longer holds the pull request removes no leftover settings', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['config', `branch.${PR_BRANCH}.remote`, 'origin'], made.main)
+  await clean(made, { pr: { branch: PR_BRANCH }, owns: () => false })
+  assert.equal(must(['config', `branch.${PR_BRANCH}.remote`], made.main), 'origin')
+})

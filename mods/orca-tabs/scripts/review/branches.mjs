@@ -109,7 +109,7 @@ const holdOn = (spec, { commonDir, folded }) => {
 const settingsDropped = ({ main, pr, git }) => {
   const section = `branch.${pr.branch}`
   git(['config', '--remove-section', section], main)
-  const keys = git(['config', '--list', '--name-only'], main)
+  const keys = git(['config', '--local', '--list', '--name-only'], main)
   return keys !== null && keys.split('\n').every(key => key.slice(0, key.lastIndexOf('.')) !== section)
 }
 
@@ -123,7 +123,7 @@ const localBranchOutcome = spec => {
   const listed = git(['for-each-ref', '--format=%(refname)', folded ? 'refs/heads' : ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   const [stored, ...others] = matchesOf(listed.split('\n'), ref, folded)
-  if (!stored) return folded && !settingsDropped(spec) ? retry(`no local branch, ${SETTINGS_STAYED}`) : gone('no local branch')
+  if (!stored) return folded && owns() && !settingsDropped(spec) ? retry(`no local branch, ${SETTINGS_STAYED}`) : gone('no local branch')
   if (matchesOf(defaults, ref, folded).length) return settled('kept the local branch: it is the default branch')
   if (others.length) return settled('kept the local branch: several branches match its name')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
