@@ -513,7 +513,7 @@ test('the branch spelled as the pull request spells it wins over another spellin
   must(['update-ref', FOLDED, made.head], made.main)
   packed(made)
   await clean(made, { pr: { branch: 'owner/fix' } })
-  assert.deepEqual(must(['for-each-ref', '--format=%(refname)', '--ignore-case', FOLDED], made.main), `refs/heads/${PR_BRANCH}`)
+  assert.equal(must(['for-each-ref', '--format=%(refname)', '--ignore-case', FOLDED], made.main), `refs/heads/${PR_BRANCH}`)
 })
 
 const STOP_AT_FIRST_COMMIT = ['-c', 'sequence.editor=sed -i.bak "1s/^pick/edit/"', 'rebase', '-q', '-i']

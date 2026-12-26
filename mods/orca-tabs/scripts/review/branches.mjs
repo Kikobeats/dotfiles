@@ -61,9 +61,9 @@ const linesIfPresent = path => {
   }
 }
 
-const refsHeldByOperations = gitDir => {
-  const linked = join(gitDir, 'worktrees')
-  const gitDirs = [gitDir, ...(existsSync(linked) ? readdirSync(linked).map(name => join(linked, name)) : [])]
+const refsHeldByOperations = commonDir => {
+  const linked = join(commonDir, 'worktrees')
+  const gitDirs = [commonDir, ...(existsSync(linked) ? readdirSync(linked).map(name => join(linked, name)) : [])]
   const held = gitDirs.flatMap(dir => HOLDING_FILES.flatMap(file => linesIfPresent(join(dir, file))))
   return held.map(name => (name.startsWith('refs/') ? name : `refs/heads/${name}`))
 }
@@ -74,8 +74,8 @@ const checkedOut = ({ main, ref, git }, folded) => {
 }
 
 const underOperation = ({ main, ref, git }, folded) => {
-  const gitDir = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], main)
-  return gitDir === null ? undefined : storedName(refsHeldByOperations(gitDir), ref, folded) !== undefined
+  const commonDir = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], main)
+  return commonDir === null ? undefined : storedName(refsHeldByOperations(commonDir), ref, folded) !== undefined
 }
 
 const IN_USE = 'kept the local branch: a worktree is using it'
