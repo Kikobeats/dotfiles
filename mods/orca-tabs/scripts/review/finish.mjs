@@ -93,6 +93,7 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
       if (!closeTab()) continue
       closed = true
     }
+    if (!ownsClaim()) continue
     const cleaned = await cleanedOr(cleanUp, pr)
     if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
       return `${closed ? 'closed the tab' : 'the tab was already closed'}; ${cleaned.message}`

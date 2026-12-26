@@ -67,6 +67,12 @@ test('nothing is touched once another review owns the pull request', async () =>
   assert.deepEqual(did, [])
 })
 
+test('a claim lost while the tab closed stops the cleanup', async () => {
+  const { pauses, did } = await watch({ ownsClaim: inTurn([true, true, false]) })
+  assert.equal(pauses, 3)
+  assert.deepEqual(did, ['close'])
+})
+
 test('an unreadable claim or an unreachable Orca waits', async () => {
   assert.deepEqual((await watch({ ownsClaim: () => null })).did, [])
   assert.deepEqual((await watch({ tabState: () => 'unknown' })).did, [])
