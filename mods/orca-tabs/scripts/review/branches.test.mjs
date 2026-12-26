@@ -73,14 +73,14 @@ const removal = (made, { open, parent, over, ...spec } = {}) => {
 
 const clean = (made, { pr, ...spec } = {}) => removal(made, spec)(pr)
 
-const DELETED = /^deleted the local branch \(was [0-9a-f]{40}\), deleted the remote branch$/
+const DELETED = /^Deleted branch fix \(was [0-9a-f]+\), deleted the remote branch$/
 
 const local = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.main)
 const remote = made => git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], made.origin)
 
 test('a merged pull request loses its local and its remote branch', async t => {
   const made = repository(t)
-  assert.deepEqual(await clean(made), { settled: true, message: `deleted the local branch (was ${made.head}), deleted the remote branch` })
+  assert.deepEqual(await clean(made), { settled: true, message: `Deleted branch fix (was ${must(['rev-parse', '--short', made.head], made.main)}), deleted the remote branch` })
   assert.equal(local(made), null)
   assert.equal(remote(made), null)
 })
@@ -345,6 +345,29 @@ test('git itself refuses a local branch checked out just before the delete', asy
   assert.equal(local(made), made.head)
 })
 
+const commitOnto = (made, branch) => {
+  const later = must(['commit-tree', `${made.head}^{tree}`, '-p', made.head, '-m', 'later'], made.main)
+  must(['update-ref', `refs/heads/${branch}`, later], made.main)
+  return later
+}
+
+const movingBefore = (made, command) => (args, cwd) => {
+  if (args[0] === command) made.later = commitOnto(made, 'fix')
+  return git(args, cwd)
+}
+
+test('a local branch that moves while the merged commit is fetched is kept', async t => {
+  const made = repository(t)
+  assert.match((await clean(made, { git: movingBefore(made, 'cat-file') })).message, /^kept the local branch: it has commits/)
+  assert.equal(local(made), made.later)
+})
+
+test('the log names the tip git deleted, even one that moved after the comparison', async t => {
+  const made = repository(t)
+  const { message } = await clean(made, { git: movingBefore(made, 'branch') })
+  assert.ok(message.startsWith(`Deleted branch fix (was ${must(['rev-parse', '--short', made.later], made.main)})`), message)
+})
+
 test('a branch that is a symbolic ref loses the link and keeps its target', async t => {
   const made = repository(t)
   must(['branch', 'target', made.head], made.main)
@@ -357,7 +380,7 @@ test('a branch that is a symbolic ref loses the link and keeps its target', asyn
 test('a tag named like the branch does not move it', async t => {
   const made = repository(t)
   must(['tag', 'fix', 'master'], made.main)
-  assert.match((await clean(made)).message, /^deleted the local branch/)
+  assert.match((await clean(made)).message, /^Deleted branch fix/)
   assert.equal(local(made), null)
 })
 

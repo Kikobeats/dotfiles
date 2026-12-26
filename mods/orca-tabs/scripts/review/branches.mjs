@@ -43,16 +43,16 @@ const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, git, owns } = spec
-  const listed = git(['for-each-ref', '--format=%(objectname) %(refname)', ref], main)
+  const listed = git(['for-each-ref', '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  const [tip] = listed.split('\n').map(line => line.split(' ')).find(([, name]) => name === ref) ?? []
-  if (!tip) return gone('no local branch')
+  if (!listed.split('\n').includes(ref)) return gone('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
-  const ahead = git(['rev-list', '--count', `${pr.head}..${tip}`], main)
+  const ahead = git(['rev-list', '--count', `${pr.head}..${ref}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   if (!owns()) return disowned('local')
-  if (git(['branch', '-D', pr.branch], main) !== null) return gone(`deleted the local branch (was ${tip})`)
+  const deleted = git(['branch', '-D', pr.branch], main)
+  if (deleted !== null) return gone(deleted.replace(/\.$/, ''))
   return checkedOut(spec) ? settled('kept the local branch: a worktree is using it') : retry('kept the local branch: git would not delete it')
 }
 

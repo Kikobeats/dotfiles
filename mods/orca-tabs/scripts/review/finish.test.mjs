@@ -511,7 +511,7 @@ test('a started review closes its tab and removes its worktree by itself once me
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
   assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
-  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; deleted the local branch \(was [0-9a-f]{40}\), deleted the remote branch/)
+  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; Deleted branch fix \(was [0-9a-f]+\), deleted the remote branch/)
   assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)
 })
 
