@@ -623,3 +623,14 @@ test('a packed branch spelled like the default branch is kept, since deleting it
   assert.equal(message, 'kept the local branch: it is the default branch, no remote branch')
   assert.notEqual(git(['rev-parse', '-q', '--verify', 'refs/heads/master'], made.main), null)
 })
+
+for (const setting of ['core.ignorecase', 'extensions.refstorage']) {
+  test(`a local branch is retried when ${setting} cannot be read`, async t => {
+    const made = repository(t)
+    const failing = (args, cwd) => (args.at(-1) === setting ? null : git(args, cwd))
+    const outcome = await clean(made, { git: failing })
+    assert.equal(outcome.settled, false)
+    assert.match(outcome.message, /the repository could not be read/)
+    assert.equal(local(made), made.head)
+  })
+}
