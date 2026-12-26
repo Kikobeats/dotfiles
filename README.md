@@ -156,8 +156,10 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 
 `/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
 `/microlink-loop-review` in a `claude`, `agy` (Antigravity CLI) or `grok` tab in
-Orca, the way it is typed by hand. The tab opens in
-the background, next to the tab you ran it from, so you stay where you are typing:
+Orca, the way it is typed by hand. The tab opens in the background, in the
+workspace of the checkout it reviews, so you stay where you are typing and
+removing any other workspace, the one you ran it from included, leaves the
+review running:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
@@ -204,10 +206,12 @@ A fork's pull request has no branch of this repo, so it is reviewed where it
 was before: the current checkout, or for a URL of another repo, the main
 checkout open in Orca, else any of them.
 
-When the command runs outside an Orca tab, the review opens in the workspace of
-its checkout instead, and stops if Orca does not have that checkout open. From an
-Orca tab, a checkout Orca does not know is fine, and a worktree created for the
-review is nested under your workspace in the sidebar.
+The review stops if Orca does not have its checkout open. A worktree created for
+the review is nested under the workspace you ran the command from in the sidebar;
+removing that workspace only drops the nesting. Orca opens every new worktree
+with a shell tab. Once the review has started, that shell is closed if it printed
+nothing after its first 5 seconds, so only the review tab is left. A shell in a
+checkout the review did not create is never closed.
 
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
