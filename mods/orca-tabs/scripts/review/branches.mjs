@@ -106,11 +106,14 @@ const holdOn = (spec, { commonDir, folded }) => {
   return matchesOf(operations, spec.ref, folded).length ? retry('kept the local branch: a rebase or bisect is using it') : null
 }
 
-const settingsDropped = ({ main, pr, git }) => {
-  const section = `branch.${pr.branch}`
-  git(['config', '--remove-section', section], main)
+const hasSettings = ({ main, pr, git }) => {
   const keys = git(['config', '--local', '--list', '--name-only'], main)
-  return keys !== null && keys.split('\n').every(key => key.slice(0, key.lastIndexOf('.')) !== section)
+  return keys === null || keys.split('\n').some(key => key.slice(0, key.lastIndexOf('.')) === `branch.${pr.branch}`)
+}
+
+const settingsDropped = spec => {
+  spec.git(['config', '--remove-section', `branch.${spec.pr.branch}`], spec.main)
+  return !hasSettings(spec)
 }
 
 const SETTINGS_STAYED = 'but its settings could not be removed'
@@ -123,7 +126,11 @@ const localBranchOutcome = spec => {
   const listed = git(['for-each-ref', '--format=%(refname)', folded ? 'refs/heads' : ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   const [stored, ...others] = matchesOf(listed.split('\n'), ref, folded)
-  if (!stored) return folded && owns() && !settingsDropped(spec) ? retry(`no local branch, ${SETTINGS_STAYED}`) : gone('no local branch')
+  if (!stored) {
+    if (!folded || !hasSettings(spec)) return gone('no local branch')
+    if (!owns()) return disowned('local')
+    return settingsDropped(spec) ? gone('no local branch') : retry(`no local branch, ${SETTINGS_STAYED}`)
+  }
   if (matchesOf(defaults, ref, folded).length) return settled('kept the local branch: it is the default branch')
   if (others.length) return settled('kept the local branch: several branches match its name')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')

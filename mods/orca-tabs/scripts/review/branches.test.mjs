@@ -734,3 +734,14 @@ test('a review that no longer holds the pull request removes no leftover setting
   await clean(made, { pr: { branch: PR_BRANCH }, owns: () => false })
   assert.equal(must(['config', `branch.${PR_BRANCH}.remote`], made.main), 'origin')
 })
+
+test('leftover settings are removed once ownership can be read again', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['config', `branch.${PR_BRANCH}.remote`, 'origin'], made.main)
+  const claims = [null]
+  const attempt = removal(made, { owns: () => (claims.length ? claims.shift() : true) })
+  assert.equal((await attempt({ branch: PR_BRANCH })).settled, false)
+  assert.equal((await attempt({ branch: PR_BRANCH })).settled, true)
+  assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
+})
