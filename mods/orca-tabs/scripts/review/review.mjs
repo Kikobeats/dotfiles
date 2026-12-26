@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, listTabsArgs, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, showTabArgs } from './lib.mjs'
+import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, isSameInAnyCase, launchArgs, launchedHandle, listTabsArgs, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, sameRefOn, showTabArgs } from './lib.mjs'
 import { markReviewTree } from './finish.mjs'
 import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
@@ -265,10 +265,6 @@ const treeWith = (porcelain, isHolding) =>
 
 export const holderOf = (porcelain, branch) => treeWith(porcelain, line => line === `branch refs/heads/${branch}`)
 
-const isSameInAnyCase = (one, other) => one.toLowerCase() === other.toLowerCase()
-
-const holderInAnyCase = (porcelain, branch) => treeWith(porcelain, line => isSameInAnyCase(line, `branch refs/heads/${branch}`))
-
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
 
 export const mainTreeFor = (tree, git = gitOr) => mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '') ?? tree
@@ -278,17 +274,25 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (listed === null) return { ok: false, message: `cannot list the worktrees of ${tree}` }
   const holder = holderOf(listed, branch)
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
-  const namesake = holderInAnyCase(listed, branch)
+  const isSameRef = sameRefOn({ tree, git })
+  const namesake = treeWith(listed, line => isSameRef(line, `branch refs/heads/${branch}`))
   if (namesake) return { ok: false, message: `${branch} is checked out in ${namesake} under another case, which can be the same branch on this disk: switch that worktree to another branch` }
   const tracking = `refs/remotes/${remote}/${branch}`
   const fetched = git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree)
   const tip = fetched === null ? null : git(['rev-parse', tracking], tree)
   if (!tip) return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
+  const heads = git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads'], tree)
+  if (heads === null) return { ok: false, message: `cannot list the local branches of ${tree}` }
+  const diverged = heads
+    .split('\n')
+    .map(line => line.split(' '))
+    .find(([sha, ref]) => ref && isSameRef(ref, `refs/heads/${branch}`) && git(['merge-base', '--is-ancestor', sha, tip], tree) === null)
+  if (diverged) {
+    const name = diverged[1].slice('refs/heads/'.length)
+    return { ok: false, message: `local ${name} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${name}` }
+  }
   const local = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], tree)
   if (!local || local === tip) return { ok: true, tip }
-  if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
-    return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
-  }
   if (git(['fetch', '-q', remote, `refs/heads/${branch}:refs/heads/${branch}`], tree) === null) {
     return { ok: false, message: `cannot move local ${branch} up to ${remote}: it changed or was checked out meanwhile` }
   }

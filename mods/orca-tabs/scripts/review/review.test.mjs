@@ -452,7 +452,7 @@ test('a branch is fetched even after a force push, moved up to its remote, and n
   const behind = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a' })
   assert.deepEqual(behind.result, { ok: true, tip: 'b' })
   assert.deepEqual(behind.calls.at(-1), ['/repo', 'fetch', '-q', 'origin', 'refs/heads/fix:refs/heads/fix'])
-  const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'merge-base': null })
+  const ahead = sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'for-each-ref': 'a refs/heads/fix', 'merge-base': null })
   assert.equal(ahead.moved, false)
   assert.equal(ahead.result.message, 'local fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D fix')
   assert.equal(sync({ 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'a', 'fetch -q origin refs/heads/fix:refs/heads/fix': null }).result.message, 'cannot move local fix up to origin: it changed or was checked out meanwhile')
@@ -821,6 +821,36 @@ test('a branch checked out under another case is left alone, and no worktree is 
   const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: () => assert.fail('created') })
   assert.deepEqual(result, { ok: false, message: `Kiko/fix is checked out in ${other} under another case, which can be the same branch on this disk: switch that worktree to another branch` })
   assert.equal(sh(other, 'rev-parse', 'HEAD'), base)
+})
+
+const divergedPackedNamesake = ({ repo, base, sh }) => {
+  const unpushed = sh(repo, 'commit-tree', '-p', base, '-m', 'unpushed', 'HEAD^{tree}')
+  sh(repo, 'update-ref', 'refs/heads/kiko/fix', unpushed)
+  sh(repo, 'pack-refs', '--all')
+  return unpushed
+}
+
+test('unpushed commits on a branch stored in another case stop the review and stay reachable', t => {
+  const cased = casedRepo(t)
+  const { repo, git, sh } = cased
+  const unpushed = divergedPackedNamesake(cased)
+  const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: () => assert.fail('created') })
+  assert.deepEqual(result, { ok: false, message: 'local kiko/fix has commits origin does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D kiko/fix' })
+  assert.equal(sh(repo, 'rev-parse', 'kiko/fix'), unpushed)
+})
+
+test('on a disk that does not ignore case, a branch spelled another way is another branch', t => {
+  const cased = casedRepo(t)
+  const { dir, repo, base, tip, git, sh } = cased
+  divergedPackedNamesake(cased)
+  sh(repo, 'worktree', 'add', '-q', join(dir, 'other'), 'kiko/fix')
+  sh(repo, 'config', 'core.ignorecase', 'false')
+  assert.deepEqual(syncBranch({ branch: 'Kiko/fix', tree: repo, git }), { ok: true, tip })
+})
+
+test('local branches that cannot be listed stop the sync', () => {
+  const { git } = fakeGit({ 'rev-parse refs/remotes': 'b', 'for-each-ref': null })
+  assert.deepEqual(syncBranch({ branch: 'fix', tree: '/repo', git }), { ok: false, message: 'cannot list the local branches of /repo' })
 })
 
 test('a worktree that cannot be switched to the branch is removed', t => {
