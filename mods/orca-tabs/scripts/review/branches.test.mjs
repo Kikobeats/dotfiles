@@ -745,3 +745,9 @@ test('leftover settings are removed once ownership can be read again', async t =
   assert.equal((await attempt({ branch: PR_BRANCH })).settled, true)
   assert.equal(git(['config', `branch.${PR_BRANCH}.remote`], made.main), null)
 })
+
+test('with no branch and no settings, ownership does not matter', async t => {
+  const made = repository(t)
+  const { message } = await clean(made, { pr: { branch: PR_BRANCH }, owns: () => false })
+  assert.equal(message, 'no local branch, no remote branch')
+})
