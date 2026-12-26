@@ -332,15 +332,17 @@ test('a local branch stored in another case is deleted, with the configuration o
   assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
 })
 
-test('a local branch checked out under another case is kept', async t => {
-  const made = repository(t)
-  storedAs(made, 'FIX')
-  const other = join(made.dir, 'other')
-  must(['worktree', 'add', '-q', '--detach', other], made.main)
-  must(['symbolic-ref', 'HEAD', 'refs/heads/fix'], other)
-  assert.match((await clean(made)).message, /^kept the local branch: a worktree is using it/)
-  assert.deepEqual(branchNames(made), ['FIX', 'master'])
-})
+for (const spelling of ['fix', 'FIX']) {
+  test(`a branch stored as FIX stays while a worktree has ${spelling} checked out`, async t => {
+    const made = repository(t)
+    storedAs(made, 'FIX')
+    const other = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', '--detach', other], made.main)
+    must(['symbolic-ref', 'HEAD', `refs/heads/${spelling}`], other)
+    assert.match((await clean(made)).message, /^kept the local branch: a worktree is using it/)
+    assert.deepEqual(branchNames(made), ['FIX', 'master'])
+  })
+}
 
 test('commits the pull request does not have keep a branch stored in another case', async t => {
   const made = repository(t)

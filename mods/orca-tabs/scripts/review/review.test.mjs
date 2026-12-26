@@ -793,6 +793,10 @@ const STORED_IN_ANOTHER_CASE = {
     sh(repo, 'update-ref', 'refs/heads/kiko/old', base)
   },
   'the local branch, behind,': ({ repo, base, sh }) => sh(repo, 'update-ref', 'refs/heads/kiko/fix', base),
+  'a remote folder, with branch guessing off,': ({ repo, base, sh }) => {
+    sh(repo, 'update-ref', 'refs/remotes/origin/kiko/old', base)
+    sh(repo, 'config', 'checkout.guess', 'false')
+  },
   'the packed local branch': ({ repo, tip, sh }) => {
     sh(repo, 'update-ref', 'refs/heads/kiko/fix', tip)
     sh(repo, 'pack-refs', '--all')
@@ -821,6 +825,17 @@ test('a branch checked out under another case is left alone, and no worktree is 
   const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: () => assert.fail('created') })
   assert.deepEqual(result, { ok: false, message: `Kiko/fix is checked out in ${other} under another case, which can be the same branch on this disk: switch that worktree to another branch` })
   assert.equal(sh(other, 'rev-parse', 'HEAD'), base)
+})
+
+test('a branch stored in the same case is created by Orca on the branch itself', t => {
+  const cased = casedRepo(t)
+  const { repo, tip, git, sh } = cased
+  sh(repo, 'update-ref', 'refs/heads/Kiko/fix', tip)
+  const orca = orcaNamingRules(cased)
+  const asked = []
+  const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: args => (asked.push(args), orca(args)) })
+  assert.equal(result.ok, true, result.message)
+  assert.deepEqual(asked.map(args => [args[args.indexOf('--base-branch') + 1], args[args.indexOf('--branch') + 1]]), [['origin/Kiko/fix', 'Kiko/fix']])
 })
 
 const divergedPackedNamesake = ({ repo, base, sh }) => {
