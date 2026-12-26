@@ -90,12 +90,13 @@ const recorded = (line, record) => {
 }
 
 const localBranchOutcome = spec => {
-  const { main, forge, number, pr, ref, git, owns, record } = spec
+  const { main, forge, number, pr, ref, defaults, git, owns, record } = spec
   const folded = foldsCase(spec)
   const listed = git(['for-each-ref', ...(folded ? ['--ignore-case'] : []), '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   const stored = storedName(listed.split('\n'), ref, folded)
   if (!stored) return gone('no local branch')
+  if (storedName(defaults, ref, folded)) return settled('kept the local branch: it is the default branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
@@ -153,8 +154,9 @@ const removeMergedBranches = async (spec, sides) => {
   const found = await list('git', ['ls-remote', '--symref', 'origin', 'HEAD', ref])
   if (!found) return retry('kept the branches: origin could not be read')
   if (found.includes(`ref: ${ref}\tHEAD`)) return settled(`kept ${pr.branch}: it is the default branch`)
+  const defaults = found.filter(line => line.startsWith('ref: ')).map(line => line.slice('ref: '.length).split('\t')[0])
   const tip = found.map(line => line.split('\t')).find(([, name]) => name === ref)?.[0]
-  const outcomes = [await sides.local({ ...spec, ref }), await sides.remote({ ...spec, ref, tip })]
+  const outcomes = [await sides.local({ ...spec, ref, defaults }), await sides.remote({ ...spec, ref, tip })]
   return {
     settled: outcomes.every(outcome => outcome.settled),
     message: outcomes.map(outcome => outcome.message).join(', ')

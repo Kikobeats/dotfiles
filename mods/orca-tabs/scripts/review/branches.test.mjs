@@ -575,3 +575,13 @@ test('a branch of another case is another branch where git does not ignore case'
   assert.equal(message, 'no local branch, no remote branch')
   assert.ok(localRefs(made).includes(FOLDED))
 })
+
+test('the local default branch is kept when the pull request spells it in another case', async t => {
+  const made = onlyWhereCaseIsIgnored(t)
+  if (!made) return
+  must(['switch', '-q', '--detach'], made.main)
+  const { message, settled } = await clean(made, { pr: { branch: 'Master' } })
+  assert.equal(message, 'kept the local branch: it is the default branch, no remote branch')
+  assert.equal(settled, true)
+  assert.ok(localRefs(made).includes('refs/heads/master'))
+})
