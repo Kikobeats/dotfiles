@@ -233,6 +233,15 @@ test('an origin that pushes to another repository keeps its branch', async t => 
   assert.equal(remote(made), made.head)
 })
 
+test('an origin that fetches from another repository keeps its branch', async t => {
+  const made = repository(t)
+  must(['clone', '-q', '--bare', made.origin, join(made.dir, 'someone', 'app.git')], made.dir)
+  must(['remote', 'set-url', 'origin', 'git@github.com:someone/app.git'], made.main)
+  must(['remote', 'set-url', '--push', 'origin', 'git@github.com:acme/app.git'], made.main)
+  assert.match((await clean(made)).message, /origin is another repository$/)
+  assert.equal(remote(made), made.head)
+})
+
 test('a deleted local branch leaves no configuration behind', async t => {
   const made = repository(t)
   must(['config', 'branch.fix.remote', 'origin'], made.main)
