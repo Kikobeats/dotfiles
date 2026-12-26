@@ -459,7 +459,7 @@ const startWatched = (t, over = {}) => {
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   const pr = pullState => JSON.stringify({ url: URL, state: pullState, headRefName: 'fix', headRefOid: made.head, isCrossRepository: false })
   fake('gh', `[ -e '${at('broken')}' ] && exit 1
-case "$1 $2" in 'api graphql' | 'pr list') echo 0; exit 0 ;; esac
+case "$1 $2" in 'api --hostname' | 'pr list') echo 0; exit 0 ;; esac
 if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
   fake('loop-review-prune', `case "$*" in *--list) exec '${PRUNER}' "$@" ;; esac
 echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)

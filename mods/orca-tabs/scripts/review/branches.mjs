@@ -14,7 +14,7 @@ const openListings = {
     const [, owner, name] = repo.split('/')
     const headFilter = ['-f', `query=${OPEN_FROM_BRANCH}`, '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `ref=refs/heads/${pr.branch}`]
     return [
-      ['gh', ['api', 'graphql', ...headFilter, '--jq', '.data.repository.ref.associatedPullRequests.totalCount']],
+      ['gh', ['api', '--hostname', 'github.com', 'graphql', ...headFilter, '--jq', '.data.repository.ref.associatedPullRequests.totalCount']],
       ['gh', ['pr', 'list', '--repo', repo, '--base', pr.branch, '--state', 'open', '--json', 'number', '--jq', 'length']]
     ]
   },
@@ -23,7 +23,7 @@ const openListings = {
     const project = await list('glab', ['api', '--hostname', 'gitlab.com', `projects/${encodeURIComponent(path)}`])
     if (!project) return null
     const parent = JSON.parse(project.join('\n')).forked_from_project?.path_with_namespace
-    const counting = (target, flag) => ['glab', ['mr', 'list', '-R', target, flag, pr.branch, '--output', 'json', '--jq', 'length']]
+    const counting = (target, flag) => ['glab', ['mr', 'list', '-R', `https://gitlab.com/${target}`, flag, pr.branch, '--output', 'json', '--jq', 'length']]
     return [counting(path, '--source-branch'), counting(path, '--target-branch'), ...(parent ? [counting(parent, '--source-branch')] : [])]
   }
 }
@@ -42,10 +42,13 @@ const localBranchOutcome = ({ main, forge, number, pr, ref, git }) => {
   if (!tip) return settled('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   if (git(['merge-base', '--is-ancestor', tip, pr.head], main) === null) return settled('kept the local branch: it has commits the pull request does not')
-  const worktrees = git(['worktree', 'list', '--porcelain'], main)
-  if (worktrees === null) return retry('kept the local branch: the worktrees could not be listed')
-  if (worktrees.split('\n').includes(`branch ${ref}`)) return settled('kept the local branch: it is checked out')
+  if (git(['branch', '--no-track', '-f', pr.branch, ref], main) === null) return settled('kept the local branch: a worktree is using it')
   if (git(['update-ref', '-d', ref, tip], main) === null) return retry('kept the local branch: it could not be deleted')
+  const worktrees = git(['worktree', 'list', '--porcelain'], main)
+  if (worktrees === null || worktrees.split('\n').includes(`branch ${ref}`)) {
+    git(['update-ref', ref, tip, ''], main)
+    return retry('kept the local branch: no proof that no worktree took it during the delete')
+  }
   git(['config', '--remove-section', `branch.${pr.branch}`], main)
   return settled('deleted the local branch')
 }

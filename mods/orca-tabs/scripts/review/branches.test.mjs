@@ -46,7 +46,7 @@ const repository = t => {
 const roleOf = (command, args) => {
   if (command === 'gh') return args[0] === 'api' ? 'head' : 'base'
   if (args.includes('--target-branch')) return 'base'
-  return args[args.indexOf('-R') + 1] === 'acme/app' ? 'head' : 'upstream'
+  return args[args.indexOf('-R') + 1] === 'https://gitlab.com/acme/app' ? 'head' : 'upstream'
 }
 
 const listing = ({ main, open = {}, parent, over = () => undefined }) => async (command, args) => {
@@ -118,7 +118,7 @@ test('commits that are not in the pull request keep the local branch', async t =
 test('a checked out branch is kept and the remote one still goes', async t => {
   const made = repository(t)
   must(['switch', '-q', 'fix'], made.main)
-  assert.equal((await clean(made)).message, 'kept the local branch: it is checked out, deleted the remote branch')
+  assert.equal((await clean(made)).message, 'kept the local branch: a worktree is using it, deleted the remote branch')
   assert.equal(local(made), made.head)
   assert.equal(remote(made), null)
 })
@@ -164,8 +164,9 @@ test('github is asked for the pull requests of this branch, upstream ones includ
   const asked = []
   await clean(made, { over: recording(asked, 'gh') })
   const [fromBranch, ontoBranch] = asked
-  assert.match(fromBranch[3], /associatedPullRequests\(states:OPEN\)\{totalCount\}/)
-  assert.deepEqual(fromBranch.slice(4), ['-f', 'owner=acme', '-f', 'name=app', '-f', 'ref=refs/heads/fix', '--jq', '.data.repository.ref.associatedPullRequests.totalCount'])
+  assert.match(fromBranch[5], /associatedPullRequests\(states:OPEN\)\{totalCount\}/)
+  assert.deepEqual(fromBranch.slice(0, 4), ['api', '--hostname', 'github.com', 'graphql'])
+  assert.deepEqual(fromBranch.slice(6), ['-f', 'owner=acme', '-f', 'name=app', '-f', 'ref=refs/heads/fix', '--jq', '.data.repository.ref.associatedPullRequests.totalCount'])
   assert.deepEqual(ontoBranch, ['pr', 'list', '--repo', 'github.com/acme/app', '--base', 'fix', '--state', 'open', '--json', 'number', '--jq', 'length'])
 })
 
@@ -175,9 +176,9 @@ test('a gitlab fork also asks the project it was forked from', async t => {
   await clean(made, { forge: 'gitlab', parent: 'upstream/app', over: recording(asked, 'glab') })
   assert.deepEqual(asked.map(args => args.slice(0, 5).join(' ')), [
     'api --hostname gitlab.com projects/acme%2Fapp',
-    'mr list -R acme/app --source-branch',
-    'mr list -R acme/app --target-branch',
-    'mr list -R upstream/app --source-branch'
+    'mr list -R https://gitlab.com/acme/app --source-branch',
+    'mr list -R https://gitlab.com/acme/app --target-branch',
+    'mr list -R https://gitlab.com/upstream/app --source-branch'
   ])
   assert.equal(remote(made), null)
 })
@@ -258,6 +259,41 @@ test('a local branch that moves just before the delete is kept', async t => {
   }
   assert.equal((await clean(made, { git: moving })).settled, false)
   assert.equal(local(made), raced)
+})
+
+const held = {
+  bisecting: tree => must(['bisect', 'start'], tree),
+  rebasing: tree => assert.equal(git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], tree), null)
+}
+
+for (const [doing, start] of Object.entries(held)) {
+  test(`a local branch a worktree is ${doing} is kept`, async t => {
+    const made = repository(t)
+    const tree = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', tree, 'fix'], made.main)
+    start(tree)
+    if (doing === 'bisecting') must(['checkout', '-q', '--detach'], tree)
+    assert.ok(!must(['worktree', 'list', '--porcelain'], made.main).includes('branch refs/heads/fix'))
+    assert.match((await clean(made)).message, /^kept the local branch: a worktree is using it/)
+    assert.equal(local(made), made.head)
+  })
+}
+
+test('a local branch checked out just before the delete is put back', async t => {
+  const made = repository(t)
+  const taking = (args, cwd) => {
+    if (args[0] === 'update-ref' && args[1] === '-d') must(['worktree', 'add', '-q', join(made.dir, 'other'), 'fix'], made.main)
+    return git(args, cwd)
+  }
+  assert.equal((await clean(made, { git: taking })).settled, false)
+  assert.equal(local(made), made.head)
+})
+
+test('a tag named like the branch does not move it', async t => {
+  const made = repository(t)
+  must(['tag', 'fix', 'master'], made.main)
+  assert.match((await clean(made)).message, /^deleted the local branch/)
+  assert.equal(local(made), null)
 })
 
 for (const [what, command] of [['the worktrees', 'worktree'], ['the merged commit', 'cat-file']]) {

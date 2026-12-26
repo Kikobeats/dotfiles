@@ -223,11 +223,13 @@ merge it also cleans up:
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;
 - the pull request's branch, whoever created it. The local branch goes when all
-  its commits are in the merged head and no checkout holds it. The remote branch
-  goes when `origin` is the pull request's repository, the branch still points at
+  its commits are in the merged head and no worktree is using it, a rebase or
+  bisect included. The remote branch goes when `origin` is the pull request's repository, the branch still points at
   the merged head, and no open pull request uses it as its head or base,
-  upstream ones included when the repository is a fork. The default branch of
-  `origin` and the branch of a pull request from a fork always stay.
+  upstream ones included when the repository is a fork. That list is read just
+  before the delete, so a pull request opened in between is not seen; GitHub's
+  "Restore branch" brings the branch back. The default branch of `origin` and the
+  branch of a pull request from a fork always stay.
 
 It never forces a worktree removal. A worktree stays when the pull request was
 closed without merging, or when it has uncommitted changes, commits the pull
