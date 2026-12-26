@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isIdleReply, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { isIdleReply, isOnAnotherBranch, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -712,4 +712,29 @@ test('an agent chat in a path that holds :: keeps the worktree', t => {
   symlinkSync(made.tree, odd)
   const listAgents = () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${odd}` }] } })
   assert.match(remove(made, { listAgents }), /: it has an agent chat$/)
+})
+
+test('a reviewer that moved to another branch keeps its tab, and the merge is still cleaned up', async () => {
+  const { outcome, did } = await watch({ movedOn: () => true })
+  assert.deepEqual(did, ['clean'])
+  assert.equal(outcome, 'left the tab open on another branch; cleaned')
+})
+
+test('a started review whose tab moved to another branch keeps that tab once merged', async t => {
+  const { tree, merged, log, seen, finished } = startWatched(t)
+  must(['switch', '-q', '-c', 'follow-up'], tree)
+  writeFileSync(merged, '')
+  await until(finished)
+  assert.match(readFileSync(log, 'utf8'), /left the tab open on another branch; kept .*it is not on the branch of the pull request/)
+  assert.doesNotMatch(seen(), /terminal close/)
+  assert.ok(existsSync(tree))
+})
+
+test('only a different branch name counts as having moved', () => {
+  const on = current => isOnAnotherBranch({ tree: 'tree', pr: { branch: 'Owner/fix' }, git: () => current })
+  assert.equal(on('follow-up'), true)
+  assert.equal(on('owner/fix'), false)
+  assert.equal(on(''), false)
+  assert.equal(on(null), false)
+  assert.equal(isOnAnotherBranch({ tree: 'tree', pr: {}, git: () => 'follow-up' }), false)
 })
