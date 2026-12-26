@@ -740,6 +740,100 @@ test('a branch checked out after the holder check is never moved under that work
   assert.equal(sh(repo, 'rev-parse', 'refs/heads/fix'), before)
 })
 
+const casedRepo = t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-case-')))
+  t.after(() => rmSync(dir, { recursive: true }))
+  const git = (args, cwd) => {
+    const result = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' })
+    return result.status === 0 ? result.stdout.trim() : null
+  }
+  const remote = join(dir, 'origin.git')
+  const repo = join(dir, 'repo')
+  const sh = (cwd, ...args) => {
+    const out = git(args, cwd)
+    assert.notEqual(out, null, args.join(' '))
+    return out
+  }
+  sh(dir, 'init', '-q', '--bare', '-b', 'master', remote)
+  sh(dir, 'init', '-q', '-b', 'master', repo)
+  sh(repo, 'commit', '-q', '--allow-empty', '-m', 'base')
+  const base = sh(repo, 'rev-parse', 'HEAD')
+  sh(repo, 'remote', 'add', 'origin', remote)
+  const tip = sh(repo, 'commit-tree', '-p', base, '-m', 'fix', 'HEAD^{tree}')
+  sh(repo, 'push', '-q', remote, `${base}:refs/heads/master`, `${tip}:refs/heads/Kiko/fix`)
+  return { dir, repo, base, tip, git, sh }
+}
+
+const orcaNamingRules = ({ dir, repo, git, sh }) => args => {
+  const option = name => args[args.indexOf(name) + 1]
+  if (args[1] === 'rm') {
+    sh(repo, 'worktree', 'remove', option('--worktree').slice('path:'.length))
+    return { ok: true }
+  }
+  const [base, wanted] = [option('--base-branch'), option('--branch')]
+  const refs = sh(repo, 'for-each-ref', '--format=%(refname)').split('\n')
+  const isCommit = /^[0-9a-f]{40}$/.test(base)
+  if (!isCommit && !refs.includes(`refs/remotes/${base}`)) {
+    return { ok: false, error: { message: `Base ref "${base}" was not found after fetching.` } }
+  }
+  const head = `refs/heads/${wanted}`
+  const isReused = refs.includes(head)
+  const isTaken = refs.some(ref => ref.toLowerCase() === head.toLowerCase()) ||
+    (base !== `origin/${wanted}` && git(['rev-parse', '-q', '--verify', `refs/remotes/origin/${wanted}`], repo) !== null)
+  const branch = !isReused && isTaken ? `${wanted}-2` : wanted
+  const path = join(dir, option('--name'))
+  sh(repo, 'worktree', 'add', '-q', ...(isReused ? [path, branch] : ['--no-track', '-b', branch, path, base]))
+  return { ok: true, result: { worktree: { path, branch: `refs/heads/${branch}` } } }
+}
+
+const STORED_IN_ANOTHER_CASE = {
+  'a remote folder': ({ repo, base, sh }) => sh(repo, 'update-ref', 'refs/remotes/origin/kiko/old', base),
+  'a remote and a local folder': ({ repo, base, sh }) => {
+    sh(repo, 'update-ref', 'refs/remotes/origin/kiko/old', base)
+    sh(repo, 'update-ref', 'refs/heads/kiko/old', base)
+  },
+  'the local branch, behind,': ({ repo, base, sh }) => sh(repo, 'update-ref', 'refs/heads/kiko/fix', base),
+  'the packed local branch': ({ repo, tip, sh }) => {
+    sh(repo, 'update-ref', 'refs/heads/kiko/fix', tip)
+    sh(repo, 'pack-refs', '--all')
+  }
+}
+
+for (const [stored, arrange] of Object.entries(STORED_IN_ANOTHER_CASE)) {
+  test(`a worktree is created on the branch of the pull request when the repository holds ${stored} in another case`, t => {
+    const cased = casedRepo(t)
+    const { repo, tip, git, sh } = cased
+    arrange(cased)
+    const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: orcaNamingRules(cased) })
+    assert.equal(result.ok, true, result.message)
+    assert.equal(sh(result.path, 'branch', '--show-current'), 'Kiko/fix')
+    assert.equal(sh(result.path, 'rev-parse', 'HEAD'), tip)
+    assert.equal(sh(result.path, 'config', 'branch.Kiko/fix.merge'), 'refs/heads/Kiko/fix')
+    assert.doesNotMatch(sh(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads'), /review-/)
+  })
+}
+
+test('a branch checked out under another case is left alone, and no worktree is created for it', t => {
+  const cased = casedRepo(t)
+  const { dir, repo, base, git, sh } = cased
+  const other = join(dir, 'other')
+  sh(repo, 'worktree', 'add', '-q', '-b', 'kiko/fix', other, base)
+  const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: () => assert.fail('created') })
+  assert.deepEqual(result, { ok: false, message: `Kiko/fix is checked out in ${other} under another case, which can be the same branch on this disk: switch that worktree to another branch` })
+  assert.equal(sh(other, 'rev-parse', 'HEAD'), base)
+})
+
+test('a worktree that cannot be switched to the branch is removed', t => {
+  const cased = casedRepo(t)
+  const { repo, git, sh } = cased
+  STORED_IN_ANOTHER_CASE['the packed local branch'](cased)
+  const refusing = (args, cwd) => (args[0] === 'switch' ? null : git(args, cwd))
+  const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git: refusing, orcaCall: orcaNamingRules(cased) })
+  assert.equal(result.ok, false)
+  assert.match(result.message, /^Orca put the worktree for Kiko\/fix on refs\/heads\/review-27-\S+ instead, it was removed$/)
+  assert.equal(sh(repo, 'worktree', 'list').split('\n').length, 1)
+})
+
 test('the review tab is titled rev: with the repo and number, and only a worktree made for it is renamed too', () => {
   const renamed = []
   const named = []
