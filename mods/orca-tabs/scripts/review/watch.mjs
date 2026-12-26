@@ -2,6 +2,7 @@ import { appendFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import { removeMergedBranches } from './branches.mjs'
 import { isIdleReply, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
 import { claimHasHandle } from './registry.mjs'
@@ -54,7 +55,17 @@ const cleanUp = async pr => {
     list: () => linesOf('loop-review-prune', [...pruneArgs, '--list'], options),
     prune: () => lastLineOf('loop-review-prune', pruneArgs, options)
   })
-  return { settled: removal.settled && cache.settled, message: `${removal.message}; ${cache.message}` }
+  const branches = await removeMergedBranches({
+    main,
+    forge,
+    repo: pullRequestRepo(url),
+    number: pullRequestNumber(url),
+    pr,
+    git: gitOr,
+    list: (command, args) => linesOf(command, args, options)
+  })
+  const outcomes = [removal, cache, branches]
+  return { settled: outcomes.every(outcome => outcome.settled), message: outcomes.map(outcome => outcome.message).join('; ') }
 }
 
 const outcome = await watchReview({

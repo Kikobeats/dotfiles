@@ -213,7 +213,7 @@ const must = (args, cwd) => {
   return out
 }
 
-const checkout = (t, { created = true, ownedBranch = 'fix' } = {}) => {
+const checkout = (t, { created = true } = {}) => {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-finish-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const main = join(dir, 'app')
@@ -225,7 +225,7 @@ const checkout = (t, { created = true, ownedBranch = 'fix' } = {}) => {
   must(['commit', '-q', '-m', 'first'], main)
   must(['worktree', 'add', '-q', '-b', 'fix', tree], main)
   must(['commit', '-q', '--allow-empty', '-m', 'fix'], tree)
-  if (created) markReviewTree({ tree, git, ownedBranch })
+  if (created) markReviewTree({ tree, git })
   return { dir, main, tree, head: must(['rev-parse', 'HEAD'], tree) }
 }
 
@@ -517,8 +517,11 @@ const until = async condition => {
 
 const startWatched = (t, over = {}) => {
   const made = checkout(t)
-  must(['remote', 'add', 'origin', 'https://github.com/acme/app.git'], made.main)
+  must(['remote', 'add', 'origin', 'git@github.com:acme/app.git'], made.main)
   const at = name => join(made.dir, name)
+  must(['init', '-q', '--bare', '-b', 'master', at('acme/app.git')], made.dir)
+  must(['push', '-q', at('acme/app.git'), 'master', 'fix'], made.main)
+  writeFileSync(at('ssh'), `#!/bin/sh\nfor last; do :; done\ncd '${made.dir}' && eval "$last"\n`, { mode: 0o755 })
   const [bin, state, calls, merged, waiting] = ['bin', 'state', 'calls', 'merged', 'waiting'].map(at)
   mkdirSync(bin)
   const cached = at('cache/github.com/acme/app/7')
@@ -527,6 +530,7 @@ const startWatched = (t, over = {}) => {
   const fake = (name, body) => writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
   const pr = pullState => JSON.stringify({ url: URL, state: pullState, headRefName: 'fix', headRefOid: made.head, isCrossRepository: false })
   fake('gh', `[ -e '${at('broken')}' ] && exit 1
+[ "$2" = list ] && { echo '[]'; exit 0; }
 if [ -e '${merged}' ]; then echo '${pr('MERGED')}'; else echo '${pr('OPEN')}'; fi`)
   fake('loop-review-prune', `case "$*" in *--list) exec '${PRUNER}' "$@" ;; esac
 echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
@@ -548,6 +552,8 @@ esac`)
     ORCA_PANE_KEY: 'pane',
     ORCA_TABS_STATE_DIR: state,
     LOOP_REVIEW_CACHE: at('cache'),
+    GIT_SSH_COMMAND: at('ssh'),
+    GIT_SSH_VARIANT: 'simple',
     ORCA_TABS_WATCH: '',
     ORCA_TABS_WATCH_MS: String(DEADLINE_MS),
     ORCA_TABS_WATCH_POLL_MS: String(POLL_MS),
@@ -569,7 +575,8 @@ test('a started review closes its tab and removes its worktree by itself once me
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
   assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
-  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7 and its branch; removed 0/)
+  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7 and its branch; removed 0[^;]*; no local branch, deleted the remote branch/)
+  assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)
 })
 
 test('a merged review that waits on a person keeps its tab', async t => {
@@ -743,10 +750,11 @@ test('the pruner is not run without a listed tree', async t => {
   assert.deepEqual(await prune(made, { list: async () => null, prune: never }), { settled: false, message: 'the loop-review trees could not be listed' })
 })
 
-test('a worktree for a branch that was already here goes, and the branch stays', t => {
-  const made = checkout(t, { ownedBranch: '' })
-  assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
-  assert.equal(hasBranch(made.main), true)
+test('a tsbuildinfo file does not keep a worktree', t => {
+  const made = checkout(t)
+  writeFileSync(join(made.main, '.git', 'info', 'exclude'), '*.tsbuildinfo\n')
+  writeFileSync(join(made.tree, 'tsconfig.tsbuildinfo'), '{}')
+  assert.match(remove(made, { removeTree: () => ({ ok: git(['worktree', 'remove', made.tree], made.main) !== null }) }), /^removed .* and its branch$/)
 })
 
 test('an agent chat recorded under a symlinked path keeps the worktree', t => {
@@ -766,7 +774,3 @@ test('an agent chat in a path that holds :: keeps the worktree', t => {
   assert.match(remove(made, { listAgents }), /: it has an agent chat$/)
 })
 
-test('the branch of another review in a reused worktree stays', t => {
-  const made = checkout(t, { ownedBranch: 'earlier' })
-  assert.equal(remove(made), `removed ${made.tree}, kept its branch fix`)
-})

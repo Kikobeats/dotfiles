@@ -473,14 +473,14 @@ test('a worktree is created from the main tree on the branch, linked to its pull
     remote: 'upstream',
     tree: '/repo/sub',
     git,
-    mark: ({ tree, ownedBranch }) => marked.push([tree, ownedBranch]),
+    mark: ({ tree }) => marked.push(tree),
     orcaCall: args => {
       asked.push(args)
       return { ok: true, result: { worktree } }
     }
   })
   assert.deepEqual(result, { ok: true, path: '/trees/review-2097', created: true })
-  assert.deepEqual(marked, [['/trees/review-2097', 'fix']])
+  assert.deepEqual(marked, ['/trees/review-2097'])
   assert.deepEqual(asked, [createTreeArgs({ repoRoot: '/repo', branch: 'fix', remote: 'upstream', forge: 'gitlab', number: '2097' })])
   assert.deepEqual(calls.slice(-2), [
     ['/trees/review-2097', 'config', 'branch.fix.remote', 'upstream'],
@@ -1308,11 +1308,3 @@ test('an orca call takes the time limit it is given', t => {
   assert.match(orcaOr(['worktree', 'rm'], { timeout: 100 }).error.message, /ETIMEDOUT/)
 })
 
-test('a branch that was already here is not the review\'s to delete', () => {
-  const porcelain = 'worktree /repo\nHEAD a\nbranch refs/heads/master\n'
-  const { git } = fakeGit({ 'worktree list': porcelain, 'rev-parse refs/remotes': 'b', 'rev-parse -q': 'b', 'for-each-ref': 'refs/heads/master\nrefs/heads/fix' })
-  const marked = []
-  const orcaCall = () => ({ ok: true, result: { worktree: { path: '/trees/review-7', branch: 'refs/heads/fix' } } })
-  createTree({ forge: 'github', url: GITHUB, branch: 'fix', tree: '/repo', git, mark: ({ ownedBranch }) => marked.push(ownedBranch), orcaCall })
-  assert.deepEqual(marked, [''])
-})

@@ -220,14 +220,17 @@ that checks once a minute. When the pull request is merged or closed and the
 reviewer has been idle for two checks in a row, it closes the review tab. After a
 merge it also cleans up:
 
-- the worktree the review created (`review-<number>`), and its local branch when
-  the review created that too;
-- the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`.
+- the worktree the review created (`review-<number>`);
+- the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;
+- the branch of a merged pull request. The local branch goes when all its commits
+  are in the merged head and no checkout holds it. The remote branch goes when it
+  still points at the merged head and no open pull request uses it as its head or
+  base. The default branch and a fork's branch always stay.
 
-It never forces a removal. A worktree stays when the pull request was closed
+It never forces a worktree removal. A worktree stays when the pull request was closed
 without merging, or when it has uncommitted changes, commits the pull request
 lacks, another branch checked out, an ignored file that is not build output (an
-`.env`, for example), an agent chat, or a program running in it or holding one
+`.env`, for example; `*.tsbuildinfo` counts as build output), an agent chat, or a program running in it or holding one
 of its files open. The same file and program checks keep the `loop-review`
 tree, and `loop-review-prune` then applies its own rule for commits. The watcher
 retries while something is running or the pruner could not finish, 10 checks in
