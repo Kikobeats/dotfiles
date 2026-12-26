@@ -219,7 +219,8 @@ A started review leaves a small background process, `scripts/review/watch.mjs`,
 that checks once a minute. When the pull request is merged or closed and the
 reviewer has been idle for two checks in a row, it closes the review tab. A tab
 whose worktree has moved to another branch is doing follow-up work and stays
-open. After a merge it also cleans up:
+open; a fork's pull request has no branch to compare with, so its tab closes.
+After a merge the process also cleans up:
 
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;

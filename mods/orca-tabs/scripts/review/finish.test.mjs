@@ -733,6 +733,7 @@ test('a started review whose tab moved to another branch keeps that tab once mer
 test('only a different branch name counts as having moved', () => {
   const on = current => isOnAnotherBranch({ tree: 'tree', pr: { branch: 'Owner/fix' }, git: () => current })
   assert.equal(on('follow-up'), true)
+  assert.equal(on('Owner/fix'), false)
   assert.equal(on('owner/fix'), false)
   assert.equal(on(''), false)
   assert.equal(on(null), false)
