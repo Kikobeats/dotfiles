@@ -48,8 +48,11 @@ const removeTree = reviewTreeRemoval({
 
 const ownsClaim = () => claimHasHandle(claim.path, { token: claim.token, handle })
 
+const log = line => appendFileSync(join(stateDir, 'finished.log'), `${new Date().toISOString()} ${url} ${handle}: ${line}\n`)
+
 const removeBranches = mergedBranchRemoval({
   owns: ownsClaim,
+  record: log,
   main,
   forge,
   repo: pullRequestRepo(url),
@@ -83,4 +86,4 @@ const outcome = await watchReview({
   cleanUp
 })
 
-if (outcome) appendFileSync(join(stateDir, 'finished.log'), `${new Date().toISOString()} ${url} ${handle}: ${outcome}\n`)
+if (outcome) log(outcome)

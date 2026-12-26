@@ -42,7 +42,7 @@ const openUsersOf = async spec => {
 const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain'], main)?.split('\n').includes(`branch ${ref}`)
 
 const localBranchOutcome = spec => {
-  const { main, forge, number, pr, ref, git, owns } = spec
+  const { main, forge, number, pr, ref, git, owns, record } = spec
   const listed = git(['for-each-ref', '--format=%(refname)', ref], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   if (!listed.split('\n').includes(ref)) return gone('no local branch')
@@ -52,7 +52,11 @@ const localBranchOutcome = spec => {
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   if (!owns()) return disowned('local')
   const deleted = git(['branch', '-D', pr.branch], main)
-  if (deleted !== null) return gone(deleted.replace(/\.$/, ''))
+  if (deleted !== null) {
+    const line = deleted.replace(/\.$/, '')
+    record(line)
+    return gone(line)
+  }
   return checkedOut(spec) ? settled('kept the local branch: a worktree is using it') : retry('kept the local branch: git would not delete it')
 }
 

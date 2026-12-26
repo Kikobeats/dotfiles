@@ -65,6 +65,7 @@ const removal = (made, { open, parent, over, ...spec } = {}) => {
     number: '7',
     git,
     owns: () => true,
+    record: () => {},
     list: listing({ main: made.main, open, parent, over }),
     ...spec
   })
@@ -366,6 +367,16 @@ test('the log names the tip git deleted, even one that moved after the compariso
   const made = repository(t)
   const { message } = await clean(made, { git: movingBefore(made, 'branch') })
   assert.ok(message.startsWith(`Deleted branch fix (was ${must(['rev-parse', '--short', made.later], made.main)})`), message)
+})
+
+test('the deleted tip is recorded at once, even when the claim is lost before the remote branch', async t => {
+  const made = repository(t)
+  const recorded = []
+  const held = [true, false]
+  const outcome = await clean(made, { owns: () => held.shift(), record: line => recorded.push(line) })
+  assert.equal(outcome.settled, false)
+  assert.deepEqual(recorded, [`Deleted branch fix (was ${must(['rev-parse', '--short', made.head], made.main)})`])
+  assert.equal(remote(made), made.head)
 })
 
 test('a branch that is a symbolic ref loses the link and keeps its target', async t => {

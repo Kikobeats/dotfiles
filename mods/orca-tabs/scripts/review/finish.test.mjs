@@ -499,24 +499,27 @@ esac`)
   assert.equal(started.status, 0, started.stdout + started.stderr)
   const seen = () => readFileSync(calls, 'utf8')
   const times = text => seen().split(text).length - 1
-  return { ...made, cached, state, log: join(state, 'finished.log'), takeover: at('takeover'), broken: at('broken'), merged, waiting, seen, times }
+  const log = join(state, 'finished.log')
+  const finished = () => existsSync(log) && readFileSync(log, 'utf8').includes('; ')
+  return { ...made, cached, state, log, finished, takeover: at('takeover'), broken: at('broken'), merged, waiting, seen, times }
 }
 
 test('a started review closes its tab and removes its worktree by itself once merged', async t => {
-  const { tree, main, log, merged, seen, times } = startWatched(t)
+  const { tree, main, log, merged, seen, times, finished } = startWatched(t)
   await until(() => times('--for tui-idle') > 2)
   assert.doesNotMatch(seen(), /terminal close|worktree rm/)
   writeFileSync(merged, '')
-  await until(() => existsSync(log))
+  await until(finished)
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
   assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
+  assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: Deleted branch fix \(was [0-9a-f]+\)\n/)
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; Deleted branch fix \(was [0-9a-f]+\), deleted the remote branch/)
   assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)
 })
 
 test('a merged review that waits on a person keeps its tab', async t => {
-  const { waiting, merged, log, seen, times } = startWatched(t)
+  const { waiting, merged, log, seen, times, finished } = startWatched(t)
   writeFileSync(waiting, '')
   await until(() => times('--for tui-idle') > 2)
   writeFileSync(merged, '')
@@ -524,7 +527,7 @@ test('a merged review that waits on a person keeps its tab', async t => {
   await until(() => times('--for tui-idle') > before + 3)
   assert.doesNotMatch(seen(), /terminal close/)
   rmSync(waiting)
-  await until(() => existsSync(log))
+  await until(finished)
 })
 
 test('a watcher stops when another review takes the claim', async t => {
@@ -543,7 +546,7 @@ test('a watcher stops when another review takes the claim', async t => {
 })
 
 test('a review that takes the claim during the cleanup keeps both branches', async t => {
-  const { dir, main, takeover, merged, log, seen } = startWatched(t)
+  const { dir, main, takeover, merged, log, seen, finished } = startWatched(t)
   writeFileSync(takeover, '')
   writeFileSync(merged, '')
   await until(() => seen().includes('prune --pr'))
@@ -554,22 +557,22 @@ test('a review that takes the claim during the cleanup keeps both branches', asy
 })
 
 test('a pull request that cannot be read does not end the watcher', async t => {
-  const { broken, merged, log, seen, times } = startWatched(t)
+  const { broken, merged, log, seen, times, finished } = startWatched(t)
   await until(() => times('--for tui-idle') > 1)
   writeFileSync(broken, '')
   const before = times('--for tui-idle')
   await until(() => times('--for tui-idle') > before + 3)
   writeFileSync(merged, '')
   rmSync(broken)
-  await until(() => existsSync(log))
+  await until(finished)
   assert.match(seen(), /worktree rm/)
 })
 
 test('a worktree removed by hand is reported as gone', async t => {
-  const { tree, main, merged, log, seen } = startWatched(t)
+  const { tree, main, merged, log, seen, finished } = startWatched(t)
   must(['worktree', 'remove', tree], main)
   writeFileSync(merged, '')
-  await until(() => existsSync(log))
+  await until(finished)
   assert.match(readFileSync(log, 'utf8'), /review-7 was already gone; removed 0/)
   assert.doesNotMatch(seen(), /worktree rm/)
 })
@@ -581,7 +584,7 @@ test('a review started with the watch off is not watched', async t => {
 })
 
 test('a program running in the worktree holds the removal until it ends', async t => {
-  const { tree, merged, log, seen, times } = startWatched(t)
+  const { tree, merged, log, seen, times, finished } = startWatched(t)
   const program = spawn('sleep', ['30'], { cwd: tree, stdio: 'ignore' })
   t.after(() => program.kill())
   writeFileSync(merged, '')
@@ -589,7 +592,7 @@ test('a program running in the worktree holds the removal until it ends', async 
   assert.doesNotMatch(seen(), /worktree rm/)
   assert.equal(existsSync(tree), true)
   program.kill()
-  await until(() => existsSync(log))
+  await until(finished)
   assert.equal(existsSync(tree), false)
 })
 
@@ -607,7 +610,7 @@ for (const [who, command, args] of [
   ['a shell running a script', 'sh', () => ['-c', 'sleep 30; true']]
 ]) {
   test(`${who} holds the removal until it ends`, async t => {
-    const { tree, dir, merged, log, seen, times } = startWatched(t)
+    const { tree, dir, merged, log, seen, times, finished } = startWatched(t)
     const program = spawn(command, args(tree), { cwd: command === 'sh' ? tree : dir, stdio: 'ignore', detached: true })
     const stop = () => {
       try {
@@ -619,13 +622,13 @@ for (const [who, command, args] of [
     await until(() => times('prune --pr') > 0)
     assert.doesNotMatch(seen(), /worktree rm/)
     stop()
-    await until(() => existsSync(log))
+    await until(finished)
     assert.equal(existsSync(tree), false)
   })
 }
 
 test('a program running in the loop-review tree holds the prune until it ends', async t => {
-  const { cached, merged, log, seen, times } = startWatched(t)
+  const { cached, merged, log, seen, times, finished } = startWatched(t)
   const program = spawn('sleep', ['30'], { cwd: cached, stdio: 'ignore' })
   t.after(() => program.kill())
   writeFileSync(merged, '')
@@ -634,7 +637,7 @@ test('a program running in the loop-review tree holds the prune until it ends', 
   assert.doesNotMatch(seen(), /prune --pr/)
   assert.equal(existsSync(log), false)
   program.kill()
-  await until(() => existsSync(log))
+  await until(finished)
   assert.match(seen(), /prune --pr/)
 })
 
