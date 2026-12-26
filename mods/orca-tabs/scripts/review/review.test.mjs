@@ -854,6 +854,28 @@ test('unpushed commits on a branch stored in another case stop the review and st
   assert.equal(sh(repo, 'rev-parse', 'kiko/fix'), unpushed)
 })
 
+const IN_PROGRESS = {
+  'a rebase': ({ other, sh }) => sh(other, 'rebase', '-q', '--exec', 'false', 'HEAD~1'),
+  'a bisect': ({ other, sh }) => sh(other, 'bisect', 'start')
+}
+
+for (const [state, begin] of Object.entries(IN_PROGRESS)) {
+  test(`a worktree in the middle of ${state} on the branch under another case is left alone`, t => {
+    const cased = casedRepo(t)
+    const { dir, repo, tip, git, sh } = cased
+    sh(repo, 'update-ref', 'refs/heads/kiko/fix', tip)
+    sh(repo, 'pack-refs', '--all')
+    const other = join(dir, 'other')
+    sh(repo, 'worktree', 'add', '-q', '--detach', other, tip)
+    sh(other, 'symbolic-ref', 'HEAD', 'refs/heads/kiko/fix')
+    spawnSync('git', ['-C', other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'rebase', '--abort'])
+    begin({ other, sh: (cwd, ...args) => spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]) })
+    const result = syncBranch({ branch: 'Kiko/fix', tree: repo, git })
+    assert.equal(result.ok, false)
+    assert.match(result.message, new RegExp(`^Kiko/fix is checked out in ${other} under another case`))
+  })
+}
+
 test('on a disk that does not ignore case, a branch spelled another way is another branch', t => {
   const cased = casedRepo(t)
   const { dir, repo, base, tip, git, sh } = cased

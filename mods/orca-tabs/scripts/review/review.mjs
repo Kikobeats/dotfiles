@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, isSameInAnyCase, launchArgs, launchedHandle, listTabsArgs, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, sameRefOn, showTabArgs } from './lib.mjs'
-import { markReviewTree } from './finish.mjs'
+import { markReviewTree, treeUsing } from './finish.mjs'
 import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
@@ -258,12 +258,10 @@ const worktreeBlocks = porcelain =>
     .filter(Boolean)
     .map(block => block.split('\n'))
 
-const treeWith = (porcelain, isHolding) =>
+export const holderOf = (porcelain, branch) =>
   worktreeBlocks(porcelain)
-    .find(lines => lines.some(isHolding))?.[0]
+    .find(lines => lines.includes(`branch refs/heads/${branch}`))?.[0]
     ?.replace(/^worktree /, '') ?? null
-
-export const holderOf = (porcelain, branch) => treeWith(porcelain, line => line === `branch refs/heads/${branch}`)
 
 export const mainTreeOf = porcelain => worktreeBlocks(porcelain)[0]?.[0]?.replace(/^worktree /, '') ?? null
 
@@ -275,7 +273,7 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   const holder = holderOf(listed, branch)
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
   const isSameRef = sameRefOn({ tree, git })
-  const namesake = treeWith(listed, line => isSameRef(line, `branch refs/heads/${branch}`))
+  const namesake = treeUsing({ porcelain: listed, tree, ref: `refs/heads/${branch}`, isSameRef, git })
   if (namesake) return { ok: false, message: `${branch} is checked out in ${namesake} under another case, which can be the same branch on this disk: switch that worktree to another branch` }
   const tracking = `refs/remotes/${remote}/${branch}`
   const fetched = git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree)

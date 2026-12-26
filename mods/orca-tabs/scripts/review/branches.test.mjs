@@ -344,6 +344,41 @@ for (const spelling of ['fix', 'FIX']) {
   })
 }
 
+const conflictingApply = (made, other) => {
+  writeFileSync(join(other, 'file'), 'theirs\n')
+  must(['add', 'file'], other)
+  must(['commit', '-q', '-m', 'theirs'], other)
+  const theirs = must(['rev-parse', 'HEAD'], other)
+  must(['reset', '-q', '--hard', 'HEAD~1'], other)
+  writeFileSync(join(other, 'file'), 'ours\n')
+  must(['add', 'file'], other)
+  must(['commit', '-q', '-m', 'ours'], other)
+  const ours = must(['rev-parse', 'HEAD'], other)
+  git(['rebase', '--apply', theirs], other)
+  must(['cat-file', '-e', ours], other)
+}
+
+const IN_PROGRESS = {
+  'a merge rebase': (made, other) => git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], other),
+  'an apply rebase': conflictingApply,
+  'a bisect': (made, other) => must(['bisect', 'start'], other)
+}
+
+for (const [state, begin] of Object.entries(IN_PROGRESS)) {
+  test(`a branch stored as FIX stays while a worktree is in the middle of ${state} on fix`, async t => {
+    const made = repository(t)
+    storedAs(made, 'FIX')
+    const other = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', '--detach', other, made.head], made.main)
+    must(['symbolic-ref', 'HEAD', 'refs/heads/fix'], other)
+    begin(made, other)
+    const stored = must(['rev-parse', 'refs/heads/FIX'], made.main)
+    const outcome = await clean(made, { pr: { head: stored } })
+    assert.match(outcome.message, /^kept the local branch: a worktree is using it/)
+    assert.deepEqual(branchNames(made), ['FIX', 'master'])
+  })
+}
+
 test('commits the pull request does not have keep a branch stored in another case', async t => {
   const made = repository(t)
   storedAs(made, 'FIX', must(['commit-tree', '-p', made.head, '-m', 'mine', 'HEAD^{tree}'], made.main))
