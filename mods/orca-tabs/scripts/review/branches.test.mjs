@@ -379,6 +379,17 @@ test('the deleted tip is recorded at once, even when the claim is lost before th
   assert.equal(remote(made), made.head)
 })
 
+test('a tip that cannot be logged stays in the outcome, on later passes too', async t => {
+  const made = repository(t)
+  const record = () => {
+    throw new Error('disk full')
+  }
+  const remove = removal(made, { record })
+  const first = await remove()
+  assert.match(first.message, /^Deleted branch fix \(was [0-9a-f]+\) \(not logged: disk full\), /)
+  assert.deepEqual(await remove(), first)
+})
+
 test('a branch that is a symbolic ref loses the link and keeps its target', async t => {
   const made = repository(t)
   must(['branch', 'target', made.head], made.main)
