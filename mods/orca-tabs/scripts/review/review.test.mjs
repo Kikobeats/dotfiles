@@ -682,6 +682,7 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
   assert.match(calls, /orca worktree create --repo path:\S+\/repo --name review-27 --no-parent --base-branch origin\/fix --branch fix --pr 27 --setup skip --json\n/)
   assert.match(calls, new RegExp(`orca agent launch --agent claude --worktree path:${made} `))
   assert.match(calls, /orca terminal rename --terminal term_1 --title rev: dotfiles#27 --json\n/)
+  assert.equal(calls.split(`orca terminal list --worktree path:${made} --json\n`).length - 1, 2, calls)
   assert.match(calls, /orca terminal close --terminal term_shell --json\n/)
   assert.ok(calls.indexOf('orca terminal close') > calls.indexOf('orca agent launch'), calls)
   assert.match(calls, new RegExp(`orca worktree set --worktree path:${made} --display-name rev: dotfiles#27 --json\n`))
@@ -797,13 +798,15 @@ for (const [agent, orcaAgent, flags] of [
   assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_1'), 'utf8'), CALLER_TAB)
 })
 
+const listed = (...terminals) => ({ ok: true, result: { terminals } })
+
 const createdReview = (over = {}) => {
   const closed = []
   const result = review({
     currentBranch: 'master',
     pull: () => ({ url: GITHUB, open: true, branch: 'fix' }),
     create: () => ({ ok: true, path: '/trees/review-27', created: true }),
-    tabsIn: () => [{ handle: 'term_shell', lastOutputAt: null }],
+    tabsIn: () => listed({ handle: 'term_shell', lastOutputAt: null }),
     now: () => 1_000,
     closeTab: ({ handle }) => (closed.push(handle), { ok: true }),
     ...over
@@ -816,7 +819,7 @@ const tabsOverTime = (...listings) => () => (listings.length > 1 ? listings.shif
 test('the empty shell of a worktree made for the review is closed, and its reviewer is not', () => {
   const shell = { handle: 'term_shell', lastOutputAt: null }
   const { result, closed } = createdReview({
-    tabsIn: tabsOverTime([shell], [{ ...shell, lastOutputAt: 1_600 }, { handle: 'term_1', lastOutputAt: 1_700 }])
+    tabsIn: tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt: 1_600 }, { handle: 'term_1', lastOutputAt: 1_700 }))
   })
   assert.equal(result.ok, true)
   assert.deepEqual(closed, ['term_shell'])
@@ -824,9 +827,23 @@ test('the empty shell of a worktree made for the review is closed, and its revie
 
 test('a shell that printed after it started, or that opened later, is kept', () => {
   const shell = { handle: 'term_shell', lastOutputAt: null }
-  assert.deepEqual(createdReview({ tabsIn: tabsOverTime([shell], [{ ...shell, lastOutputAt: 60_000 }]) }).closed, [])
-  assert.deepEqual(createdReview({ tabsIn: tabsOverTime([], [shell]) }).closed, [])
-  assert.deepEqual(createdReview({ tabsIn: tabsOverTime([shell], []) }).closed, [])
+  const printedAt = lastOutputAt => createdReview({ tabsIn: tabsOverTime(listed(shell), listed({ ...shell, lastOutputAt })) }).closed
+  assert.deepEqual(printedAt(6_000), ['term_shell'])
+  assert.deepEqual(printedAt(6_001), [])
+  assert.deepEqual(printedAt(undefined), [])
+  assert.deepEqual(createdReview({ tabsIn: tabsOverTime(listed(), listed(shell)) }).closed, [])
+  assert.deepEqual(createdReview({ tabsIn: tabsOverTime(listed(shell), listed()) }).closed, [])
+})
+
+test('tabs that cannot be listed leave the shell open, the review started, and say so', () => {
+  const shells = listed({ handle: 'term_shell', lastOutputAt: null })
+  const unreachable = { ok: false, error: { message: 'unreachable' } }
+  for (const listings of [[unreachable, shells], [shells, unreachable]]) {
+    const { result, closed } = createdReview({ tabsIn: tabsOverTime(...listings) })
+    assert.equal(result.ok, true)
+    assert.match(result.message, / Its empty shell tab stayed open: unreachable\.$/)
+    assert.deepEqual(closed, [])
+  }
 })
 
 test('no shell is closed in a worktree the review did not make', () => {

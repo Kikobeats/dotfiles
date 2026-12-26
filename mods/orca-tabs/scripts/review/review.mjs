@@ -133,7 +133,7 @@ const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldB
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), watch = () => {}, prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), tabsIn = () => [], now = Date.now, pause = pauseBetweenRecords }) => {
+export const startReview = ({ agent, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), watch = () => {}, prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), tabsIn = () => ({ ok: true }), now = Date.now, pause = pauseBetweenRecords }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -157,7 +157,7 @@ export const startReview = ({ agent, exists = () => true, target = null, tree, c
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
-  const spare = picked.created ? { handles: tabsIn(reviewTree).map(tab => tab.handle), startedBy: now() + SHELL_START_MS } : null
+  const spare = picked.created ? { before: tabsIn(reviewTree), startedBy: now() + SHELL_START_MS } : null
   if (!exists(reviewTree)) return { ok: false, message: `${reviewTree} no longer exists: run git worktree prune in its repository` }
   const known = worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
@@ -214,16 +214,19 @@ export const startReview = ({ agent, exists = () => true, target = null, tree, c
     }
   }
   if (recorded) watch({ url, handle, tree: reviewTree, claim: claimed })
-  const unclosed = recorded && spare ? closeSpareShells({ ...spare, tabs: tabsIn(reviewTree), closeTab }) : ''
+  const unclosed = recorded && spare ? closeSpareShells({ ...spare, after: tabsIn(reviewTree), closeTab }) : ''
   const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
   return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}${unclosed}` }
 }
 
-const closeSpareShells = ({ handles, startedBy, tabs, closeTab }) => {
-  const failures = tabs
+const terminalsOf = reply => reply.result?.terminals ?? []
+
+const closeSpareShells = ({ before, after, startedBy, closeTab }) => {
+  const handles = terminalsOf(before).map(tab => tab.handle)
+  const closes = terminalsOf(after)
     .filter(({ handle, lastOutputAt }) => handles.includes(handle) && lastOutputAt <= startedBy)
     .map(({ handle }) => closeTab({ handle }))
-    .filter(reply => !reply.ok)
+  const failures = [before, after, ...closes].filter(reply => !reply.ok)
   return failures.length ? ` Its empty shell tab stayed open: ${failures.map(reply => oneLine(String(orcaReason(reply)))).join('; ')}.` : ''
 }
 
@@ -331,11 +334,6 @@ const STATE_DIR = process.env.ORCA_TABS_STATE_DIR || join(homedir(), '.cache', '
 
 export const isTerminalAlive = reply => Boolean(reply.ok && reply.result?.terminal?.connected && !reply.result.terminal.orphaned)
 
-const tabsIn = tree => {
-  const reply = orcaOr(listTabsArgs({ tree }))
-  return reply.ok ? (reply.result?.terminals ?? []) : []
-}
-
 const trustFolder = spec => {
   const args = folderTrustArgs(spec)
   if (!args) return null
@@ -412,7 +410,7 @@ export const main = agent => {
     release: releaseClaim,
     renameTab: spec => orcaOr(renameTabArgs(spec)),
     closeTab: spec => orcaOr(closeTabArgs(spec)),
-    tabsIn,
+    tabsIn: tree => orcaOr(listTabsArgs({ tree })),
     nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))
   })
   if (!result.ok) fail(result.message)
