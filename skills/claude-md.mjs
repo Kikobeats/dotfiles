@@ -15,7 +15,7 @@ const UPSTREAM =
 
 const HOME = os.homedir()
 const SOURCE_DIR = join(HOME, '.config', 'claude-md')
-const SOURCE_BASE = join(SOURCE_DIR, 'CLAUDE.md')
+export const SOURCE_BASE = join(SOURCE_DIR, 'CLAUDE.md')
 const SOURCE_AGENTS = join(SOURCE_DIR, 'AGENTS.md')
 const RULES_DIR = join(SOURCE_DIR, 'rules')
 const GEMINI_DIR = join(SOURCE_DIR, 'gemini')
@@ -29,7 +29,7 @@ const HUMAN_MERGES = 'A human merges it; you do not, unless Julien says so.'
 const CLAUDE_MERGES = 'Then review, watch and merge it as autonomy.md says.'
 
 /** Local rule files in this package → ~/.claude/rules/<name> (+ inlined into AGENTS.md) */
-const RULES = [
+export const RULES = [
   'autonomy.md',
   'branching.md',
   'clean-code.md',
@@ -126,6 +126,8 @@ export const splitForGemini = markdown => {
   return GEMINI_FILES.map((_, i) => parts[i] ?? '')
 }
 
+export const inlineRules = (base, rules) => [base, ...rules].join('\n')
+
 const letClaudeMerge = markdown => {
   if (!markdown.includes(HUMAN_MERGES)) {
     throw new Error(`Upstream CLAUDE.md no longer says "${HUMAN_MERGES}"`)
@@ -189,7 +191,7 @@ export const installClaudeMd = async ({ task: nest } = {}) => {
   })
 
   const base = renderBase(upstream)
-  const agents = [base, ...rules].join('\n')
+  const agents = inlineRules(base, rules)
   const geminiParts = splitForGemini(agents)
 
   await step(`Write ${homePath(SOURCE_DIR)}`, async ({ setOutput }) => {

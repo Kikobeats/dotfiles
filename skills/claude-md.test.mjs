@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { dropSection, LINKS, renderBase, splitForGemini, staleRules } from './claude-md.mjs'
+import { dropSection, inlineRules, LINKS, renderBase, RULES, SOURCE_BASE, splitForGemini, staleRules } from './claude-md.mjs'
 
 test('every rule file shipped in this package is listed, so install links it instead of pruning it', () => {
   const shipped = readdirSync(join(import.meta.dirname, 'rules')).filter(name => name.endsWith('.md'))
@@ -183,3 +183,12 @@ for (const [what, pattern] of PENDING_REQUIRES) {
 for (const [what, pattern] of PENDING_FORBIDS) {
   test(`pending.md shows no ${what}`, () => assert.doesNotMatch(pendingRule, pattern))
 }
+
+test('the inlined rules are the base followed by every rule, one per line break', () => {
+  assert.equal(inlineRules('base', ['one', 'two']), 'base\none\ntwo')
+})
+
+test('the rules still fit the two agy files beside the installed base', { skip: !existsSync(SOURCE_BASE) }, () => {
+  const rules = RULES.map(name => readFileSync(join(import.meta.dirname, 'rules', name), 'utf8'))
+  assert.doesNotThrow(() => splitForGemini(inlineRules(readFileSync(SOURCE_BASE, 'utf8'), rules)))
+})
