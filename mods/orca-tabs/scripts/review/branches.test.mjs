@@ -361,7 +361,11 @@ const conflictingApply = (made, other) => {
 const IN_PROGRESS = {
   'a merge rebase': (made, other) => git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], other),
   'an apply rebase': conflictingApply,
-  'a bisect': (made, other) => must(['bisect', 'start'], other)
+  'a bisect': (made, other) => {
+    for (const message of ['second', 'third', 'fourth']) must(['commit', '-q', '--allow-empty', '-m', message], other)
+    must(['bisect', 'start', 'HEAD', 'HEAD~3'], other)
+    assert.equal(must(['branch', '--show-current'], other), '')
+  }
 }
 
 for (const [state, begin] of Object.entries(IN_PROGRESS)) {
