@@ -761,7 +761,9 @@ test('a started review whose worktree moved to another branch keeps its tab once
   await until(finished)
   assert.match(readFileSync(log, 'utf8'), /left the tab open on another branch; kept .*it is not on the branch of the pull request/)
   assert.doesNotMatch(seen(), /terminal close/)
-  assert.deepEqual(readdirSync(join(state, 'reviews')).filter(name => name.endsWith('.json')), [])
+  const [left, ...others] = readdirSync(join(state, 'reviews')).filter(name => name.endsWith('.json'))
+  assert.match(left, /^[0-9a-f]{64}\.term_1\.json$/)
+  assert.deepEqual(others, [])
   assert.ok(existsSync(tree))
 })
 

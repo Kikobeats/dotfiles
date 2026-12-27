@@ -447,3 +447,12 @@ test('the claims that can hold a workspace are the recorded and the still starti
   const held = recordedOrStartingClaims(dir, now).map(claim => claim.handle ?? claim.token)
   assert.deepEqual(held.sort(), ['starting', 'term_1'])
 })
+
+test('a tab left open stops counting as a review but still holds its workspace', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_1' })
+  assert.equal(releaseTab({ ...first, handle: 'term_1' }), true)
+  assert.deepEqual(recordedOrStartingClaims(dir).map(claim => claim.handle), ['term_1'])
+  assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, true)
+})

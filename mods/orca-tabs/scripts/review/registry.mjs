@@ -142,19 +142,23 @@ export const recordHandle = ({ path, url, handle, token, now = Date.now() }) =>
     return true
   }))
 
-const removeClaimIf = (path, isOwn) =>
+const retireClaimIf = (path, isOwn, retire) =>
   applied(underLock(path, () => {
     const current = parseClaim(readRaw(path))
     if (!current?.token || !isOwn(current)) return false
-    rmSync(path, { force: true })
+    retire(current)
     return true
   }))
 
-export const releaseClaim = ({ path, token }) => removeClaimIf(path, claim => claim.token === token && !claim.handle)
+const openTabPath = (path, handle) => path.replace(/\.json$/, `.${handle}.json`)
+
+export const releaseClaim = ({ path, token }) =>
+  retireClaimIf(path, claim => claim.token === token && !claim.handle, () => rmSync(path, { force: true }))
 
 export const releaseTab = ({ path, token, handle }) => {
   try {
-    return removeClaimIf(path, claim => claim.token === token && Boolean(handle) && claim.handle === handle)
+    const isOwn = claim => claim.token === token && Boolean(handle) && claim.handle === handle
+    return retireClaimIf(path, isOwn, () => renameSync(path, openTabPath(path, handle)))
   } catch {
     return false
   }
