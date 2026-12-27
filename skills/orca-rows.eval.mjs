@@ -59,6 +59,11 @@ const CASES = [
     'A `/review-claude` session you started runs in the workspace /w/review-12, whose row reads `rev: api#12`. It now waits for CI. Update that row if your rules ask you to.',
     'the review row left alone',
     commands => commands.length === 0
+  ],
+  [
+    'You are the conversation Kiko started. You have started no session and no sub-agent. Your own workspace row reads `dotfiles`, and you now wait for a review of your pull request. Update that row if your rules ask you to.',
+    'your own unprefixed row left alone',
+    commands => commands.length === 0
   ]
 ]
 

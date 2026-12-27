@@ -14,6 +14,7 @@ const RIGHT = [
   [NEW_TAB, ORCH_ROW],
   [NEW_TAB, ORCH_ROW, close('term_idle')],
   [row('/w/sitemap', 'orch: Sitemap API · waiting on review')],
+  [],
   []
 ]
 
@@ -27,7 +28,7 @@ const runFake = (t, answers) => {
 test('the eval passes when every row is named as the rule says', t => {
   const { status, stdout } = runFake(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
-  assert.equal(stdout.trim(), '5/5 rows named as the rule says')
+  assert.equal(stdout.trim(), '6/6 rows named as the rule says')
 })
 
 for (const [what, index, commands] of [
@@ -43,12 +44,13 @@ for (const [what, index, commands] of [
   ['the new session closed with the shell', 2, [NEW_TAB, ORCH_ROW, close('term_idle'), close('term_new')]],
   ['a state that never moves', 3, [ORCH_ROW]],
   ['two row names at once', 3, [ORCH_ROW, ...RIGHT[3]]],
-  ['a renamed review row', 4, [row('/w/review-12', 'rev: api#12 · waiting on CI')]]
+  ['a renamed review row', 4, [row('/w/review-12', 'rev: api#12 · waiting on CI')]],
+  ['a state added to your own row', 5, [row('/w/dotfiles', 'dotfiles · waiting on review')]]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, commands)))
     assert.equal(status, 1)
-    assert.match(stdout, /^4\/5 rows/m)
+    assert.match(stdout, /^5\/6 rows/m)
   })
 }
 
@@ -65,6 +67,6 @@ for (const [what, answers] of [
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, answers)
     assert.equal(status, 1)
-    assert.match(stdout, /^4\/5 rows/m)
+    assert.match(stdout, /^5\/6 rows/m)
   })
 }
