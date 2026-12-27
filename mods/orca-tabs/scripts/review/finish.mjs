@@ -6,6 +6,7 @@ import { orcaReason } from './lib.mjs'
 
 const IDLE_CHECKS_TO_CLOSE = 2
 const CLEANUP_TRIES = 10
+const RELEASE_TRIES = 5
 const MARKER = 'orca-tabs-review'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
@@ -76,13 +77,14 @@ export const isOnAnotherBranch = ({ tree, pr, git }) => {
   return Boolean(current && pr.branch && current.toLowerCase() !== pr.branch.toLowerCase())
 }
 
-export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, releaseTab = () => {}, cleanUp }) => {
+export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, releaseTab = () => true, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
   let tabOutcome = 'the tab was already closed'
   const readTab = () => (tabOutcome === LEFT_OPEN ? 'left' : tabState())
-  const finish = outcome => {
-    if (tabOutcome === LEFT_OPEN) releaseTab()
+  const finish = async outcome => {
+    if (tabOutcome !== LEFT_OPEN) return outcome
+    for (let attempt = 1; !releaseTab() && attempt < RELEASE_TRIES; attempt++) await pause()
     return outcome
   }
   for (let check = 0; check < checks; check++) {

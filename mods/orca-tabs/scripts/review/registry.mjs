@@ -146,7 +146,13 @@ const removeClaimIf = (path, isOwn) =>
 
 export const releaseClaim = ({ path, token }) => removeClaimIf(path, claim => claim.token === token && !claim.handle)
 
-export const releaseTab = ({ path, token, handle }) => removeClaimIf(path, claim => claim.token === token && Boolean(handle) && claim.handle === handle)
+export const releaseTab = ({ path, token, handle }) => {
+  try {
+    return removeClaimIf(path, claim => claim.token === token && Boolean(handle) && claim.handle === handle)
+  } catch {
+    return false
+  }
+}
 
 export const claimHasHandle = (path, { token, handle }) => {
   if (!token || !handle) return false

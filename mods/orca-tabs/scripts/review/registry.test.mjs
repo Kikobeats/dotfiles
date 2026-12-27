@@ -247,6 +247,7 @@ test('releaseTab drops only the claim of that review and tab', t => {
   const first = claimReview({ dir, url: URL, isAlive: () => true })
   assert.equal(releaseTab({ ...first, handle: 'term_a' }), false)
   assert.equal(releaseTab({ path: first.path, token: first.token }), false)
+  assert.equal(releaseTab({ path: join(dir, 'gone', 'claim.json'), token: first.token, handle: 'term_a' }), false)
   recordHandle({ ...first, url: URL, handle: 'term_a' })
   assert.equal(releaseTab({ ...first, handle: 'term_b' }), false)
   assert.equal(releaseTab({ ...first, token: 'other', handle: 'term_a' }), false)

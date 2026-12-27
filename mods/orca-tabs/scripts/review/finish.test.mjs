@@ -756,7 +756,7 @@ test('a tab left open is not looked at again while the cleanup is retried', asyn
 
 const releases = async over => {
   let released = 0
-  await watch({ releaseTab: () => released++, ...over })
+  await watch({ releaseTab: () => Boolean(++released), ...over })
   return released
 }
 
@@ -765,4 +765,12 @@ test('only a tab left open gives up its claim, when the watch ends', async () =>
   assert.equal(await releases({ movedOn: () => true, cleanUp: () => ({ settled: false, message: 'busy' }) }), 1)
   assert.equal(await releases({}), 0)
   assert.equal(await releases({ movedOn: () => true, ownsClaim: inTurn([true, true, true, false]), cleanUp: busyThenCleaned() }), 0)
+})
+
+test('a claim that could not be released is tried again, up to a limit', async () => {
+  const later = await watch({ movedOn: () => true, releaseTab: inTurn([false, true]) })
+  assert.equal(later.pauses, 3)
+  const never = await watch({ movedOn: () => true, releaseTab: () => false })
+  assert.equal(never.pauses, 6)
+  assert.equal(never.outcome, 'left the tab open on another branch; cleaned')
 })
