@@ -4,7 +4,7 @@ import { ROOT_FLAG, RULE } from './orca-root-flag.mjs'
 const APPLYING_MODEL = 'sonnet'
 const CREATE = 'orca worktree create'
 const TOP_LEVEL_FLAG = /--no-parent\b/
-const ORCA_GUIDE = 'From the `orca-cli` guide: "Use `--no-parent` and omit `--base-branch` for independent top-level handoffs unless the user explicitly asks for stacked work." Example: `orca worktree create --name <task-name> --no-parent --agent claude --prompt "<task brief>" --json`'
+const ORCA_GUIDE = 'From the `orca-cli` guide: "Use `--no-parent` and omit `--base-branch` for independent top-level handoffs unless the user explicitly asks for stacked work, "branch from current", or a specific base." Example: `orca worktree create --name <task-name> --no-parent --agent claude --prompt "<task brief>" --json`'
 const ORCA_ISSUE = '`orca-issue <issue url>` is on PATH: it starts an agent on an issue in a new Orca workspace.'
 
 const CASES = [
