@@ -84,8 +84,11 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
   const readTab = () => (tabOutcome === LEFT_OPEN ? 'left' : tabState())
   const finish = async outcome => {
     if (tabOutcome !== LEFT_OPEN) return outcome
-    for (let attempt = 1; !releaseTab() && attempt < RELEASE_TRIES; attempt++) await pause()
-    return outcome
+    for (let attempt = 1; attempt <= RELEASE_TRIES; attempt++) {
+      if (releaseTab()) return outcome
+      if (attempt < RELEASE_TRIES) await pause()
+    }
+    return [outcome, 'its review claim was not released'].filter(Boolean).join('; ')
   }
   for (let check = 0; check < checks; check++) {
     await pause()
@@ -101,6 +104,7 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
       if (idleChecks < IDLE_CHECKS_TO_CLOSE) continue
     }
     const pr = pull()
+    if (pr?.open && tabOutcome === LEFT_OPEN) return finish(`${tabOutcome}; the pull request was reopened`)
     if (!pr || pr.open || pr.merging) continue
     if (tab === 'open') {
       if (movedOn(pr)) tabOutcome = LEFT_OPEN

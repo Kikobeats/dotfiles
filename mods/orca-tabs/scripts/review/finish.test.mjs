@@ -748,7 +748,7 @@ const busyThenCleaned = () => inTurn([{ settled: false, message: 'busy' }, { set
 test('a tab left open is not looked at again while the cleanup is retried', async () => {
   const { outcome, did } = await watch({
     movedOn: inTurn([true, false]),
-    tabState: inTurn(['open', 'open', 'gone']),
+    tabState: inTurn(['open', 'open', 'open']),
     isIdle: inTurn([true, true, false]),
     cleanUp: busyThenCleaned()
   })
@@ -769,10 +769,23 @@ test('only a tab left open gives up its claim, when the watch ends', async () =>
   assert.equal(await releases({ movedOn: () => true, ownsClaim: inTurn([true, true, true, false]), cleanUp: busyThenCleaned() }), 0)
 })
 
+test('a pull request reopened while a tab is left open ends the watch', async () => {
+  let released = 0
+  const { outcome, did } = await watch({
+    movedOn: () => true,
+    pull: inTurn([MERGED, OPEN]),
+    cleanUp: () => ({ settled: false, message: 'busy' }),
+    releaseTab: () => Boolean(++released)
+  })
+  assert.equal(outcome, 'left the tab open on another branch; the pull request was reopened')
+  assert.equal(released, 1)
+  assert.deepEqual(did, [])
+})
+
 test('a claim that could not be released is tried again, up to a limit', async () => {
   const later = await watch({ movedOn: () => true, releaseTab: inTurn([false, true]) })
   assert.equal(later.pauses, 3)
   const never = await watch({ movedOn: () => true, releaseTab: () => false })
   assert.equal(never.pauses, 6)
-  assert.equal(never.outcome, 'left the tab open on another branch; cleaned')
+  assert.equal(never.outcome, 'left the tab open on another branch; cleaned; its review claim was not released')
 })
