@@ -185,24 +185,26 @@ const unsavedFile = ({ tree, git }) => {
 
 const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number => `refs/merge-requests/${number}/head` }
 
-const IN_PROGRESS_BRANCH_FILES = ['rebase-merge/head-name', 'rebase-apply/head-name', 'BISECT_START']
+const IN_PROGRESS_BRANCH_FILES = ['rebase-merge/head-name', 'rebase-merge/update-refs', 'rebase-apply/head-name', 'BISECT_START']
 
 const adminDirs = common => {
   const linked = join(common, 'worktrees')
   const names = existsSync(linked) ? readdirSync(linked) : []
+  const dirs = names.map(name => join(linked, name)).filter(dir => existsSync(join(dir, 'gitdir')))
   return [
     { dir: common, tree: dirname(common) },
-    ...names.map(name => join(linked, name)).map(dir => ({ dir, tree: dirname(resolve(dir, readFileSync(join(dir, 'gitdir'), 'utf8').trim())) }))
+    ...dirs.map(dir => ({ dir, tree: dirname(resolve(dir, readFileSync(join(dir, 'gitdir'), 'utf8').trim())) }))
   ]
 }
 
 const inProgressBranches = ({ tree, git }) => {
   const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], tree)
-  if (!common) return []
+  if (common === null) return null
   return adminDirs(common).flatMap(({ dir, tree }) =>
     IN_PROGRESS_BRANCH_FILES.map(file => join(dir, file))
       .filter(existsSync)
-      .map(file => ({ tree, ref: `refs/heads/${readFileSync(file, 'utf8').trim().replace(/^refs\/heads\//, '')}` }))
+      .flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean))
+      .map(line => ({ tree, ref: `refs/heads/${line.replace(/^refs\/heads\//, '')}` }))
   )
 }
 
@@ -213,7 +215,9 @@ const checkedOutBranches = porcelain =>
   })
 
 export const treeUsing = ({ porcelain, tree, ref, isSameRef, git }) => {
-  const unseenByGit = inProgressBranches({ tree, git }).filter(held => held.ref !== ref)
+  const inProgress = inProgressBranches({ tree, git })
+  if (inProgress === null) return undefined
+  const unseenByGit = inProgress.filter(held => held.ref !== ref)
   return [...checkedOutBranches(porcelain), ...unseenByGit].find(held => isSameRef(held.ref, ref))?.tree ?? null
 }
 

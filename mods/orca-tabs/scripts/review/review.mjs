@@ -274,6 +274,7 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
   const isSameRef = sameRefOn({ tree, git })
   const namesake = treeUsing({ porcelain: listed, tree, ref: `refs/heads/${branch}`, isSameRef, git })
+  if (namesake === undefined) return { ok: false, message: `cannot list the worktrees of ${tree}` }
   if (namesake) return { ok: false, message: `${branch} is checked out in ${namesake} under another case, which can be the same branch on this disk: switch that worktree to another branch` }
   const tracking = `refs/remotes/${remote}/${branch}`
   const fetched = git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree)

@@ -856,7 +856,12 @@ test('unpushed commits on a branch stored in another case stop the review and st
 
 const IN_PROGRESS = {
   'a rebase': ({ other, sh }) => sh(other, 'rebase', '-q', '--exec', 'false', 'HEAD~1'),
-  'a bisect': ({ other, sh }) => sh(other, 'bisect', 'start')
+  'a bisect': ({ other, sh }) => sh(other, 'bisect', 'start'),
+  'a rebase that updates it': ({ other, sh }) => {
+    sh(other, 'switch', '-q', '-c', 'top')
+    sh(other, 'commit', '-q', '--allow-empty', '-m', 'top')
+    sh(other, 'rebase', '-q', '--update-refs', '--exec', 'false', 'HEAD~2')
+  }
 }
 
 for (const [state, begin] of Object.entries(IN_PROGRESS)) {
@@ -883,6 +888,18 @@ test('on a disk that does not ignore case, a branch spelled another way is anoth
   sh(repo, 'worktree', 'add', '-q', join(dir, 'other'), 'kiko/fix')
   sh(repo, 'config', 'core.ignorecase', 'false')
   assert.deepEqual(syncBranch({ branch: 'Kiko/fix', tree: repo, git }), { ok: true, tip })
+})
+
+test('a git directory that cannot be found stops the sync', () => {
+  const { git } = fakeGit({ 'rev-parse --path-format': null })
+  assert.deepEqual(syncBranch({ branch: 'fix', tree: '/repo', git }), { ok: false, message: 'cannot list the worktrees of /repo' })
+})
+
+test('a half made worktree without its gitdir file does not stop the sync', t => {
+  const { repo, tip, git, sh } = casedRepo(t)
+  mkdirSync(join(repo, '.git', 'worktrees', 'half'), { recursive: true })
+  assert.deepEqual(syncBranch({ branch: 'Kiko/fix', tree: repo, git }), { ok: true, tip })
+  assert.equal(sh(repo, 'branch', '--show-current'), 'master')
 })
 
 test('local branches that cannot be listed stop the sync', () => {
