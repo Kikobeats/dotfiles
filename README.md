@@ -156,8 +156,10 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 
 `/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
 `/microlink-loop-review` in a `claude`, `agy` (Antigravity CLI) or `grok` tab in
-Orca, the way it is typed by hand. The tab opens in
-the background, next to the tab you ran it from, so you stay where you are typing:
+Orca, the way it is typed by hand. The tab opens in the background, in the
+workspace of the checkout it reviews, so you stay where you are typing and
+removing any other workspace, the one you ran it from included, leaves the
+review running:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
@@ -170,6 +172,11 @@ A Claude review always runs on Sonnet at medium effort
 (`CLAUDE_REVIEW_FLAGS` in `mods/orca-tabs/scripts/review/lib.mjs`). It does
 not follow the default that the last `/model` in any chat saved to
 `~/.claude/settings.json`.
+
+Permission flags and folder trust come from Orca's agent launch: an agent that
+is not set to full access there stops the review at its first permission
+prompt, and Orca adds the folder of a Gemini review to Antigravity's saved
+`trustedWorkspaces`.
 
 They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
@@ -200,14 +207,26 @@ fetched or created. If Orca still puts the new worktree
 on another branch name, that worktree is removed again, and its branch only if
 Orca made it.
 
+On a disk that ignores case, git can store `Kiko/fix` as `kiko/fix` when a
+`kiko/` folder of refs exists. Orca compares names exactly and cannot use such a
+branch, so the worktree starts on a temporary branch at the fetched commit, is
+switched to the pull request's branch, and the temporary branch is deleted. Orca
+then drops its link to the pull request. When a worktree has the branch checked
+out, or is rebasing or bisecting it, under another case, the review stops and
+leaves that worktree alone. It also stops when a local branch in another case has
+commits the pull request's branch does not. After a merge, the branch is deleted
+under the spelling git stored.
+
 A fork's pull request has no branch of this repo, so it is reviewed where it
 was before: the current checkout, or for a URL of another repo, the main
 checkout open in Orca, else any of them.
 
-When the command runs outside an Orca tab, the review opens in the workspace of
-its checkout instead, and stops if Orca does not have that checkout open. From an
-Orca tab, a checkout Orca does not know is fine, and a worktree created for the
-review is nested under your workspace in the sidebar.
+The review stops if Orca does not have its checkout open. A worktree created for
+the review is nested under the workspace you ran the command from in the sidebar;
+removing that workspace only drops the nesting. Orca opens every new worktree
+with a shell tab. Once the review has started, that shell is closed if it printed
+nothing after its first 5 seconds, so only the review tab is left. A shell in a
+checkout the review did not create is never closed.
 
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
@@ -217,8 +236,12 @@ it cannot give the branch a worktree.
 
 A started review leaves a small background process, `scripts/review/watch.mjs`,
 that checks once a minute. When the pull request is merged or closed and the
-reviewer has been idle for two checks in a row, it closes the review tab. After a
-merge it also cleans up:
+reviewer has been idle for two checks in a row, it closes the review tab. A tab
+whose worktree has moved to another branch is doing follow-up work: it stays
+open for good and stops counting as a running review, so a reopened pull request
+can be reviewed again. A fork's pull request has no branch to compare with, so
+its tab closes.
+After a merge the process also cleans up:
 
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;

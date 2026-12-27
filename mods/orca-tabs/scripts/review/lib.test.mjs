@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import test from 'node:test'
 
 import { closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
@@ -54,41 +51,6 @@ test('a claude review runs on sonnet at medium effort whatever /model last saved
     'agent', 'launch', '--agent', 'claude', '--worktree', 'path:/t',
     '--prompt', `/microlink-loop-review ${GITLAB}`, '--model', 'sonnet', '--effort', 'medium', '--surface', 'terminal', '--json'
   ])
-  const nextToCaller = launchArgs({ agent: 'claude', url: GITLAB, tree: '/t', caller: 'c', shell: '/bin/zsh' })
-  assert.equal(
-    nextToCaller[nextToCaller.indexOf('--command') + 1],
-    `cd '/t' && claude --dangerously-skip-permissions --model sonnet --effort medium -- '/microlink-loop-review ${GITLAB}'`
-  )
-})
-
-test('launched next to the caller, gemini trusts the review folder for that session only, symlink and realpath included', t => {
-  const base = mkdtempSync(join(tmpdir(), 'review-lib-'))
-  t.after(() => rmSync(base, { recursive: true, force: true }))
-  const target = join(base, "it's here")
-  const link = join(base, 'link')
-  mkdirSync(target)
-  symlinkSync(target, link)
-  const realTarget = realpathSync(target)
-
-  const direct = launchArgs({ agent: 'gemini', url: GITHUB, tree: realTarget, caller: 'c', shell: '/bin/zsh' })
-  const directSettings = JSON.stringify({ trustedWorkspaces: [realTarget] }).replace(/'/g, `'"'"'`)
-  assert.equal(
-    direct[direct.indexOf('--command') + 1],
-    `cd '${realTarget.replace(/'/g, `'"'"'`)}' && agy --dangerously-skip-permissions --settings '${directSettings}' --prompt-interactive '/microlink-loop-review ${GITHUB}'`
-  )
-
-  const viaLink = launchArgs({ agent: 'gemini', url: GITHUB, tree: link, caller: 'c', shell: '/opt/homebrew/bin/fish' })
-  const linkSettings = JSON.stringify({ trustedWorkspaces: [link, realTarget] }).replace(/\\/g, '\\\\').replace(/'/g, "\\'")
-  assert.equal(
-    viaLink[viaLink.indexOf('--command') + 1],
-    `cd '${link}' && agy --dangerously-skip-permissions --settings '${linkSettings}' --prompt-interactive '/microlink-loop-review ${GITHUB}'`
-  )
-
-  const synthetic = launchArgs({ agent: 'gemini', url: GITHUB, tree: '/no/such/tree', caller: 'c', shell: '/bin/zsh' })
-  assert.ok(
-    synthetic[synthetic.indexOf('--command') + 1].includes(`--settings '{"trustedWorkspaces":["/no/such/tree"]}'`),
-    synthetic[synthetic.indexOf('--command') + 1]
-  )
 })
 
 test('only grok trusts the review folder before launch, without starting a session', () => {

@@ -1,11 +1,12 @@
 import { spawn } from 'node:child_process'
-import { existsSync, realpathSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, resolve } from 'node:path'
 
 import { orcaReason } from './lib.mjs'
 
 const IDLE_CHECKS_TO_CLOSE = 2
 const CLEANUP_TRIES = 10
+const RELEASE_TRIES = 5
 const MARKER = 'orca-tabs-review'
 const POLL_MS = 60_000
 const WATCH_MS = 7 * 24 * 60 * 60 * 1000
@@ -14,6 +15,7 @@ const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--intera
 const ORCA_FISH = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
 const ORCA_BASH = /^-?(\S*\/)?bash( -[li]+)* --rcfile .*\/shell-ready\/bash\/rcfile( -[li]+)*$/
 const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
+const LEFT_OPEN = 'left the tab open on another branch'
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -70,15 +72,29 @@ const cleanedOr = async (cleanUp, pr) => {
   }
 }
 
-export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, closeTab, cleanUp }) => {
+export const isOnAnotherBranch = ({ tree, pr, git }) => {
+  const current = git(['branch', '--show-current'], tree)
+  return Boolean(current && pr.branch && current.toLowerCase() !== pr.branch.toLowerCase())
+}
+
+export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn, closeTab, releaseTab, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
-  let closed = false
+  let tabOutcome = 'the tab was already closed'
+  const readTab = () => (tabOutcome === LEFT_OPEN ? 'left' : tabState())
+  const finish = async outcome => {
+    if (tabOutcome !== LEFT_OPEN) return outcome
+    for (let attempt = 1; attempt <= RELEASE_TRIES; attempt++) {
+      if (releaseTab()) return outcome
+      if (attempt < RELEASE_TRIES) await pause()
+    }
+    return [outcome, 'its review claim was not released'].filter(Boolean).join('; ')
+  }
   for (let check = 0; check < checks; check++) {
     await pause()
     const owned = ownsClaim()
     if (owned === false) return null
-    const tab = owned ? tabState() : 'unknown'
+    const tab = owned ? readTab() : 'unknown'
     if (tab === 'unknown') {
       idleChecks = 0
       continue
@@ -88,18 +104,20 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
       if (idleChecks < IDLE_CHECKS_TO_CLOSE) continue
     }
     const pr = pull()
+    if (pr?.open && tabOutcome === LEFT_OPEN) return finish(`${tabOutcome}; the pull request was reopened`)
     if (!pr || pr.open || pr.merging) continue
     if (tab === 'open') {
-      if (!closeTab()) continue
-      closed = true
+      if (movedOn(pr)) tabOutcome = LEFT_OPEN
+      else if (closeTab()) tabOutcome = 'closed the tab'
+      else continue
     }
     if (!ownsClaim()) continue
     const cleaned = await cleanedOr(cleanUp, pr)
     if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
-      return `${closed ? 'closed the tab' : 'the tab was already closed'}; ${cleaned.message}`
+      return finish(`${tabOutcome}; ${cleaned.message}`)
     }
   }
-  return null
+  return finish(null)
 }
 
 export const tabStateOf = reply => {
@@ -184,6 +202,42 @@ const unsavedFile = ({ tree, git }) => {
 }
 
 const HEAD_REF = { github: number => `refs/pull/${number}/head`, gitlab: number => `refs/merge-requests/${number}/head` }
+
+const IN_PROGRESS_BRANCH_FILES = ['rebase-merge/head-name', 'rebase-merge/update-refs', 'rebase-apply/head-name', 'BISECT_START']
+
+const adminDirs = common => {
+  const linked = join(common, 'worktrees')
+  const names = existsSync(linked) ? readdirSync(linked) : []
+  const dirs = names.map(name => join(linked, name)).filter(dir => existsSync(join(dir, 'gitdir')))
+  return [
+    { dir: common, tree: dirname(common) },
+    ...dirs.map(dir => ({ dir, tree: dirname(resolve(dir, readFileSync(join(dir, 'gitdir'), 'utf8').trim())) }))
+  ]
+}
+
+const inProgressBranches = ({ tree, git }) => {
+  const common = git(['rev-parse', '--path-format=absolute', '--git-common-dir'], tree)
+  if (common === null) return null
+  return adminDirs(common).flatMap(({ dir, tree }) =>
+    IN_PROGRESS_BRANCH_FILES.map(file => join(dir, file))
+      .filter(existsSync)
+      .flatMap(file => readFileSync(file, 'utf8').split('\n').filter(Boolean))
+      .map(line => ({ tree, ref: `refs/heads/${line.replace(/^refs\/heads\//, '')}` }))
+  )
+}
+
+const checkedOutBranches = porcelain =>
+  porcelain.split('\n\n').flatMap(block => {
+    const [first, ...lines] = block.split('\n')
+    return lines.filter(line => line.startsWith('branch ')).map(line => ({ tree: first.replace(/^worktree /, ''), ref: line.slice('branch '.length) }))
+  })
+
+export const treeUsing = ({ porcelain, tree, ref, isSameRef, git }) => {
+  const inProgress = inProgressBranches({ tree, git })
+  if (inProgress === null) return undefined
+  const unseenByGit = inProgress.filter(held => held.ref !== ref)
+  return [...checkedOutBranches(porcelain), ...unseenByGit].find(held => isSameRef(held.ref, ref))?.tree ?? null
+}
 
 const hasCommit = ({ sha, tree, git }) => git(['cat-file', '-e', `${sha}^{commit}`], tree) !== null
 

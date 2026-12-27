@@ -1,7 +1,3 @@
-import { realpathSync } from 'node:fs'
-
-import { quoteFor } from '../fork-tab/lib.mjs'
-
 const PULL_REQUEST_NUMBER = /^\d+$/
 const PULL_REQUEST_URL = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)(?:[/?#].*)?$/
 
@@ -25,32 +21,12 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
 
-const trustedPaths = tree => {
-  try {
-    const real = realpathSync(tree)
-    return real === tree ? [tree] : [tree, real]
-  } catch {
-    return [tree]
-  }
-}
-
 const CLAUDE_REVIEW_FLAGS = ['--model', 'sonnet', '--effort', 'medium']
 
 const LAUNCHERS = {
-  claude: {
-    orcaAgent: 'claude',
-    flags: CLAUDE_REVIEW_FLAGS,
-    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions ${CLAUDE_REVIEW_FLAGS.join(' ')} -- ${quote(prompt)}`
-  },
-  gemini: {
-    orcaAgent: 'antigravity',
-    command: ({ tree, prompt, quote }) =>
-      `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: trustedPaths(tree) }))} --prompt-interactive ${quote(prompt)}`
-  },
-  grok: {
-    orcaAgent: 'grok',
-    command: ({ prompt, quote }) => `grok --permission-mode bypassPermissions -- ${quote(prompt)}`
-  }
+  claude: { orcaAgent: 'claude', flags: CLAUDE_REVIEW_FLAGS },
+  gemini: { orcaAgent: 'antigravity', flags: [] },
+  grok: { orcaAgent: 'grok', flags: [] }
 }
 
 export const AGENTS = Object.keys(LAUNCHERS)
@@ -71,6 +47,8 @@ export const closeTabArgs = ({ handle }) => ['terminal', 'close', '--terminal', 
 
 export const showTabArgs = ({ handle }) => ['terminal', 'show', '--terminal', handle, '--json']
 
+export const listTabsArgs = ({ tree }) => ['terminal', 'list', '--worktree', `path:${tree}`, '--json']
+
 const IDLE_TIMEOUT_MS = '3000'
 
 export const idleArgs = ({ handle }) => ['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', IDLE_TIMEOUT_MS, '--json']
@@ -83,39 +61,31 @@ export const orcaReason = reply => reply.error?.message ?? 'unknown error'
 
 export const nameWorkspaceArgs = ({ tree, title }) => ['worktree', 'set', '--worktree', `path:${tree}`, '--display-name', title, '--json']
 
-const launchInTreeArgs = ({ agent, url, tree }) => [
+export const launchArgs = ({ agent, url, tree }) => [
   'agent', 'launch',
   '--agent', LAUNCHERS[agent].orcaAgent,
   '--worktree', `path:${tree}`,
   '--prompt', reviewPrompt(url),
-  ...(LAUNCHERS[agent].flags ?? []),
+  ...LAUNCHERS[agent].flags,
   '--surface', 'terminal',
   '--json'
 ]
 
-const launchNextToCallerArgs = ({ agent, url, tree, caller, shell }) => {
-  const quote = quoteFor(shell)
-  return [
-    'terminal', 'create',
-    '--worktree', `id:${caller}`,
-    '--title', reviewTitle(url),
-    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command({ tree, prompt: reviewPrompt(url), quote })}`,
-    '--json'
-  ]
-}
+export const launchedHandle = reply => reply.result?.outcome?.handle
 
-export const launchArgs = spec => (spec.caller ? launchNextToCallerArgs(spec) : launchInTreeArgs(spec))
+export const isSameInAnyCase = (one, other) => one.toLowerCase() === other.toLowerCase()
 
-export const launchedHandle = reply => reply.result?.outcome?.handle ?? reply.result?.terminal?.handle
+export const sameRefOn = ({ tree, git }) =>
+  git(['config', '--type=bool', 'core.ignorecase'], tree) === 'true' ? isSameInAnyCase : (one, other) => one === other
 
 const LINK_FLAG = { github: '--pr', gitlab: '--gitlab-mr' }
 
-export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', forge, number, caller = null }) => [
+export const createTreeArgs = ({ repoRoot, branch, remote = 'origin', base = `${remote}/${branch}`, forge, number, caller = null }) => [
   'worktree', 'create',
   '--repo', `path:${repoRoot}`,
   '--name', `review-${number}`,
   ...(caller ? ['--parent-worktree', `id:${caller}`] : ['--no-parent']),
-  '--base-branch', `${remote}/${branch}`,
+  '--base-branch', base,
   '--branch', branch,
   LINK_FLAG[forge], number,
   '--setup', 'skip',

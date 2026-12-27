@@ -1,10 +1,10 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { homedir, userInfo } from 'node:os'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, launchedHandle, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, showTabArgs } from './lib.mjs'
-import { markReviewTree } from './finish.mjs'
+import { AGENTS, closeTabArgs, createTreeArgs, folderTrustArgs, forgeOf, isPullRequestUrl, isSameInAnyCase, launchArgs, launchedHandle, listTabsArgs, nameWorkspaceArgs, oneLine, orcaReason, pullRequestNumber, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle, sameRefOn, showTabArgs } from './lib.mjs'
+import { markReviewTree, treeUsing } from './finish.mjs'
 import { recordParent } from '../parent.mjs'
 import { claimHasHandle, claimReview, recordHandle, releaseClaim } from './registry.mjs'
 import { targetOf } from './target.mjs'
@@ -18,6 +18,7 @@ const COMMAND_OPTIONS = {
 const MAX_WORKTREES = '10000'
 const RECORD_TRIES = 5
 const RECORD_RETRY_PAUSE_MS = 20
+const SHELL_START_MS = 5_000
 const retryPause = new Int32Array(new SharedArrayBuffer(4))
 const pauseBetweenRecords = ms => Atomics.wait(retryPause, 0, 0, ms)
 
@@ -122,17 +123,17 @@ const treeForBranch = (trees, branch) =>
 
 const onBranch = (trees, branch) => trees.find(tree => tree.branch === `refs/heads/${branch}`)
 
-const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote, caller }) => {
+const branchTree = ({ branch, currentBranch, tree, elsewhere, repo, trees, heldBy, worktree, create, forge, url, remote }) => {
   if (!elsewhere && currentBranch === branch) return { ok: true, path: tree }
   const found = onBranch(elsewhere ?? trees(repo), branch)
   if (found) return { ok: true, path: found.path }
   const home = elsewhere ? elsewhere[0].path : tree
   const holder = heldBy(branch, home)
-  if (holder && (caller || worktree(holder).ok)) return { ok: true, path: holder }
+  if (holder && worktree(holder).ok) return { ok: true, path: holder }
   return create({ forge, url, branch, remote, tree: home })
 }
 
-export const startReview = ({ agent, caller = null, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), watch = () => {}, prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), pause = pauseBetweenRecords }) => {
+export const startReview = ({ agent, exists = () => true, target = null, tree, currentBranch = null, origin, remotes = [], remoteOf = () => 'origin', pull, worktree, trees, heldBy = () => null, create, launch, renameTab = () => ({ ok: true }), nameWorkspace = () => ({ ok: true }), watch = () => {}, prepare = () => null, claim = () => ({ ok: true }), record = () => {}, release = () => {}, closeTab = () => ({ ok: true }), tabsIn = () => ({ ok: true }), now = Date.now, pause = pauseBetweenRecords }) => {
   const originRepo = remoteRepo(origin ?? '')
   const have = [origin, ...remotes].map(remote => remoteRepo(remote ?? ''))
   const requested = target && isPullRequestUrl(target) ? pullRequestRepo(target) : null
@@ -152,12 +153,13 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
   }
   const prRepo = resolved ?? repo
   const picked = branch
-    ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo), caller })
+    ? branchTree({ branch, currentBranch, tree, elsewhere, repo: prRepo, trees, heldBy, worktree, create, forge, url, remote: elsewhere ? 'origin' : remoteOf(prRepo) })
     : { ok: true, path: elsewhere ? treeForBranch(elsewhere, branch).path : tree }
   if (!picked.ok) return picked
   const reviewTree = picked.path
+  const spare = picked.created ? { startedBy: now() + SHELL_START_MS, before: tabsIn(reviewTree) } : null
   if (!exists(reviewTree)) return { ok: false, message: `${reviewTree} no longer exists: run git worktree prune in its repository` }
-  const known = caller ? { ok: true } : worktree(reviewTree)
+  const known = worktree(reviewTree)
   if (known.error?.code === 'selector_not_found') return { ok: false, message: `${reviewTree} is not open in Orca` }
   if (!known.ok) return { ok: false, message: `cannot reach Orca: ${orcaReason(known)}` }
   const unprepared = prepare({ agent, tree: reviewTree })
@@ -212,8 +214,20 @@ export const startReview = ({ agent, caller = null, exists = () => true, target 
     }
   }
   if (recorded) watch({ url, handle, tree: reviewTree, claim: claimed })
+  const unclosed = recorded && spare ? closeSpareShells({ ...spare, after: tabsIn(reviewTree), closeTab }) : ''
   const unlabeled = labelReview({ url, handle, tree: picked.created ? reviewTree : null, renameTab, nameWorkspace })
-  return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}` }
+  return { ok: true, message: `Started ${reviewPrompt(url)} in a ${agent} tab in Orca, in ${reviewTree}.${unlabeled}${unclosed}` }
+}
+
+const terminalsOf = reply => reply.result?.terminals ?? []
+
+const closeSpareShells = ({ before, after, startedBy, closeTab }) => {
+  const handles = terminalsOf(before).map(tab => tab.handle)
+  const closes = terminalsOf(after)
+    .filter(({ handle, lastOutputAt }) => handles.includes(handle) && lastOutputAt <= startedBy)
+    .map(({ handle }) => closeTab({ handle }))
+  const failures = [before, after, ...closes].filter(reply => !reply.ok)
+  return failures.length ? ` Its empty shell tab stayed open: ${failures.map(reply => oneLine(String(orcaReason(reply)))).join('; ')}.` : ''
 }
 
 const alreadyReviewing = (url, handle) =>
@@ -258,25 +272,45 @@ export const syncBranch = ({ branch, remote = 'origin', tree, git = gitOr }) => 
   if (listed === null) return { ok: false, message: `cannot list the worktrees of ${tree}` }
   const holder = holderOf(listed, branch)
   if (holder) return { ok: false, message: `${branch} is checked out in ${holder}, which is not an open Orca worktree: remove that worktree or open it in Orca` }
+  const isSameRef = sameRefOn({ tree, git })
+  const namesake = treeUsing({ porcelain: listed, tree, ref: `refs/heads/${branch}`, isSameRef, git })
+  if (namesake === undefined) return { ok: false, message: `cannot list the worktrees of ${tree}` }
+  if (namesake) return { ok: false, message: `${branch} is checked out in ${namesake} under another case, which can be the same branch on this disk: switch that worktree to another branch, or finish its rebase or bisect` }
   const tracking = `refs/remotes/${remote}/${branch}`
-  if (git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree) === null) {
-    return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
+  const fetched = git(['fetch', '-q', remote, `+refs/heads/${branch}:${tracking}`], tree)
+  const tip = fetched === null ? null : git(['rev-parse', tracking], tree)
+  if (!tip) return { ok: false, message: `cannot fetch ${branch} from ${remote}` }
+  const heads = git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads'], tree)
+  if (heads === null) return { ok: false, message: `cannot list the local branches of ${tree}` }
+  const diverged = heads
+    .split('\n')
+    .map(line => line.split(' '))
+    .find(([sha, ref]) => ref && isSameRef(ref, `refs/heads/${branch}`) && git(['merge-base', '--is-ancestor', sha, tip], tree) === null)
+  if (diverged) {
+    const name = diverged[1].slice('refs/heads/'.length)
+    return { ok: false, message: `local ${name} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${name}` }
   }
-  const tip = git(['rev-parse', tracking], tree)
   const local = git(['rev-parse', '-q', '--verify', `refs/heads/${branch}`], tree)
-  if (!local || local === tip) return { ok: true }
-  if (git(['merge-base', '--is-ancestor', local, tip], tree) === null) {
-    return { ok: false, message: `local ${branch} has commits ${remote} does not (unpushed work, or a copy from before a force push): push it, or delete it with git branch -D ${branch}` }
-  }
+  if (!local || local === tip) return { ok: true, tip }
   if (git(['fetch', '-q', remote, `refs/heads/${branch}:refs/heads/${branch}`], tree) === null) {
     return { ok: false, message: `cannot move local ${branch} up to ${remote}: it changed or was checked out meanwhile` }
   }
-  return { ok: true }
+  return { ok: true, tip }
 }
 
-const localBranches = (git, tree) => {
-  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads'], tree)
+const refsOf = ({ git, tree, remote }) => {
+  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads', `refs/remotes/${remote}`], tree)
   return listed === null ? null : new Set(listed.split('\n').filter(Boolean))
+}
+
+const isStoredInAnotherCase = (refs, wanted) =>
+  !refs.has(wanted) && [...refs].some(ref => isSameInAnyCase(ref, wanted))
+
+const switchTo = ({ branch, created, git }) => {
+  const switched = git(['switch', '-q', '--no-track', '-c', branch], created.path) ?? git(['switch', '-q', branch], created.path)
+  if (switched === null) return created
+  git(['branch', '-q', '-D', created.branch.replace('refs/heads/', '')], created.path)
+  return { ...created, branch: `refs/heads/${branch}` }
 }
 
 const undoRenamed = ({ created, existed, orcaCall }) => {
@@ -290,12 +324,16 @@ export const createTree = ({ forge, url, branch, remote = 'origin', tree, caller
   if (!synced.ok) return synced
   const repoRoot = mainTreeOf(git(['worktree', 'list', '--porcelain'], tree) ?? '')
   if (!repoRoot) return { ok: false, message: `cannot find the repository of ${tree}` }
-  const existed = localBranches(git, tree)
+  const existed = refsOf({ git, tree, remote })
   if (!existed) return { ok: false, message: `cannot list the local branches of ${tree}` }
-  const reply = orcaCall(createTreeArgs({ repoRoot, branch, remote, forge, number: pullRequestNumber(url), caller }))
+  const number = pullRequestNumber(url)
+  const isUnusable = [`refs/remotes/${remote}/${branch}`, `refs/heads/${branch}`].some(ref => isStoredInAnotherCase(existed, ref))
+  const start = isUnusable ? { base: synced.tip, branch: `review-${number}-${synced.tip}` } : { branch }
+  const reply = orcaCall(createTreeArgs({ repoRoot, remote, forge, number, caller, ...start }))
   if (!reply.ok) return { ok: false, message: `cannot create a worktree for ${branch}: ${orcaReason(reply)}` }
-  const created = reply.result?.worktree
-  if (!created?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
+  const made = reply.result?.worktree
+  if (!made?.path) return { ok: false, message: `Orca created a worktree for ${branch} but did not say where` }
+  const created = isUnusable ? switchTo({ branch, created: made, git }) : made
   if (created.branch !== `refs/heads/${branch}`) {
     return { ok: false, message: `Orca put the worktree for ${branch} on ${created.branch} instead, ${undoRenamed({ created, existed, orcaCall })}` }
   }
@@ -362,7 +400,6 @@ export const main = agent => {
   const caller = process.env.ORCA_WORKTREE_ID || null
   const result = startReview({
     agent,
-    caller,
     exists: existsSync,
     target,
     tree,
@@ -378,7 +415,7 @@ export const main = agent => {
     create: spec => createTree({ ...spec, caller, orcaCall: args => attempt(() => readOrca(run, args), 'cannot create a worktree') }),
     prepare: trustFolder,
     launch: spec => {
-      const reply = orcaOr(launchArgs({ ...spec, caller, shell: userInfo().shell }))
+      const reply = orcaOr(launchArgs(spec))
       recordParent(launchedHandle(reply))
       return reply
     },
@@ -397,6 +434,7 @@ export const main = agent => {
     release: releaseClaim,
     renameTab: spec => orcaOr(renameTabArgs(spec)),
     closeTab: spec => orcaOr(closeTabArgs(spec)),
+    tabsIn: tree => orcaOr(listTabsArgs({ tree })),
     nameWorkspace: spec => orcaOr(nameWorkspaceArgs(spec))
   })
   if (!result.ok) fail(result.message)
