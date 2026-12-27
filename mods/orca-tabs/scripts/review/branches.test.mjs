@@ -383,6 +383,14 @@ for (const [state, begin] of Object.entries(IN_PROGRESS)) {
   })
 }
 
+test('the branch spelled like the pull request is deleted before an older one in another case', async t => {
+  const made = repository(t)
+  storedAs(made, 'FIX', must(['rev-parse', 'master'], made.main))
+  must(['pack-refs', '--all'], made.main)
+  must(['update-ref', 'refs/heads/fix', made.head], made.main)
+  assert.match((await clean(made)).message, /^Deleted branch fix /)
+})
+
 test('commits the pull request does not have keep a branch stored in another case', async t => {
   const made = repository(t)
   storedAs(made, 'FIX', must(['commit-tree', '-p', made.head, '-m', 'mine', 'HEAD^{tree}'], made.main))
