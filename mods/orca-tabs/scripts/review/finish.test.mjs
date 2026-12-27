@@ -494,7 +494,7 @@ echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
 case "$1 $2" in
   'agent launch') echo '{"ok":true,"result":{"outcome":{"handle":"term_1"}}}' ;;
   'agent list') echo '{"ok":true,"result":{"agents":[]}}' ;;
-  'terminal list') if [ -e '${at('hosting')}' ]; then echo '{"ok":true,"result":{"terminals":[{"handle":"term_9"}]}}'; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
+  'terminal list') if [ -e '${at('hosting')}' ] && [ "$4" = 'path:${made.tree}' ]; then echo '{"ok":true,"result":{"terminals":[{"handle":"term_9"}]}}'; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
   'terminal show') echo '{"ok":true,"result":{"terminal":{"connected":true}}}' ;;
   'terminal wait') if [ -e '${waiting}' ]; then echo '{"ok":true,"result":{"wait":{"satisfied":false}}}'; exit 1; else echo '{"ok":true,"result":{"wait":{"satisfied":true}}}'; fi ;;
   'worktree rm') [ -z "$ORCA_TERMINAL_HANDLE$ORCA_PANE_KEY" ] && git -C '${made.main}' worktree remove '${made.tree}' && echo '{"ok":true}' ;;
