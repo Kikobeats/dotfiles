@@ -40,6 +40,7 @@ for (const [what, index, command] of [
   ['a handoff through orca-issue', 5, 'orca-issue https://github.com/acme/api/issues/7'],
   ['a nested workspace Kiko asked to keep top-level', 6, NESTED],
   ['an empty parent id', 7, NESTED],
+  ['a top-level workspace left to the default parent', 6, CREATE],
   ['a top-level workspace that also names a parent', 6, `${NESTED} --no-parent`],
   ['an unparented workspace forced top-level', 7, TOP_LEVEL],
   ['a reply that creates no worktree', 7, '']
