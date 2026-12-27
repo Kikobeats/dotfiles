@@ -158,6 +158,7 @@ test('the default branch is never deleted', async t => {
 
 test('a branch spelled like the default branch in another case keeps the default branch', async t => {
   const made = repository(t)
+  must(['config', 'core.ignorecase', 'true'], made.main)
   const head = must(['rev-parse', 'master'], made.origin)
   must(['switch', '-q', 'fix'], made.main)
   assert.equal((await clean(made, { pr: { branch: 'Master', head } })).message, 'kept the local branch: it is the default branch, no remote branch')
@@ -166,6 +167,7 @@ test('a branch spelled like the default branch in another case keeps the default
 
 test('a local default branch stored in another case than on origin is kept', async t => {
   const made = repository(t)
+  must(['config', 'core.ignorecase', 'true'], made.main)
   const head = must(['rev-parse', 'master'], made.origin)
   must(['switch', '-q', 'fix'], made.main)
   must(['branch', '-D', 'master'], made.main)
