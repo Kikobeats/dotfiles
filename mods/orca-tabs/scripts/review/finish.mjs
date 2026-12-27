@@ -77,7 +77,7 @@ export const isOnAnotherBranch = ({ tree, pr, git }) => {
   return Boolean(current && pr.branch && current.toLowerCase() !== pr.branch.toLowerCase())
 }
 
-export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, releaseTab = () => true, cleanUp }) => {
+export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn, closeTab, releaseTab, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
   let tabOutcome = 'the tab was already closed'

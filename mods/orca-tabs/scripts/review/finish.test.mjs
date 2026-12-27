@@ -26,7 +26,9 @@ const watch = async (over = {}) => {
     tabState: () => 'open',
     isIdle: () => true,
     pull: () => MERGED,
+    movedOn: () => false,
     closeTab: () => Boolean(calls.push('close')),
+    releaseTab: () => true,
     cleanUp: () => {
       calls.push('clean')
       return { settled: true, message: 'cleaned' }
