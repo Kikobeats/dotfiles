@@ -13,11 +13,12 @@ what an agent spawned and is coordinating.
   `orca worktree create`, and leave it out only when `ORCA_WORKTREE_ID` is empty:
 
   ```bash
-  --parent-worktree "id:$(orca worktree show --worktree "id:$ORCA_WORKTREE_ID" --json | jq -r '.result.worktree | .parentWorktreeId // .id')"
+  --parent-worktree "id:$(orca worktree list --limit 10000 --json | jq -r --arg id "$ORCA_WORKTREE_ID" '.result.worktrees | INDEX(.id) as $w | $id | until($w[.].parentWorktreeId == null; $w[.].parentWorktreeId)')"
   ```
 - NEVER: Pass `--no-parent`, even for an independent handoff, unless Kiko asks
-  for a top-level workspace. This wins over the `orca-cli` guide and over other
-  skills: an unnested row hides which session started it.
+  for a top-level workspace, and do not start a session with `orca-issue`, which
+  passes it. This wins over the `orca-cli` guide and over other skills: an
+  unnested row hides which session started it.
 - MUST: Launch with `--surface terminal --json`. A chat launch returns a
   handle `terminal rename` cannot rename, and the user's setting may pick chat.
 - MUST: Rename the tab right after the launch returns. Neither command takes a

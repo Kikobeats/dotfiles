@@ -329,6 +329,16 @@ sub-agent, by kind of work. `node skills/index.mjs` installs it. Run
 would pass for each listed case. It starts no sub-agent, and it calls your local
 Claude Code, so it spends tokens.
 
+## Orchestrated workspaces
+
+`skills/rules/orca.md` keeps the Orca sidebar one level deep: every workspace a
+session starts goes directly under the root of that session's lineage, unless
+you ask for a top-level one. `node skills/index.mjs` installs it. Run
+`cd skills && node --test orca-root-flag.test.mjs orca.eval.test.mjs` to verify
+the command the rule names, and `node skills/orca.eval.mjs` to check which
+command a session says it would run for each listed case. It creates no
+workspace, and it calls your local Claude Code, so it spends tokens.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the

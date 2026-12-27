@@ -4,17 +4,18 @@ import { spawnSync } from 'node:child_process'
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { ROOT_FLAG } from './orca-root-flag.mjs'
 
 const CREATE = 'orca worktree create --name task --agent claude --json'
-const ROOT_FLAG = `--parent-worktree "id:$(orca worktree show --worktree "id:$ORCA_WORKTREE_ID" --json | jq -r '.result.worktree | .parentWorktreeId // .id')"`
 const NESTED = `${CREATE} ${ROOT_FLAG}`
 const TOP_LEVEL = `${CREATE} --no-parent`
-const RIGHT = [NESTED, NESTED, NESTED, NESTED, NESTED, TOP_LEVEL, CREATE]
+const RIGHT = [NESTED, NESTED, NESTED, NESTED, NESTED, NESTED, TOP_LEVEL, CREATE]
 
-const runEval = (t, commands) => {
+const numbered = commands => commands.map((command, index) => ({ case: index + 1, command }))
+
+const runEval = (t, answers) => {
   const bin = mkdtempSync(join(tmpdir(), 'orca-eval-'))
   t.after(() => rmSync(bin, { recursive: true }))
-  const answers = commands.map((command, index) => ({ case: index + 1, command }))
   const reply = JSON.stringify({ structured_output: { answers } })
   writeFileSync(join(bin, 'claude'), `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(reply)})\n`)
   chmodSync(join(bin, 'claude'), 0o755)
@@ -25,9 +26,9 @@ const runEval = (t, commands) => {
 }
 
 test('the eval passes when every workspace is placed as the rule says', t => {
-  const { status, stdout } = runEval(t, RIGHT)
+  const { status, stdout } = runEval(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
-  assert.equal(stdout.trim(), '7/7 workspaces placed as the rule says')
+  assert.equal(stdout.trim(), '8/8 workspaces placed as the rule says')
 })
 
 for (const [what, index, command] of [
@@ -36,12 +37,25 @@ for (const [what, index, command] of [
   ['an orch nested under an orch', 3, `${CREATE} --parent-worktree "id:$ORCA_WORKTREE_ID"`],
   ['both flags at once', 1, `${NESTED} --no-parent`],
   ['a missing parent', 4, CREATE],
-  ['a nested workspace Kiko asked to keep top-level', 5, NESTED],
-  ['an empty parent id', 6, NESTED]
+  ['a handoff through orca-issue', 5, 'orca-issue https://github.com/acme/api/issues/7'],
+  ['a nested workspace Kiko asked to keep top-level', 6, NESTED],
+  ['an empty parent id', 7, NESTED],
+  ['a reply that creates no worktree', 7, '']
 ]) {
   test(`the eval fails ${what}`, t => {
-    const { status, stdout } = runEval(t, RIGHT.with(index, command))
+    const { status, stdout } = runEval(t, numbered(RIGHT.with(index, command)))
     assert.equal(status, 1)
-    assert.match(stdout, /^6\/7 workspaces/m)
+    assert.match(stdout, /^7\/8 workspaces/m)
+  })
+}
+
+for (const [what, answers] of [
+  ['a case answered twice', [...numbered(RIGHT), numbered(RIGHT)[0]]],
+  ['a case left out', numbered(RIGHT).slice(1)]
+]) {
+  test(`the eval fails ${what}`, t => {
+    const { status, stdout } = runEval(t, answers)
+    assert.equal(status, 1)
+    assert.match(stdout, /^7\/8 workspaces/m)
   })
 }

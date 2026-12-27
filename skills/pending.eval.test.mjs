@@ -188,11 +188,13 @@ test('the eval reports stderr or stdout when claude exits with an error', t => {
   assert.match(withStdout.stderr, /claude exited 2: auth expired/)
 })
 
-test('the eval fails clearly when claude returns no structured answers', t => {
-  const { status, stderr } = runEval(t, "process.stdout.write('{}')")
-  assert.equal(status, 1)
-  assert.match(stderr, /returned no structured_output\.answers/)
-})
+for (const reply of ['{}', 'null']) {
+  test(`the eval fails clearly when claude replies ${reply}`, t => {
+    const { status, stderr } = runEval(t, `process.stdout.write('${reply}')`)
+    assert.equal(status, 1)
+    assert.match(stderr, /returned no structured_output\.answers/)
+  })
+}
 
 test('the eval says claude is missing when it cannot be started', t => {
   const { status, stderr } = runEval(t)
