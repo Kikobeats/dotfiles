@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const CLAIM_GRACE_MS = 120_000
@@ -99,6 +99,14 @@ const underLock = (path, body) => {
     rmSync(lock, { recursive: true, force: true })
   }
 }
+
+export const claimedHandles = dir =>
+  new Set(
+    readdirSync(dir)
+      .filter(name => name.endsWith('.json'))
+      .map(name => parseClaim(readRaw(join(dir, name)))?.handle)
+      .filter(Boolean)
+  )
 
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
 

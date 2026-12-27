@@ -187,6 +187,14 @@ const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
   return agents.result.agents.some(isChatIn(tree)) ? 'it has an agent chat' : null
 }
 
+const hostedReviewIn = ({ tree, listTabs, reviewHandles }) => {
+  const tabs = listTabs(tree)
+  if (!tabs.ok) return `Orca did not list its tabs: ${orcaReason(tabs)}`
+  if (tabs.result.truncated) return 'Orca listed only part of its tabs'
+  const reviews = reviewHandles()
+  return tabs.result.terminals.some(({ handle }) => reviews.has(handle)) ? 'one of its tabs is a review' : null
+}
+
 const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
 const isRebuilt = path => REBUILT.has(basename(path)) || path.endsWith('.tsbuildinfo')
 const HIDDEN_EDIT_FLAG = /^[a-zS]/m
@@ -248,7 +256,7 @@ export const fetchHead = ({ tree, forge, number, pr, git }) => {
   return hasCommit({ sha: pr.head, tree, git })
 }
 
-export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, removeTree, onRemove = () => {} }) => {
+export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, listTabs, reviewHandles, removeTree, onRemove = () => {} }) => {
   const kept = reason => `kept ${tree}: ${reason}`
   if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
   if (!pr.merged) return settled(kept('the pull request was closed without merging'))
@@ -258,7 +266,7 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
   const head = git(['rev-parse', 'HEAD'], tree)
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
-  const user = userOf({ tree, openPaths, argsOf, listAgents })
+  const user = userOf({ tree, openPaths, argsOf, listAgents }) ?? hostedReviewIn({ tree, listTabs, reviewHandles })
   if (user) return retry(kept(user))
   onRemove()
   const reply = removeTree()

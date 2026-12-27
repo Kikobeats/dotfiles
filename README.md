@@ -227,9 +227,10 @@ checkout open in Orca, else any of them.
 
 The review stops if Orca does not have its checkout open. A worktree created for
 the review is nested under the workspace you ran the command from in the sidebar;
-removing that workspace only drops the nesting. Orca opens every new worktree
-with a shell tab. Once the review has started, that shell is closed if it printed
-nothing after its first 5 seconds, so only the review tab is left. A shell in a
+removing that workspace drops the nesting and, since the review tab is in it,
+ends the review. Orca opens every new worktree with a shell tab. Once the review
+has started, that shell is closed if it printed nothing after its first 5
+seconds. A shell in a
 checkout the review did not create is never closed.
 
 It stops with one line saying why when it cannot read the pull request or reach
@@ -265,8 +266,8 @@ It never forces a worktree removal. A worktree stays when the pull request was
 closed without merging, or when it has uncommitted changes, commits the pull
 request lacks, another branch checked out, an ignored file that is not build
 output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
-agent chat, or a program running in it or holding one of its files open. The
-same file and program checks keep the `loop-review` tree, and
+agent chat, the tab of a review, or a program running in it or holding one of its
+files open. The same file and program checks keep the `loop-review` tree, and
 `loop-review-prune` then applies its own rule for commits. The watcher retries
 while something is running, the pruner could not finish, or a branch could not
 be read or deleted, 10 checks in all, then leaves it. A worktree the review did

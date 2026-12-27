@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimedHandles, claimHasHandle, claimReview, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -345,6 +345,7 @@ export const renameSync = (from, to) => {
 }
 export const linkSync = fs.linkSync
 export const mkdirSync = fs.mkdirSync
+export const readdirSync = fs.readdirSync
 export const readFileSync = fs.readFileSync
 export const rmSync = fs.rmSync
 export const statSync = fs.statSync
@@ -432,4 +433,13 @@ test('one of two racing takeovers wins', async t => {
     ])
     assert.deepEqual(results.sort(), ['no', 'ok'])
   }
+})
+
+test('the claimed handles are those of recorded claims only', t => {
+  const dir = registry(t)
+  writeFileSync(join(dir, 'recorded.json'), JSON.stringify({ url: URL, token: 'a', handle: 'term_1' }))
+  writeFileSync(join(dir, 'starting.json'), JSON.stringify({ url: URL, token: 'b' }))
+  writeFileSync(join(dir, 'broken.json'), '{')
+  writeFileSync(join(dir, 'left.json.1.tmp'), JSON.stringify({ handle: 'term_2' }))
+  assert.deepEqual(claimedHandles(dir), new Set(['term_1']))
 })

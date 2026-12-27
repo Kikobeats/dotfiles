@@ -103,6 +103,7 @@ export const callerTabArgs = ({ agent, url, tree, caller, shell }) => {
     'terminal', 'create',
     '--worktree', `id:${caller}`,
     '--title', reviewTitle(url),
+    '--keep-open',
     '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command({ tree, prompt: reviewPrompt(url), quote })}`,
     '--json'
   ]

@@ -248,6 +248,8 @@ const removal = ({ main, tree, head }, over = {}) =>
     openPaths: () => 'p1\ncfish\nfcwd\nn/',
     argsOf: IDLE,
     listAgents: () => ({ ok: true, result: { agents: [] } }),
+    listTabs: () => ({ ok: true, result: { terminals: [] } }),
+    reviewHandles: () => new Set(['term_review']),
     removeTree: () => ({ ok: git(['worktree', 'remove', tree], main) !== null }),
     ...over
   })
@@ -312,6 +314,9 @@ const KEPT = {
   'an agent chat': made => ({ listAgents: () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${made.tree}` }] } }) }),
   'agents that cannot be listed': () => ({ listAgents: () => ({ ok: false }) }),
   'a partial list of agents': () => ({ listAgents: () => ({ ok: true, result: { truncated: true, agents: [] } }) }),
+  'a tab that is a review': () => ({ listTabs: () => ({ ok: true, result: { terminals: [{ handle: 'term_review' }] } }) }),
+  'tabs that cannot be listed': () => ({ listTabs: () => ({ ok: false }) }),
+  'a partial list of tabs': () => ({ listTabs: () => ({ ok: true, result: { truncated: true, terminals: [] } }) }),
   'a removal still under way': () => ({ removeTree: () => ({ ok: true }) }),
   'a removal Orca refuses': () => ({ removeTree: () => ({ ok: false, error: { message: 'busy' } }) })
 }
@@ -324,6 +329,9 @@ const TRIED_AGAIN = new Set([
   'an agent chat',
   'agents that cannot be listed',
   'a partial list of agents',
+  'a tab that is a review',
+  'tabs that cannot be listed',
+  'a partial list of tabs',
   'a removal still under way',
   'a removal Orca refuses'
 ])
@@ -348,6 +356,12 @@ for (const name of ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', 
     assert.match(remove(made, { removeTree: () => ({ ok: git(['worktree', 'remove', '--force', made.tree], made.main) !== null }) }), /^removed/)
   })
 }
+
+test('a shell tab that is no review does not keep a worktree', t => {
+  const made = checkout(t)
+  const listTabs = path => ({ ok: true, result: { terminals: path === made.tree ? [{ handle: 'term_shell' }] : [{ handle: 'term_review' }] } })
+  assert.match(remove(made, { listTabs }), /^removed/)
+})
 
 test('a terminal agent here, or a chat elsewhere, does not keep a worktree', t => {
   const made = checkout(t)
@@ -391,6 +405,8 @@ const laterRemoval = (made, over) =>
     openPaths: () => 'p1\ncfish\nfcwd\nn/',
     argsOf: IDLE,
     listAgents: () => ({ ok: true, result: { agents: [] } }),
+    listTabs: () => ({ ok: true, result: { terminals: [] } }),
+    reviewHandles: () => new Set(),
     ...over
   })
 
@@ -476,6 +492,7 @@ echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
 case "$1 $2" in
   'agent launch') echo '{"ok":true,"result":{"outcome":{"handle":"term_1"}}}' ;;
   'agent list') echo '{"ok":true,"result":{"agents":[]}}' ;;
+  'terminal list') if [ -e '${at('hosting')}' ]; then echo '{"ok":true,"result":{"terminals":[{"handle":"term_9"}]}}'; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
   'terminal show') echo '{"ok":true,"result":{"terminal":{"connected":true}}}' ;;
   'terminal wait') if [ -e '${waiting}' ]; then echo '{"ok":true,"result":{"wait":{"satisfied":false}}}'; exit 1; else echo '{"ok":true,"result":{"wait":{"satisfied":true}}}'; fi ;;
   'worktree rm') [ -z "$ORCA_TERMINAL_HANDLE$ORCA_PANE_KEY" ] && git -C '${made.main}' worktree remove '${made.tree}' && echo '{"ok":true}' ;;
@@ -503,7 +520,7 @@ esac`)
   const times = text => seen().split(text).length - 1
   const log = join(state, 'finished.log')
   const finished = () => existsSync(log) && readFileSync(log, 'utf8').includes('; ')
-  return { ...made, cached, state, log, finished, takeover: at('takeover'), broken: at('broken'), merged, waiting, seen, times }
+  return { ...made, cached, state, log, finished, takeover: at('takeover'), hosting: at('hosting'), broken: at('broken'), merged, waiting, seen, times }
 }
 
 test('a started review closes its tab and removes its worktree by itself once merged', async t => {
@@ -518,6 +535,19 @@ test('a started review closes its tab and removes its worktree by itself once me
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: Deleted branch fix \(was [0-9a-f]+\)\n/)
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; Deleted branch fix \(was [0-9a-f]+\), deleted the remote branch/)
   assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)
+})
+
+test('a worktree hosting the tab of another review is removed only once that tab is gone', async t => {
+  const { tree, state, hosting, merged, seen, times, finished } = startWatched(t)
+  writeFileSync(join(state, 'reviews', 'other.json'), JSON.stringify({ url: 'https://github.com/acme/app/pull/9', token: 'other', handle: 'term_9' }))
+  writeFileSync(hosting, '')
+  writeFileSync(merged, '')
+  await until(() => times('terminal list --worktree path:') > 2)
+  assert.doesNotMatch(seen(), /worktree rm/)
+  assert.equal(existsSync(tree), true)
+  rmSync(hosting)
+  await until(finished)
+  assert.equal(existsSync(tree), false)
 })
 
 test('a merged review that waits on a person keeps its tab', async t => {

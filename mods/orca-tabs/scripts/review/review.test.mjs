@@ -978,7 +978,7 @@ for (const [agent, command] of [
   ['grok', /^cd .* && grok --permission-mode bypassPermissions -- .*microlink-loop-review/m]
 ]) test(`started from another workspace, a ${agent} review is a tab of that workspace, working in the checkout`, t => {
   const { dir, tree, stdout, sent } = openReview(t, { agent, caller: CALLER, orca: ORCA_WITH_TABS })
-  assert.ok(sent.includes(`terminal\ncreate\n--worktree\nid:${CALLER}\n--title\nrev: dotfiles#27\n--command\n`), sent)
+  assert.ok(sent.includes(`terminal\ncreate\n--worktree\nid:${CALLER}\n--title\nrev: dotfiles#27\n--keep-open\n--command\n`), sent)
   assert.match(sent, command)
   assert.doesNotMatch(sent, /agent\nlaunch|--focus/)
   assert.ok(sent.includes('--terminal\nterm_2\n--title\nrev: dotfiles#27\n'), sent)
