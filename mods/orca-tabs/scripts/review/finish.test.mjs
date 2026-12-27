@@ -359,6 +359,26 @@ for (const name of ['node_modules', 'dist', 'build', 'coverage', '.nyc_output', 
   })
 }
 
+test('a review that starts while the tabs are listed keeps the worktree', t => {
+  const made = checkout(t)
+  let claim = { at: Date.now() }
+  const listTabs = () => {
+    claim = { handle: 'term_late' }
+    return { ok: true, result: { terminals: [] } }
+  }
+  assert.match(remove(made, { listTabs, reviewClaims: () => [claim] }), /: a review is starting$/)
+})
+
+test('a review recorded between the first claims read and the listing keeps the worktree', t => {
+  const made = checkout(t)
+  let claims = []
+  const listTabs = () => {
+    claims = [{ handle: 'term_late' }]
+    return { ok: true, result: { terminals: [{ handle: 'term_late' }] } }
+  }
+  assert.match(remove(made, { listTabs, reviewClaims: () => claims }), /: one of its tabs is a review$/)
+})
+
 test('a shell tab that is no review does not keep a worktree', t => {
   const made = checkout(t)
   const listTabs = path => ({ ok: true, result: { terminals: path === made.tree ? [{ handle: 'term_shell' }] : [{ handle: 'term_review' }] } })

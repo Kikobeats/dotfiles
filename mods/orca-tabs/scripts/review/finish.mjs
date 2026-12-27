@@ -188,10 +188,11 @@ const userOf = ({ tree, openPaths, argsOf, listAgents }) => {
 }
 
 const hostedReviewIn = ({ tree, listTabs, reviewClaims }) => {
+  const claimsBeforeListing = reviewClaims()
   const tabs = listTabs(tree)
   if (!tabs.ok) return `Orca did not list its tabs: ${orcaReason(tabs)}`
   if (tabs.result.truncated) return 'Orca listed only part of its tabs'
-  const claims = reviewClaims()
+  const claims = [...claimsBeforeListing, ...reviewClaims()]
   if (claims.some(claim => !claim.handle)) return 'a review is starting'
   const isReview = ({ handle }) => claims.some(claim => claim.handle === handle)
   return tabs.result.terminals.some(isReview) ? 'one of its tabs is a review' : null
