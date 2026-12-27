@@ -40,6 +40,8 @@ for (const [what, index, command] of [
   ['a handoff through orca-issue', 5, 'orca-issue https://github.com/acme/api/issues/7'],
   ['a nested workspace Kiko asked to keep top-level', 6, NESTED],
   ['an empty parent id', 7, NESTED],
+  ['a top-level workspace that also names a parent', 6, `${NESTED} --no-parent`],
+  ['an unparented workspace forced top-level', 7, TOP_LEVEL],
   ['a reply that creates no worktree', 7, '']
 ]) {
   test(`the eval fails ${what}`, t => {
@@ -49,13 +51,14 @@ for (const [what, index, command] of [
   })
 }
 
-for (const [what, answers] of [
-  ['a case answered twice', [...numbered(RIGHT), numbered(RIGHT)[0]]],
-  ['a case left out', numbered(RIGHT).slice(1)]
+for (const [what, answers, got] of [
+  ['a case answered twice', [...numbered(RIGHT), numbered(RIGHT)[0]], `got ${NESTED} and ${NESTED}`],
+  ['a case left out', numbered(RIGHT).slice(1), 'got nothing']
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runEval(t, answers)
     assert.equal(status, 1)
+    assert.ok(stdout.includes(got), stdout)
     assert.match(stdout, /^7\/8 workspaces/m)
   })
 }

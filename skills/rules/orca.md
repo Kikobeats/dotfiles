@@ -7,9 +7,10 @@ work (`orca worktree create --agent …`, `orca agent launch …`) is prefixed w
 `orch:` in both places the sidebar shows it, so the person can tell at a glance
 what an agent spawned and is coordinating.
 
-- MUST: Keep the sidebar one level deep: the conversation Kiko started is the
-  root, and every orchestrated workspace is its direct child, in this repo or
-  another. An orch that starts an orch makes a sibling. Pass exactly this to
+- MUST: Keep the sidebar one level deep: the top workspace of your lineage,
+  normally the conversation Kiko started, is the root, and every orchestrated
+  workspace is its direct child, in this repo or another. An orch that starts an
+  orch makes a sibling. Pass exactly this to
   `orca worktree create`, and leave it out only when `ORCA_WORKTREE_ID` is empty:
 
   ```bash
