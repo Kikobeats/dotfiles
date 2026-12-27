@@ -316,6 +316,96 @@ test('a deleted local branch leaves no configuration behind', async t => {
   assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
 })
 
+const storedAs = (made, name, at = made.head) => {
+  must(['branch', '-D', 'fix'], made.main)
+  must(['branch', name, at], made.main)
+}
+
+const branchNames = made => must(['for-each-ref', '--format=%(refname:short)', 'refs/heads'], made.main).split('\n')
+
+test('a local branch stored in another case is deleted, with the configuration of the pull request branch', async t => {
+  const made = repository(t)
+  storedAs(made, 'FIX')
+  must(['config', 'branch.fix.remote', 'origin'], made.main)
+  assert.match((await clean(made)).message, /^Deleted branch FIX/)
+  assert.deepEqual(branchNames(made), ['master'])
+  assert.equal(git(['config', 'branch.fix.remote'], made.main), null)
+})
+
+for (const spelling of ['fix', 'FIX']) {
+  test(`a branch stored as FIX stays while a worktree has ${spelling} checked out`, async t => {
+    const made = repository(t)
+    storedAs(made, 'FIX')
+    const other = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', '--detach', other], made.main)
+    must(['symbolic-ref', 'HEAD', `refs/heads/${spelling}`], other)
+    assert.match((await clean(made)).message, /^kept the local branch: a worktree is using it/)
+    assert.deepEqual(branchNames(made), ['FIX', 'master'])
+  })
+}
+
+const conflictingApply = (made, other) => {
+  writeFileSync(join(other, 'file'), 'theirs\n')
+  must(['add', 'file'], other)
+  must(['commit', '-q', '-m', 'theirs'], other)
+  const theirs = must(['rev-parse', 'HEAD'], other)
+  must(['reset', '-q', '--hard', 'HEAD~1'], other)
+  writeFileSync(join(other, 'file'), 'ours\n')
+  must(['add', 'file'], other)
+  must(['commit', '-q', '-m', 'ours'], other)
+  const ours = must(['rev-parse', 'HEAD'], other)
+  git(['rebase', '--apply', theirs], other)
+  must(['cat-file', '-e', ours], other)
+}
+
+const IN_PROGRESS = {
+  'a merge rebase': (made, other) => git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], other),
+  'an apply rebase': conflictingApply,
+  'a bisect': (made, other) => {
+    for (const message of ['second', 'third', 'fourth']) must(['commit', '-q', '--allow-empty', '-m', message], other)
+    must(['bisect', 'start', 'HEAD', 'HEAD~3'], other)
+    assert.equal(must(['branch', '--show-current'], other), '')
+  }
+}
+
+for (const [state, begin] of Object.entries(IN_PROGRESS)) {
+  test(`a branch stored as FIX stays while a worktree is in the middle of ${state} on fix`, async t => {
+    const made = repository(t)
+    storedAs(made, 'FIX')
+    const other = join(made.dir, 'other')
+    must(['worktree', 'add', '-q', '--detach', other, made.head], made.main)
+    must(['symbolic-ref', 'HEAD', 'refs/heads/fix'], other)
+    begin(made, other)
+    const stored = must(['rev-parse', 'refs/heads/FIX'], made.main)
+    const outcome = await clean(made, { pr: { head: stored } })
+    assert.match(outcome.message, /^kept the local branch: a worktree is using it/)
+    assert.deepEqual(branchNames(made), ['FIX', 'master'])
+  })
+}
+
+test('the branch spelled like the pull request is deleted before an older one in another case', async t => {
+  const made = repository(t)
+  storedAs(made, 'FIX', must(['rev-parse', 'master'], made.main))
+  must(['pack-refs', '--all'], made.main)
+  must(['update-ref', 'refs/heads/fix', made.head], made.main)
+  assert.match((await clean(made)).message, /^Deleted branch fix /)
+})
+
+test('commits the pull request does not have keep a branch stored in another case', async t => {
+  const made = repository(t)
+  storedAs(made, 'FIX', must(['commit-tree', '-p', made.head, '-m', 'mine', 'HEAD^{tree}'], made.main))
+  assert.match((await clean(made)).message, /^kept the local branch: it has commits/)
+  assert.deepEqual(branchNames(made), ['FIX', 'master'])
+})
+
+test('on a disk that does not ignore case, a branch spelled another way is left alone', async t => {
+  const made = repository(t)
+  storedAs(made, 'FIX')
+  must(['config', 'core.ignorecase', 'false'], made.main)
+  assert.match((await clean(made)).message, /^no local branch/)
+  assert.deepEqual(branchNames(made), ['FIX', 'master'])
+})
+
 const held = {
   bisecting: tree => must(['bisect', 'start'], tree),
   rebasing: tree => assert.equal(git(['rebase', '-q', '--exec', 'false', 'HEAD~1'], tree), null)
@@ -410,7 +500,8 @@ for (const [what, commands, message] of [
   ['the merged commit', ['cat-file'], /merged commit could not be fetched/],
   ['the branch itself', ['for-each-ref'], /it could not be read/],
   ['the comparison', ['rev-list'], /could not be compared/],
-  ['the worktrees after git refused the delete', ['branch', 'worktree'], /git would not delete it/]
+  ['the worktrees', ['worktree'], /the worktrees could not be listed/],
+  ['the delete itself', ['branch'], /git would not delete it/]
 ]) {
   test(`a local branch stays when ${what} cannot be read`, async t => {
     const made = repository(t)

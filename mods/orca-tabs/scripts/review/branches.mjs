@@ -1,5 +1,5 @@
-import { fetchHead } from './finish.mjs'
-import { remoteRepo } from './lib.mjs'
+import { fetchHead, treeUsing } from './finish.mjs'
+import { remoteRepo, sameRefOn } from './lib.mjs'
 
 const OPEN_FROM_BRANCH = 'query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){associatedPullRequests(states:OPEN){totalCount}}}}'
 const COUNT_ONLY = /^\d+$/
@@ -39,7 +39,10 @@ const openUsersOf = async spec => {
   return counts.reduce((total, count) => total + Number(count), 0)
 }
 
-const checkedOut = ({ main, ref, git }) => git(['worktree', 'list', '--porcelain'], main)?.split('\n').includes(`branch ${ref}`)
+const holderTree = ({ main, ref, git, isSameRef }) => {
+  const porcelain = git(['worktree', 'list', '--porcelain'], main)
+  return porcelain === null ? undefined : treeUsing({ porcelain, tree: main, ref, git, isSameRef })
+}
 
 const recorded = (line, record) => {
   try {
@@ -52,17 +55,27 @@ const recorded = (line, record) => {
 
 const localBranchOutcome = spec => {
   const { main, forge, number, pr, ref, git, owns, record } = spec
-  const listed = git(['for-each-ref', '--format=%(refname)', ref], main)
+  const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads'], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
-  if (!listed.split('\n').includes(ref)) return gone('no local branch')
+  const isSameRef = sameRefOn({ tree: main, git })
+  const heads = listed.split('\n')
+  const stored = heads.includes(ref) ? ref : heads.find(head => isSameRef(head, ref))
+  if (!stored) return gone('no local branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
-  const ahead = git(['rev-list', '--count', `${pr.head}..${ref}`], main)
+  const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
   if (ahead !== '0') return settled('kept the local branch: it has commits the pull request does not')
   if (!owns()) return disowned('local')
-  const deleted = git(['branch', '-D', pr.branch], main)
-  if (deleted !== null) return gone(recorded(deleted.replace(/\.$/, ''), record))
-  return checkedOut(spec) ? settled('kept the local branch: a worktree is using it') : retry('kept the local branch: git would not delete it')
+  const inUse = 'kept the local branch: a worktree is using it'
+  const holder = () => holderTree({ main, ref: stored, git, isSameRef })
+  const held = holder()
+  if (held === undefined) return retry('kept the local branch: the worktrees could not be listed')
+  if (held) return settled(inUse)
+  const name = stored.slice('refs/heads/'.length)
+  const deleted = git(['branch', '-D', name], main)
+  if (deleted === null) return holder() ? settled(inUse) : retry('kept the local branch: git would not delete it')
+  if (name !== pr.branch) git(['config', '--remove-section', `branch.${pr.branch}`], main)
+  return gone(recorded(deleted.replace(/\.$/, ''), record))
 }
 
 const originUrls = ({ main, git }) => [[], ['--push']].map(direction => git(['remote', 'get-url', ...direction, '--all', 'origin'], main))

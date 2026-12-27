@@ -207,6 +207,16 @@ fetched or created. If Orca still puts the new worktree
 on another branch name, that worktree is removed again, and its branch only if
 Orca made it.
 
+On a disk that ignores case, git can store `Kiko/fix` as `kiko/fix` when a
+`kiko/` folder of refs exists. Orca compares names exactly and cannot use such a
+branch, so the worktree starts on a temporary branch at the fetched commit, is
+switched to the pull request's branch, and the temporary branch is deleted. Orca
+then drops its link to the pull request. When a worktree has the branch checked
+out, or is rebasing or bisecting it, under another case, the review stops and
+leaves that worktree alone. It also stops when a local branch in another case has
+commits the pull request's branch does not. After a merge, the branch is deleted
+under the spelling git stored.
+
 A fork's pull request has no branch of this repo, so it is reviewed where it
 was before: the current checkout, or for a URL of another repo, the main
 checkout open in Orca, else any of them.
