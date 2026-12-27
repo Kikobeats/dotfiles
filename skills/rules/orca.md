@@ -25,12 +25,11 @@ start through the `orca` CLI to hand off or coordinate work
 - MUST: When you created the worktree, also prefix the workspace row:
   `orca worktree set --worktree path:<worktree path> --display-name "orch: <name>" --json`.
   The tab title alone leaves the workspace row on the worktree's `--name`.
-- MUST: Check that each command answers `"ok": true`, printed only with
-  `--json`. `orca terminal list` and `show` print the program's title, not the
-  tab's; `orca worktree show` prints `displayName`.
-- NEVER: Use `rev:`. It belongs to the review sessions that `/review-claude`,
-  `/review-gemini` and `/review-grok` start, which label themselves `rev: <repo>#<number>`.
-- MUST: Keep the name short and about the task (`orch: Remote MCP route`), not
-  the repo or branch, which the tab already shows.
+- MUST: Check that each command answers `"ok": true` (only with `--json`).
+  `orca worktree show` prints `displayName`; `terminal list` the program's title.
+- NEVER: Use `rev:`, which the `/review-*` sessions use (`rev: <repo>#<number>`).
+- MUST: Keep the name short and about the task (`orch: Remote MCP route`).
 - MUST: Message an orchestrated session with `orca orchestration send`, never
   by typing into its terminal.
+- MUST: End each row with ` · <state>` (what it waits for), kept current. A row only your
+  sub-agents use is `checkout: <name> · <state>`; when a session starts there, make it `orch:` and close the idle shell tab.
