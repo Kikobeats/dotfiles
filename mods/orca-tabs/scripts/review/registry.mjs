@@ -100,15 +100,13 @@ const underLock = (path, body) => {
   }
 }
 
-export const claimedHandles = dir =>
-  new Set(
-    readdirSync(dir)
-      .filter(name => name.endsWith('.json'))
-      .map(name => parseClaim(readRaw(join(dir, name)))?.handle)
-      .filter(Boolean)
-  )
-
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
+
+export const recordedOrStartingClaims = (dir, now = Date.now()) =>
+  readdirSync(dir)
+    .filter(name => name.endsWith('.json'))
+    .map(name => parseClaim(readRaw(join(dir, name))))
+    .filter(claim => claim && isHeld(claim, now, () => true))
 
 export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   mkdirSync(dir, { recursive: true })

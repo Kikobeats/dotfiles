@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimedHandles, claimHasHandle, claimReview, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordedOrStartingClaims, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -435,11 +435,15 @@ test('one of two racing takeovers wins', async t => {
   }
 })
 
-test('the claimed handles are those of recorded claims only', t => {
+test('the claims that can hold a workspace are the recorded and the still starting', t => {
   const dir = registry(t)
-  writeFileSync(join(dir, 'recorded.json'), JSON.stringify({ url: URL, token: 'a', handle: 'term_1' }))
-  writeFileSync(join(dir, 'starting.json'), JSON.stringify({ url: URL, token: 'b' }))
+  const now = CLAIM_GRACE_MS * 2
+  const write = (name, claim) => writeFileSync(join(dir, name), JSON.stringify(claim))
+  write('recorded.json', { handle: 'term_1', at: 0 })
+  write('starting.json', { token: 'starting', at: now - 1 })
+  write('abandoned.json', { token: 'abandoned', at: 0 })
+  write('left.json.1.tmp', { handle: 'term_2', at: 0 })
   writeFileSync(join(dir, 'broken.json'), '{')
-  writeFileSync(join(dir, 'left.json.1.tmp'), JSON.stringify({ handle: 'term_2' }))
-  assert.deepEqual(claimedHandles(dir), new Set(['term_1']))
+  const held = recordedOrStartingClaims(dir, now).map(claim => claim.handle ?? claim.token)
+  assert.deepEqual(held.sort(), ['starting', 'term_1'])
 })

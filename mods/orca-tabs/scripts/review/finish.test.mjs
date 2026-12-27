@@ -249,7 +249,7 @@ const removal = ({ main, tree, head }, over = {}) =>
     argsOf: IDLE,
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     listTabs: () => ({ ok: true, result: { terminals: [] } }),
-    reviewHandles: () => new Set(['term_review']),
+    reviewClaims: () => [{ handle: 'term_review' }],
     removeTree: () => ({ ok: git(['worktree', 'remove', tree], main) !== null }),
     ...over
   })
@@ -317,6 +317,7 @@ const KEPT = {
   'a tab that is a review': () => ({ listTabs: () => ({ ok: true, result: { terminals: [{ handle: 'term_review' }] } }) }),
   'tabs that cannot be listed': () => ({ listTabs: () => ({ ok: false }) }),
   'a partial list of tabs': () => ({ listTabs: () => ({ ok: true, result: { truncated: true, terminals: [] } }) }),
+  'a review still starting': () => ({ reviewClaims: () => [{ at: Date.now() }] }),
   'a removal still under way': () => ({ removeTree: () => ({ ok: true }) }),
   'a removal Orca refuses': () => ({ removeTree: () => ({ ok: false, error: { message: 'busy' } }) })
 }
@@ -332,6 +333,7 @@ const TRIED_AGAIN = new Set([
   'a tab that is a review',
   'tabs that cannot be listed',
   'a partial list of tabs',
+  'a review still starting',
   'a removal still under way',
   'a removal Orca refuses'
 ])
@@ -406,7 +408,7 @@ const laterRemoval = (made, over) =>
     argsOf: IDLE,
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     listTabs: () => ({ ok: true, result: { terminals: [] } }),
-    reviewHandles: () => new Set(),
+    reviewClaims: () => [],
     ...over
   })
 

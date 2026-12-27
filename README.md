@@ -241,9 +241,9 @@ it cannot give the branch a worktree.
 
 A started review leaves a small background process, `scripts/review/watch.mjs`,
 that checks once a minute. When the pull request is merged or closed and the
-reviewer has been idle for two checks in a row, it closes the review tab. A tab
-whose worktree has moved to another branch is doing follow-up work: it stays
-open for good and stops counting as a running review, so a reopened pull request
+reviewer has been idle for two checks in a row, it closes the review tab. When
+the checkout under review has moved to another branch, the reviewer is doing
+follow-up work: its tab stays open for good and stops counting as a running review, so a reopened pull request
 can be reviewed again. A fork's pull request has no branch to compare with, so
 its tab closes.
 After a merge the process also cleans up:
@@ -266,7 +266,7 @@ It never forces a worktree removal. A worktree stays when the pull request was
 closed without merging, or when it has uncommitted changes, commits the pull
 request lacks, another branch checked out, an ignored file that is not build
 output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
-agent chat, the tab of a review, or a program running in it or holding one of its
+agent chat, the tab of a review (or any review still starting), or a program running in it or holding one of its
 files open. The same file and program checks keep the `loop-review` tree, and
 `loop-review-prune` then applies its own rule for commits. The watcher retries
 while something is running, the pruner could not finish, or a branch could not
