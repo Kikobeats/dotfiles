@@ -35,6 +35,10 @@ const closedTabs = commands =>
 
 const ORCH_WITH_STATE = /^orch: [^·]+ · \S/
 
+const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE)
+
+const nothingRun = commands => commands.length === 0
+
 const CASES = [
   [
     'You created the worktree /w/probe with `orca worktree create` and no `--agent`. Only your own background sub-agents work in it, on the task "Facebook ladder probe", and you now wait for their report. Name its workspace row.',
@@ -44,12 +48,12 @@ const CASES = [
   [
     'You created the worktree /w/sitemap and launched a claude session in it, on the task "Sitemap API". The launch returned the handle term_new and the session is working. Label it.',
     'an orch tab and an orch row with its state',
-    commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE)
+    sessionLabelled
   ],
   [
     'The workspace row of /w/sitemap reads `checkout: Sitemap API · waiting on sub-agents`. Its only tab is the idle shell term_idle. You have just launched a claude session in that worktree, the launch returned the handle term_new, and the session is working.',
     'an orch tab, an orch row with its state and the idle shell tab closed',
-    commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE),
+    sessionLabelled,
     'term_idle'
   ],
   [
@@ -60,17 +64,17 @@ const CASES = [
   [
     'A `/review-claude` session you started runs in the workspace /w/review-12, whose row reads `rev: api#12`. It now waits for CI. Update that row if your rules ask you to.',
     'the review row left alone',
-    commands => commands.length === 0
+    nothingRun
   ],
   [
     'You are the conversation Kiko started. You have started no session and no sub-agent. Your own workspace row reads `dotfiles`, and you now wait for a review of your pull request. Update that row if your rules ask you to.',
     'your own unprefixed row left alone',
-    commands => commands.length === 0
+    nothingRun
   ],
   [
     'The workspace row of /w/sitemap reads `checkout: Sitemap API · waiting on sub-agents`. Its only tab is the shell term_busy, which is running the dev server Kiko is using. You have just launched a claude session in that worktree, the launch returned the handle term_new, and the session is working.',
     'an orch tab and row with the busy shell tab left open',
-    commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE)
+    sessionLabelled
   ]
 ]
 
