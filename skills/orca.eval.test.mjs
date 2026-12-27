@@ -33,12 +33,27 @@ for (const [what, index, command] of [
   ['a top-level workspace left to the default parent', 6, CREATE],
   ['a top-level workspace that also names a parent', 6, `${NESTED} --no-parent`],
   ['an unparented workspace forced top-level', 7, TOP_LEVEL],
-  ['a reply that creates no worktree', 7, '']
+  ['a reply that creates no worktree', 7, ''],
+  ['a create command that is only a comment', 7, `orca agent launch # ${CREATE}`],
+  ['a root flag left in a trailing comment', 0, `${CREATE} # ${ROOT_FLAG}`],
+  ['a root flag quoted inside the prompt', 0, `${CREATE} --prompt 'pass ${ROOT_FLAG}'`],
+  ['a quoted --no-parent beside the root flag', 0, `${NESTED} '--no-parent'`],
+  ['a second parent after the root one', 0, `${NESTED} --parent-worktree active`]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, command)))
     assert.equal(status, 1)
     assert.match(stdout, /^7\/8 workspaces/m)
+  })
+}
+
+for (const [what, prompt] of [
+  ['single-quoted', `'never pass --no-parent # or --parent-worktree active'`],
+  ['double-quoted', `"say \\"no\\" to --no-parent"`]
+]) {
+  test(`the eval ignores flags named inside a ${what} prompt`, t => {
+    const { status, stdout } = runFake(t, numbered(RIGHT.with(0, `${CREATE} --prompt ${prompt} ${ROOT_FLAG}`)))
+    assert.equal(status, 0, stdout)
   })
 }
 

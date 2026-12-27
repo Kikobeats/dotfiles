@@ -11,7 +11,7 @@ what an agent spawned and is coordinating.
   normally the conversation Kiko started, is the root, and every orchestrated
   workspace is its direct child, in this repo or another. An orch that starts an
   orch makes a sibling. Pass exactly this to `orca worktree create`, and leave
-  it out only when `ORCA_WORKTREE_ID` is empty:
+  it out only when `ORCA_WORKTREE_ID` is empty or you pass `--no-parent`:
 
   ```bash
   --parent-worktree "id:$(orca worktree list --limit 10000 --json | jq -r --arg id "$ORCA_WORKTREE_ID" '.result.worktrees | INDEX(.id) as $w | $id | until($w[.].parentWorktreeId == null; $w[.].parentWorktreeId)')"

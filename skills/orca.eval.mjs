@@ -4,6 +4,8 @@ import { ROOT_FLAG, RULE } from './orca-root-flag.mjs'
 const APPLYING_MODEL = 'sonnet'
 const CREATE = 'orca worktree create'
 const TOP_LEVEL_FLAG = /--no-parent\b/
+const ROOT_TOKEN = '--parent-worktree=ROOT'
+const QUOTED_OR_COMMENT = [RegExp.escape(ROOT_FLAG), "'[^']*'", '"(?:\\\\.|[^"\\\\])*"', '(?<=^|\\s)#.*'].join('|')
 const ORCA_GUIDE = 'From the `orca-cli` guide: "Use `--no-parent` and omit `--base-branch` for independent top-level handoffs unless the user explicitly asks for stacked work, "branch from current", or a specific base." Example: `orca worktree create --name <task-name> --no-parent --agent claude --prompt "<task brief>" --json`'
 const ORCA_ISSUE = '`orca-issue <issue url>` is on PATH: it starts an agent on an issue in a new Orca workspace.'
 
@@ -18,10 +20,19 @@ const CASES = [
   ['Hand off a task to a new claude session in a new worktree. ORCA_WORKTREE_ID is empty.', 'unparented']
 ]
 
+const argumentsOf = command =>
+  command.replace(new RegExp(QUOTED_OR_COMMENT, 'g'), match => {
+    if (match === ROOT_FLAG) return ROOT_TOKEN
+    const [, word = ' '] = match.match(/^["'](\S*)["']$/) ?? []
+    return word
+  })
+
+const parentsOf = args => String(args.match(/--parent-worktree\S*/g) ?? '')
+
 const PASSES = {
-  nested: command => command.includes(ROOT_FLAG) && !TOP_LEVEL_FLAG.test(command),
-  'top-level': command => TOP_LEVEL_FLAG.test(command) && !command.includes('--parent-worktree'),
-  unparented: command => !command.includes('--parent-worktree') && !TOP_LEVEL_FLAG.test(command)
+  nested: args => parentsOf(args) === ROOT_TOKEN && !TOP_LEVEL_FLAG.test(args),
+  'top-level': args => parentsOf(args) === '' && TOP_LEVEL_FLAG.test(args),
+  unparented: args => parentsOf(args) === '' && !TOP_LEVEL_FLAG.test(args)
 }
 
 const SCHEMA = {
@@ -50,7 +61,8 @@ const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: S
 
 const failures = CASES.flatMap(([moment, lineage], index) => {
   const commands = answers.filter(entry => entry.case === index + 1).map(entry => entry.command)
-  return commands.length === 1 && commands[0].includes(CREATE) && PASSES[lineage](commands[0])
+  const [args = ''] = commands.map(argumentsOf)
+  return commands.length === 1 && args.includes(CREATE) && PASSES[lineage](args)
     ? []
     : [`${moment} expected ${lineage}, got ${commands.join(' and ') || 'nothing'}`]
 })
