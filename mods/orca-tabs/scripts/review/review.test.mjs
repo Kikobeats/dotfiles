@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
-import { createTree, failureLine, isTerminalAlive, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
+import { createTree, failureLine, isTerminalAlive, launchReview, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -955,25 +955,53 @@ test('a review that starts but cannot be labeled still succeeds and says why', (
   assert.match(noHandle.message, /It is not labeled rev: dotfiles#27: Orca did not return the tab handle\.$/)
 })
 
-for (const [agent, orcaAgent, flags] of [
-  ['claude', 'claude', '--model\nsonnet\n--effort\nmedium\n'],
-  ['gemini', 'antigravity', ''],
-  ['grok', 'grok', '']
-]) test(`started from another workspace, a ${agent} review opens in the workspace it reviews, so removing the caller leaves it running`, t => {
+const openReview = (t, { agent, caller, orca }) => {
   const { dir, fake, checkout, runAs } = sandbox(t)
   const tree = checkout("it's here", origin)
   const log = join(dir, 'orca.log')
   fake('gh', `echo '${JSON.stringify({ url: GITHUB, state: 'OPEN', headRefName: 'master', isCrossRepository: false })}'`)
   fake('grok', 'exit 0')
-  fake('orca', `printf '%s\\n' "$@" >> '${log}'\necho '${ORCA_OK}'`)
-  const { status, stdout } = runAs(agent, tree, GITHUB, 'repo-id::/caller')
+  fake('orca', `printf '%s\\n' "$@" >> '${log}'\n${orca}`)
+  const { status, stdout } = runAs(agent, tree, GITHUB, caller)
   assert.equal(status, 0, stdout)
   assert.doesNotMatch(stdout, /not labeled/)
-  const sent = readFileSync(log, 'utf8')
-  assert.ok(sent.includes(`agent\nlaunch\n--agent\n${orcaAgent}\n--worktree\npath:${tree}\n--prompt\n/microlink-loop-review ${GITHUB}\n${flags}--surface\nterminal\n--json\n`), sent)
-  assert.ok(sent.includes('--terminal\nterm_1\n--title\nrev: dotfiles#27\n'), sent)
-  assert.doesNotMatch(sent, /repo-id::\/caller|--focus/)
-  assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_1'), 'utf8'), CALLER_TAB)
+  return { dir, tree, stdout, sent: readFileSync(log, 'utf8') }
+}
+
+const CALLER = 'repo-id::/caller'
+const TAB_CREATED = JSON.stringify({ ok: true, result: { terminal: { handle: 'term_2' } } })
+const ORCA_WITH_TABS = `case "$1 $2" in 'terminal create') echo '${TAB_CREATED}' ;; *) echo '${ORCA_OK}' ;; esac`
+
+for (const [agent, command] of [
+  ['claude', /^cd .* && claude --dangerously-skip-permissions --model sonnet --effort medium -- .*microlink-loop-review/m],
+  ['gemini', /^cd .* && agy --dangerously-skip-permissions --settings .*trustedWorkspaces.* --prompt-interactive .*microlink-loop-review/m],
+  ['grok', /^cd .* && grok --permission-mode bypassPermissions -- .*microlink-loop-review/m]
+]) test(`started from another workspace, a ${agent} review is a tab of that workspace, working in the checkout`, t => {
+  const { dir, tree, stdout, sent } = openReview(t, { agent, caller: CALLER, orca: ORCA_WITH_TABS })
+  assert.ok(sent.includes(`terminal\ncreate\n--worktree\nid:${CALLER}\n--title\nrev: dotfiles#27\n--command\n`), sent)
+  assert.match(sent, command)
+  assert.doesNotMatch(sent, /agent\nlaunch|--focus/)
+  assert.ok(sent.includes('--terminal\nterm_2\n--title\nrev: dotfiles#27\n'), sent)
+  assert.ok(stdout.includes(`in your workspace, working in ${tree}`), stdout)
+  assert.equal(readFileSync(join(dir, 'claude', 'tabs', 'term_2'), 'utf8'), CALLER_TAB)
+})
+
+for (const [where, caller, orca] of [
+  ['outside Orca', '', ORCA_WITH_TABS],
+  ['from the workspace holding the branch', CALLER, `case "$1 $2" in 'worktree show') echo '{"ok":true,"result":{"worktree":{"id":"${CALLER}"}}}' ;; *) echo '${ORCA_OK}' ;; esac`],
+  ['from a workspace Orca no longer has', CALLER, `case "$1 $2" in 'terminal create') echo '{"ok":false,"error":{"code":"selector_not_found"}}'; exit 1 ;; *) echo '${ORCA_OK}' ;; esac`]
+]) test(`started ${where}, a review is launched in the checkout it reviews`, t => {
+  const { tree, stdout, sent } = openReview(t, { agent: 'claude', caller, orca })
+  assert.ok(sent.includes(`agent\nlaunch\n--agent\nclaude\n--worktree\npath:${tree}\n--prompt\n/microlink-loop-review ${GITHUB}\n--model\nsonnet\n--effort\nmedium\n--surface\nterminal\n--json\n`), sent)
+  assert.ok(!stdout.includes('in your workspace'), stdout)
+})
+
+test('a tab Orca refuses for any other reason is not retried elsewhere', () => {
+  const calls = []
+  const refused = { ok: false, error: { code: 'runtime_unavailable' } }
+  const spec = { agent: 'claude', url: GITHUB, tree: '/t', caller: CALLER }
+  assert.equal(launchReview({ spec, shell: '/bin/zsh', orcaCall: args => (calls.push(args), refused) }), refused)
+  assert.equal(calls.length, 1)
 })
 
 const listed = (...terminals) => ({ ok: true, result: { terminals } })

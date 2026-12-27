@@ -157,9 +157,10 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 `/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
 `/microlink-loop-review` in a `claude`, `agy` (Antigravity CLI) or `grok` tab in
 Orca, the way it is typed by hand. The tab opens in the background, in the
-workspace of the checkout it reviews, so you stay where you are typing and
-removing any other workspace, the one you ran it from included, leaves the
-review running:
+workspace you ran the command from, so a session's reviews sit as tabs under it
+and you stay where you are typing. The reviewer still works in the checkout on
+the pull request's branch. Removing that workspace ends its reviews, so do not
+remove one that has a `rev:` tab running:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
@@ -173,10 +174,13 @@ A Claude review always runs on Sonnet at medium effort
 not follow the default that the last `/model` in any chat saved to
 `~/.claude/settings.json`.
 
-Permission flags and folder trust come from Orca's agent launch: an agent that
+From the workspace of the checkout itself, from outside Orca, or from a
+workspace Orca no longer has, the review starts with Orca's agent launch in the
+checkout. Permission flags and folder trust then come from Orca: an agent that
 is not set to full access there stops the review at its first permission
 prompt, and Orca adds the folder of a Gemini review to Antigravity's saved
-`trustedWorkspaces`.
+`trustedWorkspaces`. A tab beside another checkout runs the agent's own command
+with permission prompts off.
 
 They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's

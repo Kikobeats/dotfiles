@@ -28,8 +28,8 @@ start through the `orca` CLI to hand off or coordinate work
 - MUST: Check that each command answers `"ok": true`, printed only with
   `--json`. `orca terminal list` and `show` print the program's title, not the
   tab's; `orca worktree show` prints `displayName`.
-- NEVER: Use `rev:`. It belongs to the review sessions that `/review-claude`,
-  `/review-gemini` and `/review-grok` start, which label themselves `rev: <repo>#<number>`.
+- NEVER: Use `rev:`, the label of `/review-claude`, `-gemini` and `-grok`
+  sessions, or remove a workspace with a running `rev:` tab: that kills it.
 - MUST: Keep the name short and about the task (`orch: Remote MCP route`), not
   the repo or branch, which the tab already shows.
 - MUST: Message an orchestrated session with `orca orchestration send`, never
