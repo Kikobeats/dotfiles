@@ -14,7 +14,7 @@ what an agent spawned and is coordinating.
   it out only when `ORCA_WORKTREE_ID` is empty or you pass `--no-parent`:
 
   ```bash
-  --parent-worktree "id:$(orca worktree list --limit 10000 --json | jq -r --arg id "$ORCA_WORKTREE_ID" '.result.worktrees | INDEX(.id) as $w | $id | until($w[.].parentWorktreeId == null; $w[.].parentWorktreeId)')"
+  --parent-worktree "id:$(orca worktree list --limit 10000 --json | jq -r --arg id "$ORCA_WORKTREE_ID" '.result | if .truncated then error("truncated worktree list") else .worktrees end | INDEX(.id) as $w | $id | until($w[.].parentWorktreeId == null; $w[.].parentWorktreeId)')"
   ```
 - NEVER: Pass `--no-parent`, even for an independent handoff, unless Kiko asks
   for a top-level workspace, and do not start a session with `orca-issue`, which

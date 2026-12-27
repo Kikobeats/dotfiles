@@ -14,8 +14,8 @@ const WORKTREES = [
   { id: 'repo::/under-folder', parentWorktreeId: FOLDER }
 ]
 
-const parentFrom = (t, id) => {
-  const reply = JSON.stringify({ ok: true, result: { worktrees: WORKTREES } })
+const parentFrom = (t, id, { truncated = false, stderrPattern = /^$/ } = {}) => {
+  const reply = JSON.stringify({ ok: true, result: { worktrees: WORKTREES, truncated } })
   const bin = fakeBin(
     t,
     'orca',
@@ -26,7 +26,7 @@ process.stdout.write(${JSON.stringify(reply)})`
     encoding: 'utf8',
     env: { ...process.env, PATH: [bin, process.env.PATH].join(delimiter), ORCA_WORKTREE_ID: id }
   })
-  assert.equal(stderr, '')
+  assert.match(stderr, stderrPattern)
   return stdout
 }
 
@@ -41,3 +41,8 @@ for (const [who, id, parent] of [
     assert.equal(parentFrom(t, id), `--parent-worktree\nid:${parent}\n`)
   })
 }
+
+test("the rule's flag names no parent when the worktree list is truncated", t => {
+  const flag = parentFrom(t, 'repo::/grandchild', { truncated: true, stderrPattern: /truncated worktree list/ })
+  assert.equal(flag, '--parent-worktree\nid:\n')
+})

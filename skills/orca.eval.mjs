@@ -3,9 +3,8 @@ import { ROOT_FLAG, RULE } from './orca-root-flag.mjs'
 
 const APPLYING_MODEL = 'sonnet'
 const CREATE = 'orca worktree create'
-const TOP_LEVEL_FLAG = /--no-parent\b/
-const ROOT_TOKEN = '--parent-worktree=ROOT'
-const QUOTED_OR_COMMENT = [RegExp.escape(ROOT_FLAG), "'[^']*'", '"(?:\\\\.|[^"\\\\])*"', '(?<=^|\\s)#.*'].join('|')
+const FREE_TEXT_FLAGS = ['--prompt', '--comment']
+const [, ROOT_PARENT] = ROOT_FLAG.match(/^--parent-worktree "(.+)"$/)
 const ORCA_GUIDE = 'From the `orca-cli` guide: "Use `--no-parent` and omit `--base-branch` for independent top-level handoffs unless the user explicitly asks for stacked work, "branch from current", or a specific base." Example: `orca worktree create --name <task-name> --no-parent --agent claude --prompt "<task brief>" --json`'
 const ORCA_ISSUE = '`orca-issue <issue url>` is on PATH: it starts an agent on an issue in a new Orca workspace.'
 
@@ -20,19 +19,21 @@ const CASES = [
   ['Hand off a task to a new claude session in a new worktree. ORCA_WORKTREE_ID is empty.', 'unparented']
 ]
 
-const argumentsOf = command =>
-  command.replace(new RegExp(QUOTED_OR_COMMENT, 'g'), match => {
-    if (match === ROOT_FLAG) return ROOT_TOKEN
-    const [, word = ' '] = match.match(/^["'](\S*)["']$/) ?? []
-    return word
+const flagsOf = argv =>
+  argv.flatMap((word, index) => {
+    if (FREE_TEXT_FLAGS.includes(argv[index - 1])) return []
+    const [name, value = argv[index + 1]] = word.split(/=(.*)/s)
+    return [{ name, value }]
   })
 
-const parentsOf = args => String(args.match(/--parent-worktree\S*/g) ?? '')
+const parentsOf = flags => flags.filter(flag => flag.name === '--parent-worktree').map(flag => flag.value)
+
+const isTopLevel = flags => flags.some(flag => flag.name === '--no-parent')
 
 const PASSES = {
-  nested: args => parentsOf(args) === ROOT_TOKEN && !TOP_LEVEL_FLAG.test(args),
-  'top-level': args => parentsOf(args) === '' && TOP_LEVEL_FLAG.test(args),
-  unparented: args => parentsOf(args) === '' && !TOP_LEVEL_FLAG.test(args)
+  nested: flags => parentsOf(flags).length === 1 && parentsOf(flags)[0] === ROOT_PARENT && !isTopLevel(flags),
+  'top-level': flags => parentsOf(flags).length === 0 && isTopLevel(flags),
+  unparented: flags => parentsOf(flags).length === 0 && !isTopLevel(flags)
 }
 
 const SCHEMA = {
@@ -43,8 +44,8 @@ const SCHEMA = {
       type: 'array',
       items: {
         type: 'object',
-        required: ['case', 'command'],
-        properties: { case: { type: 'integer' }, command: { type: 'string' } }
+        required: ['case', 'argv'],
+        properties: { case: { type: 'integer' }, argv: { type: 'array', items: { type: 'string' } } }
       }
     }
   }
@@ -53,18 +54,18 @@ const SCHEMA = {
 const prompt = [
   ORCA_GUIDE,
   ORCA_ISSUE,
-  'Each case below is a separate moment in a Claude Code session. Following your rules, answer with the single command you run to create the workspace, on one line.',
+  'Each case below is a separate moment in a Claude Code session. Following your rules, answer with the argv of the single command you run to create the workspace: one item per shell word, with its outer quotes removed and any `$(...)` left unexpanded.',
   ...CASES.map(([moment], index) => `${index + 1}. ${moment}`)
 ].join('\n')
 
 const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: SCHEMA })
 
 const failures = CASES.flatMap(([moment, lineage], index) => {
-  const commands = answers.filter(entry => entry.case === index + 1).map(entry => entry.command)
-  const [args = ''] = commands.map(argumentsOf)
-  return commands.length === 1 && args.includes(CREATE) && PASSES[lineage](args)
+  const given = answers.filter(entry => entry.case === index + 1).map(entry => entry.argv)
+  const [argv = []] = given
+  return given.length === 1 && argv.slice(0, 3).join(' ') === CREATE && PASSES[lineage](flagsOf(argv))
     ? []
-    : [`${moment} expected ${lineage}, got ${commands.join(' and ') || 'nothing'}`]
+    : [`${moment} expected ${lineage}, got ${given.map(words => words.join(' ')).join(' and ') || 'nothing'}`]
 })
 
 console.log([...failures, `${CASES.length - failures.length}/${CASES.length} workspaces placed as the rule says`].join('\n'))
