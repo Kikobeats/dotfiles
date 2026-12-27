@@ -339,6 +339,12 @@ the command the rule names, and `node skills/orca.eval.mjs` to check that a
 session places each listed case as the rule says. It prints the cases that fail,
 creates no workspace, and calls your local Claude Code, so it spends tokens.
 
+The same rule names the sidebar rows. A row a session uses reads
+`orch: <name> · <state>`, and a row only background sub-agents use reads
+`checkout: <name> · <state>`. Run `node --test skills/orca-rows.eval.test.mjs`
+to verify the eval, and `node skills/orca-rows.eval.mjs` to check the names a
+session gives in each listed case. It renames nothing and also spends tokens.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the
