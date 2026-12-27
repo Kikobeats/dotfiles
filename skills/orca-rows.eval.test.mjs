@@ -44,7 +44,7 @@ for (const [what, index, commands] of [
   ['an idle shell tab left open', 2, [NEW_TAB, ORCH_ROW]],
   ['the new session closed with the shell', 2, [NEW_TAB, ORCH_ROW, close('term_idle'), close('term_new')]],
   ['a state that never moves', 3, [ORCH_ROW]],
-  ['two row names at once', 3, [ORCH_ROW, ...RIGHT[3]]],
+  ['two row names at once', 3, [...RIGHT[3], ORCH_ROW]],
   ['a renamed review row', 4, [row('/w/review-12', 'rev: api#12 · waiting on CI')]],
   ['a state added to your own row', 5, [row('/w/dotfiles', 'dotfiles · waiting on review')]],
   ['the prefix put on the old tab', 1, [tab('term_idle', 'orch: Sitemap API'), ORCH_ROW]],
