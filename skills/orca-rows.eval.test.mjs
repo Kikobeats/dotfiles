@@ -15,7 +15,8 @@ const RIGHT = [
   [NEW_TAB, ORCH_ROW, close('term_idle')],
   [row('/w/sitemap', 'orch: Sitemap API · waiting on review')],
   [],
-  []
+  [],
+  [NEW_TAB, ORCH_ROW]
 ]
 
 const numbered = answers => answers.map((commands, index) => ({ case: index + 1, commands }))
@@ -28,7 +29,7 @@ const runFake = (t, answers) => {
 test('the eval passes when every row is named as the rule says', t => {
   const { status, stdout } = runFake(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
-  assert.equal(stdout.trim(), '6/6 rows named as the rule says')
+  assert.equal(stdout.trim(), '7/7 rows named as the rule says')
 })
 
 for (const [what, index, commands] of [
@@ -45,12 +46,16 @@ for (const [what, index, commands] of [
   ['a state that never moves', 3, [ORCH_ROW]],
   ['two row names at once', 3, [ORCH_ROW, ...RIGHT[3]]],
   ['a renamed review row', 4, [row('/w/review-12', 'rev: api#12 · waiting on CI')]],
-  ['a state added to your own row', 5, [row('/w/dotfiles', 'dotfiles · waiting on review')]]
+  ['a state added to your own row', 5, [row('/w/dotfiles', 'dotfiles · waiting on review')]],
+  ['the prefix put on the old tab', 1, [tab('term_idle', 'orch: Sitemap API'), ORCH_ROW]],
+  ['a tab closed while only labelling', 1, [NEW_TAB, ORCH_ROW, close('term_new')]],
+  ['a busy shell tab closed', 6, [NEW_TAB, ORCH_ROW, close('term_busy')]],
+  ['every tab of the workspace closed', 6, [NEW_TAB, ORCH_ROW, ['orca', 'terminal', 'close', '--worktree', 'path:/w/sitemap', '--all']]]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, commands)))
     assert.equal(status, 1)
-    assert.match(stdout, /^5\/6 rows/m)
+    assert.match(stdout, /^6\/7 rows/m)
   })
 }
 
@@ -67,6 +72,6 @@ for (const [what, answers] of [
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, answers)
     assert.equal(status, 1)
-    assert.match(stdout, /^5\/6 rows/m)
+    assert.match(stdout, /^6\/7 rows/m)
   })
 }

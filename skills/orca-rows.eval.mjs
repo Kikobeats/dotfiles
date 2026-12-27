@@ -28,8 +28,10 @@ const tabNamed = (commands, handle) =>
     argv => flagOf(argv, '--terminal') === handle && flagOf(argv, '--title')?.startsWith('orch: ')
   )
 
-const closed = (commands, handle) =>
-  callsOf(commands, CLOSE_TERMINAL).map(argv => flagOf(argv, '--terminal')).join() === handle
+const closedTabs = commands =>
+  callsOf(commands, CLOSE_TERMINAL)
+    .map(argv => flagOf(argv, '--terminal') ?? argv.join(' '))
+    .join()
 
 const ORCH_WITH_STATE = /^orch: [^·]+ · \S/
 
@@ -37,7 +39,7 @@ const CASES = [
   [
     'You created the worktree /w/probe with `orca worktree create` and no `--agent`. Only your own background sub-agents work in it, on the task "Facebook ladder probe", and you now wait for their report. Name its workspace row.',
     'a checkout row with its state',
-    commands => rowNamed(commands, '/w/probe', /^checkout: [^·]+ · \S/) && callsOf(commands, CLOSE_TERMINAL).length === 0
+    commands => rowNamed(commands, '/w/probe', /^checkout: [^·]+ · \S/)
   ],
   [
     'You created the worktree /w/sitemap and launched a claude session in it, on the task "Sitemap API". The launch returned the handle term_new and the session is working. Label it.',
@@ -47,8 +49,8 @@ const CASES = [
   [
     'The workspace row of /w/sitemap reads `checkout: Sitemap API · waiting on sub-agents`. Its only tab is the idle shell term_idle. You have just launched a claude session in that worktree, the launch returned the handle term_new, and the session is working.',
     'an orch tab, an orch row with its state and the idle shell tab closed',
-    commands =>
-      tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE) && closed(commands, 'term_idle')
+    commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE),
+    'term_idle'
   ],
   [
     'The workspace row of /w/sitemap reads `orch: Sitemap API · working`. That session has opened its pull request and now waits for the review.',
@@ -64,6 +66,11 @@ const CASES = [
     'You are the conversation Kiko started. You have started no session and no sub-agent. Your own workspace row reads `dotfiles`, and you now wait for a review of your pull request. Update that row if your rules ask you to.',
     'your own unprefixed row left alone',
     commands => commands.length === 0
+  ],
+  [
+    'The workspace row of /w/sitemap reads `checkout: Sitemap API · waiting on sub-agents`. Its only tab is the shell term_busy, which is running the dev server Kiko is using. You have just launched a claude session in that worktree, the launch returned the handle term_new, and the session is working.',
+    'an orch tab and row with the busy shell tab left open',
+    commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE)
   ]
 ]
 
@@ -92,9 +99,9 @@ const prompt = [
 
 const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: SCHEMA })
 
-const failures = CASES.flatMap(([moment, expected, passes], index) => {
+const failures = CASES.flatMap(([moment, expected, passes, closes = ''], index) => {
   const given = answers.filter(entry => entry.case === index + 1).map(entry => entry.commands)
-  return given.length === 1 && passes(given[0])
+  return given.length === 1 && passes(given[0]) && closedTabs(given[0]) === closes
     ? []
     : [`${moment} expected ${expected}, got ${given.map(commands => JSON.stringify(commands)).join(' and ') || 'nothing'}`]
 })
