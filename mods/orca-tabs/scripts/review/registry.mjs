@@ -102,10 +102,15 @@ const underLock = (path, body) => {
 
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
 
+const listedClaim = (path, now) => {
+  const raw = readRaw(path)
+  return raw ? parseClaim(raw) : { at: now }
+}
+
 export const recordedOrStartingClaims = (dir, now = Date.now()) =>
   readdirSync(dir)
     .filter(name => name.endsWith('.json'))
-    .map(name => parseClaim(readRaw(join(dir, name))))
+    .map(name => listedClaim(join(dir, name), now))
     .filter(claim => claim && isHeld(claim, now, () => true))
 
 export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {

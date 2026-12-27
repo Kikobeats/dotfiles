@@ -444,8 +444,9 @@ test('the claims that can hold a workspace are the recorded and the still starti
   write('abandoned.json', { token: 'abandoned', at: 0 })
   write('left.json.1.tmp', { handle: 'term_2', at: 0 })
   writeFileSync(join(dir, 'broken.json'), '{')
-  const held = recordedOrStartingClaims(dir, now).map(claim => claim.handle ?? claim.token)
-  assert.deepEqual(held.sort(), ['starting', 'term_1'])
+  symlinkSync(join(dir, 'renamed-meanwhile'), join(dir, 'vanished.json'))
+  const held = recordedOrStartingClaims(dir, now).map(claim => claim.handle ?? claim.token ?? claim.at)
+  assert.deepEqual(held.sort(), [now, 'starting', 'term_1'].sort())
 })
 
 test('a tab left open stops counting as a review but still holds its workspace', t => {
