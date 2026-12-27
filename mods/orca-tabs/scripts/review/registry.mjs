@@ -151,7 +151,7 @@ const retireClaimIf = (path, isOwn, retire) =>
   applied(underLock(path, () => {
     const current = parseClaim(readRaw(path))
     if (!current?.token || !isOwn(current)) return false
-    retire(current)
+    retire()
     return true
   }))
 
