@@ -23,8 +23,8 @@ start through the `orca` CLI to hand off or coordinate work
   `orca terminal rename --terminal <handle> --title "orch: <short task name>" --json`
   with the launch's `result.outcome.handle`.
 - MUST: When you created the worktree, also prefix the workspace row:
-  `orca worktree set --worktree path:<worktree path> --display-name "orch: <name>" --json`.
-  The tab title alone leaves the workspace row on its `--name`.
+  `orca worktree set --worktree path:<worktree path> --display-name "orch: <name> · <state>" --json`.
+  A tab title leaves the row on its `--name`.
 - MUST: Check that each command answers `"ok": true` (only with `--json`).
   `orca worktree show` prints `displayName`; `terminal list`/`show` the program's title.
 - NEVER: Use `rev:`, which the `/review-*` sessions use (`rev: <repo>#<number>`).
