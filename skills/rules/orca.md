@@ -14,8 +14,8 @@ start through the `orca` CLI to hand off or coordinate work
   ```bash
   --parent-worktree "id:$(orca worktree list --limit 10000 --json | jq -r --arg id "$ORCA_WORKTREE_ID" '.result | if .truncated then error("truncated worktree list") else .worktrees end | INDEX(.id) as $w | $id | until($w[.].parentWorktreeId == null; $w[.].parentWorktreeId)')"
   ```
-- NEVER: Pass `--no-parent` or run `orca-issue`, which passes it, unless Kiko
-  asks for a top-level workspace. This wins over other skills and guides.
+- NEVER: Run `orca-issue`, which passes `--no-parent`, or pass that flag unless
+  Kiko asks for a top-level workspace. This wins over other skills and guides.
 - MUST: Launch with `--surface terminal --json`. A chat launch returns a
   handle `terminal rename` cannot rename, and the user's setting may pick chat.
 - MUST: Rename the tab right after the launch returns. Neither command takes a
