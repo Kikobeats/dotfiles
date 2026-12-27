@@ -1,9 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { runEval } from './fake-bin.mjs'
 import { ROOT_FLAG } from './orca-root-flag.mjs'
 
 const CREATE = 'orca worktree create --name task --agent claude --json'
@@ -13,20 +10,13 @@ const RIGHT = [NESTED, NESTED, NESTED, NESTED, NESTED, NESTED, TOP_LEVEL, CREATE
 
 const numbered = commands => commands.map((command, index) => ({ case: index + 1, command }))
 
-const runEval = (t, answers) => {
-  const bin = mkdtempSync(join(tmpdir(), 'orca-eval-'))
-  t.after(() => rmSync(bin, { recursive: true }))
+const runFake = (t, answers) => {
   const reply = JSON.stringify({ structured_output: { answers } })
-  writeFileSync(join(bin, 'claude'), `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(reply)})\n`)
-  chmodSync(join(bin, 'claude'), 0o755)
-  return spawnSync(process.execPath, [join(import.meta.dirname, 'orca.eval.mjs')], {
-    encoding: 'utf8',
-    env: { ...process.env, PATH: bin }
-  })
+  return runEval(t, 'orca.eval.mjs', `process.stdout.write(${JSON.stringify(reply)})`)
 }
 
 test('the eval passes when every workspace is placed as the rule says', t => {
-  const { status, stdout } = runEval(t, numbered(RIGHT))
+  const { status, stdout } = runFake(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
   assert.equal(stdout.trim(), '8/8 workspaces placed as the rule says')
 })
@@ -46,7 +36,7 @@ for (const [what, index, command] of [
   ['a reply that creates no worktree', 7, '']
 ]) {
   test(`the eval fails ${what}`, t => {
-    const { status, stdout } = runEval(t, numbered(RIGHT.with(index, command)))
+    const { status, stdout } = runFake(t, numbered(RIGHT.with(index, command)))
     assert.equal(status, 1)
     assert.match(stdout, /^7\/8 workspaces/m)
   })
@@ -57,7 +47,7 @@ for (const [what, answers, got] of [
   ['a case left out', numbered(RIGHT).slice(1), 'got nothing']
 ]) {
   test(`the eval fails ${what}`, t => {
-    const { status, stdout } = runEval(t, answers)
+    const { status, stdout } = runFake(t, answers)
     assert.equal(status, 1)
     assert.ok(stdout.includes(got), stdout)
     assert.match(stdout, /^7\/8 workspaces/m)

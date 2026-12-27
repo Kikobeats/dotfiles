@@ -1,9 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { delimiter, join } from 'node:path'
+import { delimiter } from 'node:path'
+import { fakeBin } from './fake-bin.mjs'
 import { ROOT_FLAG } from './orca-root-flag.mjs'
 
 const FOLDER = 'folder:home'
@@ -16,17 +15,13 @@ const WORKTREES = [
 ]
 
 const parentFrom = (t, id) => {
-  const bin = mkdtempSync(join(tmpdir(), 'orca-root-'))
-  t.after(() => rmSync(bin, { recursive: true }))
   const reply = JSON.stringify({ ok: true, result: { worktrees: WORKTREES } })
-  writeFileSync(
-    join(bin, 'orca'),
-    `#!${process.execPath}
-if (process.argv.slice(2).join(' ') !== 'worktree list --limit 10000 --json') process.exit(2)
-process.stdout.write(${JSON.stringify(reply)})
-`
+  const bin = fakeBin(
+    t,
+    'orca',
+    `if (process.argv.slice(2).join(' ') !== 'worktree list --limit 10000 --json') process.exit(2)
+process.stdout.write(${JSON.stringify(reply)})`
   )
-  chmodSync(join(bin, 'orca'), 0o755)
   const { stdout, stderr } = spawnSync('sh', ['-c', `printf '%s\\n' ${ROOT_FLAG}`], {
     encoding: 'utf8',
     env: { ...process.env, PATH: [bin, process.env.PATH].join(delimiter), ORCA_WORKTREE_ID: id }
