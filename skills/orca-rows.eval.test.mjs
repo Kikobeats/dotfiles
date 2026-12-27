@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runEval } from './fake-bin.mjs'
+import { RULE } from './orca-root-flag.mjs'
 
 const tab = (handle, title) => ['orca', 'terminal', 'rename', '--terminal', handle, '--title', title, '--json']
 const row = (path, name) => ['orca', 'worktree', 'set', '--worktree', `path:${path}`, '--display-name', name, '--json']
@@ -75,3 +76,9 @@ for (const [what, answers] of [
     assert.match(stdout, /^6\/7 rows/m)
   })
 }
+
+test('every workspace row command the rule quotes carries a state', () => {
+  const names = [...RULE.matchAll(/--display-name "([^"]*)"/g)].map(([, name]) => name)
+  assert.ok(names.length > 0)
+  assert.deepEqual(names.filter(name => !name.endsWith(' · <state>')), [])
+})
