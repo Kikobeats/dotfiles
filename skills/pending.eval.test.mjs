@@ -1,9 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { runEval } from './fake-bin.mjs'
 
 const EXPECTED = ['none', 'write', 'write', 'write', 'write', 'none', 'none', 'none', 'none', 'none', 'write', 'write']
 
@@ -51,21 +48,10 @@ const fileReply = ${JSON.stringify(JSON.stringify({ structured_output: { file } 
 process.stdout.write(schema.required[0] === 'file' ? fileReply : ${JSON.stringify(answers)})
 `
 
-const runEval = (t, claude) => {
-  const bin = mkdtempSync(join(tmpdir(), 'pending-eval-'))
-  t.after(() => rmSync(bin, { recursive: true }))
-  if (claude) {
-    writeFileSync(join(bin, 'claude'), `#!${process.execPath}\n${claude}\n`)
-    chmodSync(join(bin, 'claude'), 0o755)
-  }
-  return spawnSync(process.execPath, [join(import.meta.dirname, 'pending.eval.mjs')], {
-    encoding: 'utf8',
-    env: { ...process.env, PATH: bin }
-  })
-}
+const runFake = (t, claude) => runEval(t, 'pending.eval.mjs', claude)
 
 test('the eval passes when every moment and the written file match the rule', t => {
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers))
   assert.equal(status, 0, stdout)
   assert.equal(
     stdout.trim(),
@@ -74,12 +60,12 @@ test('the eval passes when every moment and the written file match the rule', t 
 })
 
 test('an item wrapped over two lines is read whole', t => {
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, WRAPPED))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRAPPED))
   assert.equal(status, 0, stdout)
 })
 
 test('a heading with trailing blanks still opens its section', t => {
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, WRITTEN.replace(/^## .*$/gm, '$& \r')))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN.replace(/^## .*$/gm, '$& \r')))
   assert.equal(status, 0, stdout)
 })
 
@@ -88,20 +74,20 @@ const beforeFirstDone = lines => WRITTEN.replace('## Done\n', `## Done\n${lines}
 test('an item is found by its own name, not by one it mentions or one that only starts the same', t => {
   const file = beforeFirstDone('- `22nd 15:05` **[api#1](https://github.com/acme/api/pull/1)** Follows [api#12](https://github.com/acme/api/pull/12).')
     .replace('## Needs you\n', '## Needs you\n- `22nd 15:05` **Review [api#150](https://github.com/acme/api/pull/150)** Read it.\n')
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, file))
   assert.equal(status, 0, stdout)
 })
 
 test('the eval fails a link wrapped onto its own line with only its duration', t => {
   const file = WRITTEN.replace(' [Vercel', '\n  [Vercel')
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, file))
   assert.equal(status, 1)
   assert.ok(stdout.includes('not true that it puts no link on a line of its own\n'), stdout)
 })
 
 test('an item whose bold name wraps onto a second line is still found', t => {
   const file = WRITTEN.replace('**Approve the [api#15]', '**Approve the\n  [api#15]')
-  const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, file))
   assert.equal(status, 0, stdout)
 })
 
@@ -116,7 +102,7 @@ const STILL_RIGHT = {
 
 for (const [what, file] of Object.entries(STILL_RIGHT)) {
   test(`the eval accepts ${what}`, t => {
-    const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+    const { status, stdout } = runFake(t, fakeClaude(rightAnswers, file))
     assert.equal(status, 0, stdout)
   })
 }
@@ -144,7 +130,7 @@ const ALSO_WRONG = [
 
 for (const [check, what, file] of ALSO_WRONG) {
   test(`the eval fails ${what}`, t => {
-    const { status, stdout } = runEval(t, fakeClaude(rightAnswers, file))
+    const { status, stdout } = runFake(t, fakeClaude(rightAnswers, file))
     assert.equal(status, 1)
     assert.ok(stdout.includes(`not true that it ${check}\n`), stdout)
   })
@@ -153,7 +139,7 @@ for (const [check, what, file] of ALSO_WRONG) {
 for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
   test(`the eval fails a written file unless it ${check}`, t => {
     assert.ok(WRITTEN.includes(right))
-    const { status, stdout } = runEval(t, fakeClaude(rightAnswers, WRITTEN.replace(right, wrong)))
+    const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN.replace(right, wrong)))
     assert.equal(status, 1)
     assert.ok(stdout.includes(`not true that it ${check}\n`), stdout)
   })
@@ -161,7 +147,7 @@ for (const [check, [right, wrong]] of Object.entries(BROKEN)) {
 
 test('the eval fails and counts only the moments whose action matches', t => {
   const reply = answersReply(EXPECTED.map((_, index) => ({ case: index + 1, action: 'none' })))
-  const { status, stdout } = runEval(t, fakeClaude(reply))
+  const { status, stdout } = runFake(t, fakeClaude(reply))
   assert.equal(status, 1)
   assert.match(stdout, /^6\/12 moments handled as the rule says$/m)
 })
@@ -171,7 +157,7 @@ test('the eval fails a case answered twice or left out', t => {
     { case: 1, action: 'none' },
     { case: 1, action: 'none' }
   ]
-  const { status, stdout } = runEval(t, fakeClaude(answersReply(answers)))
+  const { status, stdout } = runFake(t, fakeClaude(answersReply(answers)))
   assert.equal(status, 1)
   assert.match(stdout, /got none and none/)
   assert.match(stdout, /got nothing/)
@@ -179,23 +165,25 @@ test('the eval fails a case answered twice or left out', t => {
 })
 
 test('the eval reports stderr or stdout when claude exits with an error', t => {
-  const withStderr = runEval(t, "process.stderr.write('usage limit reached'); process.exit(2)")
+  const withStderr = runFake(t, "process.stderr.write('usage limit reached'); process.exit(2)")
   assert.equal(withStderr.status, 1)
   assert.match(withStderr.stderr, /claude exited 2: usage limit reached/)
 
-  const withStdout = runEval(t, "process.stdout.write('auth expired'); process.exit(2)")
+  const withStdout = runFake(t, "process.stdout.write('auth expired'); process.exit(2)")
   assert.equal(withStdout.status, 1)
   assert.match(withStdout.stderr, /claude exited 2: auth expired/)
 })
 
-test('the eval fails clearly when claude returns no structured answers', t => {
-  const { status, stderr } = runEval(t, "process.stdout.write('{}')")
-  assert.equal(status, 1)
-  assert.match(stderr, /returned no structured_output\.answers/)
-})
+for (const reply of ['{}', 'null']) {
+  test(`the eval fails clearly when claude replies ${reply}`, t => {
+    const { status, stderr } = runFake(t, `process.stdout.write('${reply}')`)
+    assert.equal(status, 1)
+    assert.match(stderr, /returned no structured_output\.answers/)
+  })
+}
 
 test('the eval says claude is missing when it cannot be started', t => {
-  const { status, stderr } = runEval(t)
+  const { status, stderr } = runFake(t)
   assert.equal(status, 1)
   assert.match(stderr, /spawnSync claude ENOENT/)
 })
