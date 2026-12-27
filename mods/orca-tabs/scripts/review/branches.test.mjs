@@ -156,6 +156,33 @@ test('the default branch is never deleted', async t => {
   assert.equal(must(['rev-parse', 'master'], made.origin), master)
 })
 
+test('a branch spelled like the default branch in another case keeps the default branch', async t => {
+  const made = repository(t)
+  must(['config', 'core.ignorecase', 'true'], made.main)
+  const head = must(['rev-parse', 'master'], made.origin)
+  must(['switch', '-q', 'fix'], made.main)
+  assert.equal((await clean(made, { pr: { branch: 'Master', head } })).message, 'kept the local branch: it is the default branch, no remote branch')
+  assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/master'], made.main), head)
+})
+
+test('a local default branch stored in another case than on origin is kept', async t => {
+  const made = repository(t)
+  must(['config', 'core.ignorecase', 'true'], made.main)
+  const head = must(['rev-parse', 'master'], made.origin)
+  must(['switch', '-q', 'fix'], made.main)
+  must(['branch', '-D', 'master'], made.main)
+  must(['branch', 'MASTER', head], made.main)
+  assert.match((await clean(made, { pr: { branch: 'Master', head } })).message, /^kept the local branch: it is the default branch/)
+  assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/MASTER'], made.main), head)
+})
+
+test('on a disk that does not ignore case, a branch spelled like the default branch is not the default branch', async t => {
+  const made = repository(t)
+  const head = must(['rev-parse', 'master'], made.origin)
+  must(['config', 'core.ignorecase', 'false'], made.main)
+  assert.equal((await clean(made, { pr: { branch: 'Master', head } })).message, 'no local branch, no remote branch')
+})
+
 test('commits that are not in the pull request keep the local branch', async t => {
   const made = repository(t)
   must(['switch', '-q', 'fix'], made.main)

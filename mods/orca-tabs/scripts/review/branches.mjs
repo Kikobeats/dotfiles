@@ -3,6 +3,7 @@ import { remoteRepo, sameRefOn } from './lib.mjs'
 
 const OPEN_FROM_BRANCH = 'query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){ref(qualifiedName:$ref){associatedPullRequests(states:OPEN){totalCount}}}}'
 const COUNT_ONLY = /^\d+$/
+const SYMREF_HEAD = /^ref: (.+)\tHEAD$/
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -54,13 +55,14 @@ const recorded = (line, record) => {
 }
 
 const localBranchOutcome = spec => {
-  const { main, forge, number, pr, ref, git, owns, record } = spec
+  const { main, forge, number, pr, ref, defaultRef, git, owns, record } = spec
   const listed = git(['for-each-ref', '--format=%(refname)', 'refs/heads'], main)
   if (listed === null) return retry('kept the local branch: it could not be read')
   const isSameRef = sameRefOn({ tree: main, git })
   const heads = listed.split('\n')
   const stored = heads.includes(ref) ? ref : heads.find(head => isSameRef(head, ref))
   if (!stored) return gone('no local branch')
+  if (defaultRef && isSameRef(defaultRef, stored)) return settled('kept the local branch: it is the default branch')
   if (!fetchHead({ tree: main, forge, number, pr, git })) return retry('kept the local branch: the merged commit could not be fetched')
   const ahead = git(['rev-list', '--count', `${pr.head}..${stored}`], main)
   if (ahead === null) return retry('kept the local branch: it could not be compared with the merged commit')
@@ -118,9 +120,10 @@ const removeMergedBranches = async (spec, sides) => {
   const ref = `refs/heads/${pr.branch}`
   const found = await list('git', ['ls-remote', '--symref', 'origin', 'HEAD', ref])
   if (!found) return retry('kept the branches: origin could not be read')
-  if (found.includes(`ref: ${ref}\tHEAD`)) return settled(`kept ${pr.branch}: it is the default branch`)
+  const defaultRef = found.map(line => SYMREF_HEAD.exec(line)?.[1]).find(Boolean)
+  if (defaultRef === ref) return settled(`kept ${pr.branch}: it is the default branch`)
   const tip = found.map(line => line.split('\t')).find(([, name]) => name === ref)?.[0]
-  const outcomes = [await sides.local({ ...spec, ref }), await sides.remote({ ...spec, ref, tip })]
+  const outcomes = [await sides.local({ ...spec, ref, defaultRef }), await sides.remote({ ...spec, ref, tip })]
   return {
     settled: outcomes.every(outcome => outcome.settled),
     message: outcomes.map(outcome => outcome.message).join(', ')
