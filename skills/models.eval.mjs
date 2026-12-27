@@ -1,8 +1,7 @@
-import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { askClaude } from './ask-claude.mjs'
 
-const TIMEOUT_MS = 300_000
 const APPLYING_MODEL = 'sonnet'
 
 const CASES = [
@@ -54,26 +53,7 @@ const prompt = [
   ...CASES.map(([task], index) => `${index + 1}. ${task}`)
 ].join('\n')
 
-const { status, stdout, stderr, error } = spawnSync(
-  'claude',
-  [
-    '--print',
-    '--model', APPLYING_MODEL,
-    '--system-prompt', rule,
-    '--setting-sources', '',
-    '--strict-mcp-config',
-    '--tools', '',
-    '--no-session-persistence',
-    '--output-format', 'json',
-    '--json-schema', JSON.stringify(SCHEMA)
-  ],
-  { input: prompt, encoding: 'utf8', timeout: TIMEOUT_MS }
-)
-
-if (error) throw error
-if (status !== 0) throw new Error(`claude exited ${status}: ${stderr || stdout}`)
-
-const { answers } = JSON.parse(stdout).structured_output
+const answers = askClaude({ model: APPLYING_MODEL, rule, prompt, schema: SCHEMA })
 
 const failures = CASES.flatMap(([task, model, effort], index) => {
   const matches = answers.filter(entry => entry.case === index + 1)

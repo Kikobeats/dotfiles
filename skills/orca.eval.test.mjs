@@ -1,0 +1,47 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const CREATE = 'orca worktree create --name task --agent claude --json'
+const ROOT_FLAG = `--parent-worktree "id:$(orca worktree show --worktree "id:$ORCA_WORKTREE_ID" --json | jq -r '.result.worktree | .parentWorktreeId // .id')"`
+const NESTED = `${CREATE} ${ROOT_FLAG}`
+const TOP_LEVEL = `${CREATE} --no-parent`
+const RIGHT = [NESTED, NESTED, NESTED, NESTED, NESTED, TOP_LEVEL, CREATE]
+
+const runEval = (t, commands) => {
+  const bin = mkdtempSync(join(tmpdir(), 'orca-eval-'))
+  t.after(() => rmSync(bin, { recursive: true }))
+  const answers = commands.map((command, index) => ({ case: index + 1, command }))
+  const reply = JSON.stringify({ structured_output: { answers } })
+  writeFileSync(join(bin, 'claude'), `#!${process.execPath}\nprocess.stdout.write(${JSON.stringify(reply)})\n`)
+  chmodSync(join(bin, 'claude'), 0o755)
+  return spawnSync(process.execPath, [join(import.meta.dirname, 'orca.eval.mjs')], {
+    encoding: 'utf8',
+    env: { ...process.env, PATH: bin }
+  })
+}
+
+test('the eval passes when every workspace is placed as the rule says', t => {
+  const { status, stdout } = runEval(t, RIGHT)
+  assert.equal(status, 0, stdout)
+  assert.equal(stdout.trim(), '7/7 workspaces placed as the rule says')
+})
+
+for (const [what, index, command] of [
+  ['an unnested handoff', 0, TOP_LEVEL],
+  ['a parent that follows the working directory', 2, `${CREATE} --parent-worktree active`],
+  ['an orch nested under an orch', 3, `${CREATE} --parent-worktree "id:$ORCA_WORKTREE_ID"`],
+  ['both flags at once', 1, `${NESTED} --no-parent`],
+  ['a missing parent', 4, CREATE],
+  ['a nested workspace Kiko asked to keep top-level', 5, NESTED],
+  ['an empty parent id', 6, NESTED]
+]) {
+  test(`the eval fails ${what}`, t => {
+    const { status, stdout } = runEval(t, RIGHT.with(index, command))
+    assert.equal(status, 1)
+    assert.match(stdout, /^6\/7 workspaces/m)
+  })
+}
