@@ -136,13 +136,23 @@ export const recordHandle = ({ path, url, handle, token, now = Date.now() }) =>
     return true
   }))
 
-export const releaseClaim = ({ path, token }) =>
+const removeClaimIf = (path, isOwn) =>
   applied(underLock(path, () => {
     const current = parseClaim(readRaw(path))
-    if (!current || current.token !== token || !current.token || current.handle) return false
+    if (!current?.token || !isOwn(current)) return false
     rmSync(path, { force: true })
     return true
   }))
+
+export const releaseClaim = ({ path, token }) => removeClaimIf(path, claim => claim.token === token && !claim.handle)
+
+export const releaseTab = ({ path, token, handle }) => {
+  try {
+    return removeClaimIf(path, claim => claim.token === token && Boolean(handle) && claim.handle === handle)
+  } catch {
+    return false
+  }
+}
 
 export const claimHasHandle = (path, { token, handle }) => {
   if (!token || !handle) return false

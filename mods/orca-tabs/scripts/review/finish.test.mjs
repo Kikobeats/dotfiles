@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { isIdleReply, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { isIdleReply, isOnAnotherBranch, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -26,7 +26,9 @@ const watch = async (over = {}) => {
     tabState: () => 'open',
     isIdle: () => true,
     pull: () => MERGED,
+    movedOn: () => false,
     closeTab: () => Boolean(calls.push('close')),
+    releaseTab: () => true,
     cleanUp: () => {
       calls.push('clean')
       return { settled: true, message: 'cleaned' }
@@ -712,4 +714,78 @@ test('an agent chat in a path that holds :: keeps the worktree', t => {
   symlinkSync(made.tree, odd)
   const listAgents = () => ({ ok: true, result: { agents: [{ kind: 'chat', worktreeId: `id::${odd}` }] } })
   assert.match(remove(made, { listAgents }), /: it has an agent chat$/)
+})
+
+test('a reviewer that moved to another branch keeps its tab, and the merge is still cleaned up', async () => {
+  const { outcome, did } = await watch({ movedOn: () => true })
+  assert.deepEqual(did, ['clean'])
+  assert.equal(outcome, 'left the tab open on another branch; cleaned')
+})
+
+test('a started review whose worktree moved to another branch keeps its tab once merged', async t => {
+  const { tree, state, merged, log, seen, finished } = startWatched(t)
+  must(['switch', '-q', '-c', 'follow-up'], tree)
+  writeFileSync(merged, '')
+  await until(finished)
+  assert.match(readFileSync(log, 'utf8'), /left the tab open on another branch; kept .*it is not on the branch of the pull request/)
+  assert.doesNotMatch(seen(), /terminal close/)
+  assert.deepEqual(readdirSync(join(state, 'reviews')).filter(name => name.endsWith('.json')), [])
+  assert.ok(existsSync(tree))
+})
+
+test('only a different branch name counts as having moved', () => {
+  const on = current => isOnAnotherBranch({ tree: 'tree', pr: { branch: 'Owner/fix' }, git: () => current })
+  assert.equal(on('follow-up'), true)
+  assert.equal(on('Owner/fix'), false)
+  assert.equal(on('owner/fix'), false)
+  assert.equal(on(''), false)
+  assert.equal(on(null), false)
+  assert.equal(isOnAnotherBranch({ tree: 'tree', pr: {}, git: () => 'follow-up' }), false)
+})
+
+const busyThenCleaned = () => inTurn([{ settled: false, message: 'busy' }, { settled: true, message: 'cleaned' }])
+
+test('a tab left open is not looked at again while the cleanup is retried', async () => {
+  const { outcome, did } = await watch({
+    movedOn: inTurn([true, false]),
+    tabState: inTurn(['open', 'open', 'open']),
+    isIdle: inTurn([true, true, false]),
+    cleanUp: busyThenCleaned()
+  })
+  assert.equal(outcome, 'left the tab open on another branch; cleaned')
+  assert.deepEqual(did, [])
+})
+
+const releases = async over => {
+  let released = 0
+  await watch({ releaseTab: () => Boolean(++released), ...over })
+  return released
+}
+
+test('only a tab left open gives up its claim, when the watch ends', async () => {
+  assert.equal(await releases({ movedOn: () => true }), 1)
+  assert.equal(await releases({ movedOn: () => true, cleanUp: () => ({ settled: false, message: 'busy' }) }), 1)
+  assert.equal(await releases({}), 0)
+  assert.equal(await releases({ movedOn: () => true, ownsClaim: inTurn([true, true, true, false]), cleanUp: busyThenCleaned() }), 0)
+})
+
+test('a pull request reopened while a tab is left open ends the watch', async () => {
+  let released = 0
+  const { outcome, did } = await watch({
+    movedOn: () => true,
+    pull: inTurn([MERGED, OPEN]),
+    cleanUp: () => ({ settled: false, message: 'busy' }),
+    releaseTab: () => Boolean(++released)
+  })
+  assert.equal(outcome, 'left the tab open on another branch; the pull request was reopened')
+  assert.equal(released, 1)
+  assert.deepEqual(did, [])
+})
+
+test('a claim that could not be released is tried again, up to a limit', async () => {
+  const later = await watch({ movedOn: () => true, releaseTab: inTurn([false, true]) })
+  assert.equal(later.pauses, 3)
+  const never = await watch({ movedOn: () => true, releaseTab: () => false })
+  assert.equal(never.pauses, 6)
+  assert.equal(never.outcome, 'left the tab open on another branch; cleaned; its review claim was not released')
 })

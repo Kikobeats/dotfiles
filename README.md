@@ -226,8 +226,12 @@ it cannot give the branch a worktree.
 
 A started review leaves a small background process, `scripts/review/watch.mjs`,
 that checks once a minute. When the pull request is merged or closed and the
-reviewer has been idle for two checks in a row, it closes the review tab. After a
-merge it also cleans up:
+reviewer has been idle for two checks in a row, it closes the review tab. A tab
+whose worktree has moved to another branch is doing follow-up work: it stays
+open for good and stops counting as a running review, so a reopened pull request
+can be reviewed again. A fork's pull request has no branch to compare with, so
+its tab closes.
+After a merge the process also cleans up:
 
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;
