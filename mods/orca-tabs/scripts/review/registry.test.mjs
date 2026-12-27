@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordHandle, releaseClaim, retiredPath } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -240,6 +240,18 @@ test('releaseClaim leaves a recorded tab', t => {
   recordHandle({ ...first, url: URL, handle: 'term_a' })
   releaseClaim(first)
   assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, false)
+})
+
+test('releaseTab drops only the claim of that review and tab', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, isAlive: () => true })
+  assert.equal(releaseTab({ ...first, handle: 'term_a' }), false)
+  assert.equal(releaseTab({ path: first.path, token: first.token }), false)
+  recordHandle({ ...first, url: URL, handle: 'term_a' })
+  assert.equal(releaseTab({ ...first, handle: 'term_b' }), false)
+  assert.equal(releaseTab({ ...first, token: 'other', handle: 'term_a' }), false)
+  assert.equal(releaseTab({ ...first, handle: 'term_a' }), true)
+  assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, true)
 })
 
 test('a dangling lock is not held', t => {

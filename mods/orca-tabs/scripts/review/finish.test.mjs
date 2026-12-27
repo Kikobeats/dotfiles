@@ -721,12 +721,13 @@ test('a reviewer that moved to another branch keeps its tab, and the merge is st
 })
 
 test('a started review whose worktree moved to another branch keeps its tab once merged', async t => {
-  const { tree, merged, log, seen, finished } = startWatched(t)
+  const { tree, state, merged, log, seen, finished } = startWatched(t)
   must(['switch', '-q', '-c', 'follow-up'], tree)
   writeFileSync(merged, '')
   await until(finished)
   assert.match(readFileSync(log, 'utf8'), /left the tab open on another branch; kept .*it is not on the branch of the pull request/)
   assert.doesNotMatch(seen(), /terminal close/)
+  assert.deepEqual(readdirSync(join(state, 'reviews')).filter(name => name.endsWith('.json')), [])
   assert.ok(existsSync(tree))
 })
 
@@ -738,4 +739,30 @@ test('only a different branch name counts as having moved', () => {
   assert.equal(on(''), false)
   assert.equal(on(null), false)
   assert.equal(isOnAnotherBranch({ tree: 'tree', pr: {}, git: () => 'follow-up' }), false)
+})
+
+const busyThenCleaned = () => inTurn([{ settled: false, message: 'busy' }, { settled: true, message: 'cleaned' }])
+
+test('a tab left open is not looked at again while the cleanup is retried', async () => {
+  const { outcome, did } = await watch({
+    movedOn: inTurn([true, false]),
+    tabState: inTurn(['open', 'open', 'gone']),
+    isIdle: inTurn([true, true, false]),
+    cleanUp: busyThenCleaned()
+  })
+  assert.equal(outcome, 'left the tab open on another branch; cleaned')
+  assert.deepEqual(did, [])
+})
+
+const releases = async over => {
+  let released = 0
+  await watch({ releaseTab: () => released++, ...over })
+  return released
+}
+
+test('only a tab left open gives up its claim, when the watch ends', async () => {
+  assert.equal(await releases({ movedOn: () => true }), 1)
+  assert.equal(await releases({ movedOn: () => true, cleanUp: () => ({ settled: false, message: 'busy' }) }), 1)
+  assert.equal(await releases({}), 0)
+  assert.equal(await releases({ movedOn: () => true, ownsClaim: inTurn([true, true, true, false]), cleanUp: busyThenCleaned() }), 0)
 })

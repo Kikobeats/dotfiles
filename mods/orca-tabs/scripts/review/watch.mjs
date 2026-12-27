@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { mergedBranchRemoval } from './branches.mjs'
 import { isIdleReply, isOnAnotherBranch, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
 import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
-import { claimHasHandle } from './registry.mjs'
+import { claimHasHandle, releaseTab } from './registry.mjs'
 import { gitOr, orcaOr, pullRequest, run } from './review.mjs'
 
 const { pollMs, checks } = watchTimings(process.env)
@@ -84,6 +84,7 @@ const outcome = await watchReview({
   pull: readPull,
   movedOn: pr => isOnAnotherBranch({ tree, pr, git: gitOr }),
   closeTab: () => orcaOr(closeTabArgs({ handle })).ok,
+  releaseTab: () => releaseTab({ ...claim, handle }),
   cleanUp
 })
 

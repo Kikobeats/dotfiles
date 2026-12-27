@@ -14,6 +14,7 @@ const IDLE_SHELL = /^-?(\S*\/)?(fish|zsh|bash|sh|dash)( (-[li]+|--login|--intera
 const ORCA_FISH = /^-?(\S*\/)?fish( -[li]+)* -C function __orca_/
 const ORCA_BASH = /^-?(\S*\/)?bash( -[li]+)* --rcfile .*\/shell-ready\/bash\/rcfile( -[li]+)*$/
 const PRUNE_DONE = /^(no loop-review trees|removed \d+, kept \d+, skipped 0$)/
+const LEFT_OPEN = 'left the tab open on another branch'
 
 const settled = message => ({ settled: true, message })
 const retry = message => ({ settled: false, message })
@@ -75,15 +76,20 @@ export const isOnAnotherBranch = ({ tree, pr, git }) => {
   return Boolean(current && pr.branch && current.toLowerCase() !== pr.branch.toLowerCase())
 }
 
-export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, cleanUp }) => {
+export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, pull, movedOn = () => false, closeTab, releaseTab = () => {}, cleanUp }) => {
   let idleChecks = 0
   let cleanups = 0
   let tabOutcome = 'the tab was already closed'
+  const readTab = () => (tabOutcome === LEFT_OPEN ? 'left' : tabState())
+  const finish = outcome => {
+    if (tabOutcome === LEFT_OPEN) releaseTab()
+    return outcome
+  }
   for (let check = 0; check < checks; check++) {
     await pause()
     const owned = ownsClaim()
     if (owned === false) return null
-    const tab = owned ? tabState() : 'unknown'
+    const tab = owned ? readTab() : 'unknown'
     if (tab === 'unknown') {
       idleChecks = 0
       continue
@@ -95,17 +101,17 @@ export const watchReview = async ({ checks, pause, ownsClaim, tabState, isIdle, 
     const pr = pull()
     if (!pr || pr.open || pr.merging) continue
     if (tab === 'open') {
-      if (movedOn(pr)) tabOutcome = 'left the tab open on another branch'
+      if (movedOn(pr)) tabOutcome = LEFT_OPEN
       else if (closeTab()) tabOutcome = 'closed the tab'
       else continue
     }
     if (!ownsClaim()) continue
     const cleaned = await cleanedOr(cleanUp, pr)
     if (cleaned.settled || ++cleanups === CLEANUP_TRIES) {
-      return `${tabOutcome}; ${cleaned.message}`
+      return finish(`${tabOutcome}; ${cleaned.message}`)
     }
   }
-  return null
+  return finish(null)
 }
 
 export const tabStateOf = reply => {
