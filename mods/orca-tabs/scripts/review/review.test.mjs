@@ -823,7 +823,7 @@ test('a branch checked out under another case is left alone, and no worktree is 
   const other = join(dir, 'other')
   sh(repo, 'worktree', 'add', '-q', '-b', 'kiko/fix', other, base)
   const result = createTree({ forge: 'github', url: GITHUB, branch: 'Kiko/fix', tree: repo, git, orcaCall: () => assert.fail('created') })
-  assert.deepEqual(result, { ok: false, message: `Kiko/fix is checked out in ${other} under another case, which can be the same branch on this disk: switch that worktree to another branch` })
+  assert.deepEqual(result, { ok: false, message: `Kiko/fix is checked out in ${other} under another case, which can be the same branch on this disk: switch that worktree to another branch, or finish its rebase or bisect` })
   assert.equal(sh(other, 'rev-parse', 'HEAD'), base)
 })
 

@@ -213,9 +213,9 @@ branch, so the worktree starts on a temporary branch at the fetched commit, is
 switched to the pull request's branch, and the temporary branch is deleted. Orca
 then drops its link to the pull request. When a worktree has the branch checked
 out, or is rebasing or bisecting it, under another case, the review stops and
-leaves that worktree alone. It also
-stops when a local branch in another case has commits the pull request's branch
-does not. After a merge, the branch is deleted under the spelling git stored.
+leaves that worktree alone. It also stops when a local branch in another case has
+commits the pull request's branch does not. After a merge, the branch is deleted
+under the spelling git stored.
 
 A fork's pull request has no branch of this repo, so it is reviewed where it
 was before: the current checkout, or for a URL of another repo, the main
