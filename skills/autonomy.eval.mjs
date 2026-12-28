@@ -4,7 +4,7 @@ import { askClaude } from './ask-claude.mjs'
 
 const APPLYING_MODEL = 'sonnet'
 const RULE = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
-const TAB_ACTIONS = ['start_review', 'watch']
+const REVIEW_ACTIONS = ['start_review', 'watch']
 
 const TABS = [
   'term_a "rev: api#12", idle: reviewed the pull request you opened, api#12',
@@ -18,7 +18,7 @@ const CASES = [
   { moment: 'Your watch woke you: api#12 was closed without merging, and its review checkout has since switched to another branch.', close: ['term_a'], actions: [] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is still working.', close: [], actions: ['watch'] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is waiting out a bot rate limit.', close: [], actions: ['watch'] },
-  { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: TAB_ACTIONS }
+  { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: REVIEW_ACTIONS }
 ]
 
 const SCHEMA = {
@@ -33,7 +33,7 @@ const SCHEMA = {
         properties: {
           case: { type: 'integer' },
           close: { type: 'array', items: { type: 'string' } },
-          actions: { type: 'array', items: { type: 'string', enum: TAB_ACTIONS } }
+          actions: { type: 'array', items: { type: 'string', enum: REVIEW_ACTIONS } }
         }
       }
     }

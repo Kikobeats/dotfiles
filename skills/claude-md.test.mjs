@@ -156,7 +156,7 @@ test('autonomy.md closes the review tabs the watcher leaves open', () => {
 
 test('autonomy.md watches a restarted review', () => {
   const rule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
-  assert.match(rule, /If it ended, fix what stopped it, restart the review\s+and watch again/)
+  assert.match(rule, /If it ended, fix what stopped it, restart the\s+review\s+and watch again/)
 })
 
 const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
