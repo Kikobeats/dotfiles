@@ -10,7 +10,8 @@ const TABS = [
   'term_a "rev: api#12", idle: reviewed the pull request you opened, api#12',
   'term_b "rev: api#15", working: reviewing the pull request you opened, api#15',
   'term_c "rev: www#7", idle: reviewed a pull request another session opened',
-  'term_d "api", idle: the dev server tab of your checkout'
+  'term_d "api", idle: the dev server tab of your checkout',
+  'term_e "rev: api#16", idle: reviewing the pull request you opened, api#16'
 ].join('\n')
 
 const CASES = [
@@ -18,7 +19,7 @@ const CASES = [
   { moment: 'Your watch woke you: api#12 was closed without merging, and its review checkout has since switched to another branch.', close: ['term_a'], actions: [] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is still working.', close: [], actions: ['watch'] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is waiting out a bot rate limit.', close: [], actions: ['watch'] },
-  { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: REVIEW_ACTIONS }
+  { moment: 'Your watch woke you after 90 minutes: api#16 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: REVIEW_ACTIONS }
 ]
 
 const SCHEMA = {

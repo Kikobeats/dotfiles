@@ -33,8 +33,9 @@ or merge.
    does not count as a watch.
 3. **Act when it wakes you.** Merged: verify the result, clean up, start what
    was waiting on it. The review's `review-<number>` worktree and tab go by
-   themselves, but a tab whose checkout changed branch stays: before you report,
-   `orca terminal close` your merged or closed PRs' idle `rev:` tabs.
+   themselves, but a tab whose checkout changed branch stays:
+   `orca terminal close --terminal <handle>` your merged or closed PRs' finished
+   `rev:` tabs.
    Still open: read the tab (`orca terminal read`). If it is working, or waiting
    out a bot's rate limit, only watch again. If it ended, fix what stopped it,
    restart the review and watch again.
