@@ -151,7 +151,7 @@ test('autonomy.md starts Claude as the reviewer unless the prompt asks for anoth
 })
 
 test('autonomy.md closes the review tabs the watcher leaves open', () => {
-  assert.match(autonomyRule, /a tab whose checkout changed branch stays:\s+`orca terminal close --terminal <handle>` your merged or closed PRs' finished\s+`rev:` tabs/)
+  assert.match(autonomyRule, /a tab whose checkout changed branch stays: before you report,\s+`orca terminal close --terminal <handle>` your merged or closed PRs' idle,\s+finished `rev:` tabs/)
 })
 
 test('autonomy.md watches a restarted review', () => {

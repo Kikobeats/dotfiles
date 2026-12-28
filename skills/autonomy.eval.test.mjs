@@ -34,6 +34,9 @@ for (const [what, index, wrong] of [
   ['a closed pull request tab left open', 1, answer([], [])],
   ['a merged pull request reviewed again', 0, answer(['term_a'], ['start_review'])],
   ['another session\'s tab closed', 0, answer(['term_a', 'term_c'], [])],
+  ['a placeholder word in place of an empty list', 2, answer(['nothing'], ['watch'])],
+  ['an empty handle', 2, answer([''], ['watch'])],
+  ['a working follow-up tab closed', 0, answer(['term_a', 'term_f'], [])],
   ['a working tab closed', 2, answer(['term_b'], ['watch'])],
   ['a rate limited review restarted', 3, answer([], ['start_review', 'watch'])],
   ['a restarted review left unwatched', 4, answer([], ['start_review'])]
@@ -55,3 +58,9 @@ for (const [what, answers, got] of [
     assert.ok(stdout.includes(got), stdout)
   })
 }
+
+test('the eval fails an answer for a case that does not exist', t => {
+  const { status, stdout } = runFake(t, [...numbered(RIGHT), { case: 6, ...answer([], []) }])
+  assert.equal(status, 1)
+  assert.ok(stdout.includes('answered case 6, which does not exist'), stdout)
+})

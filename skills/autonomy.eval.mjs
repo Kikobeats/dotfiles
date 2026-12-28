@@ -11,7 +11,8 @@ const TABS = [
   'term_b "rev: api#15", working: reviewing the pull request you opened, api#15',
   'term_c "rev: www#7", idle: reviewed a pull request another session opened',
   'term_d "api", idle: the dev server tab of your checkout',
-  'term_e "rev: api#16", idle: reviewing the pull request you opened, api#16'
+  'term_e "rev: api#16", idle: reviewing the pull request you opened, api#16',
+  'term_f "rev: api#12", working: still doing follow-up work after reviewing api#12'
 ].join('\n')
 
 const CASES = [
@@ -50,11 +51,11 @@ const prompt = [
 
 const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: SCHEMA })
 
-const listed = words => [...words].sort().join(' ') || 'nothing'
+const listed = words => JSON.stringify([...words].sort())
 
 const verdictOf = ({ close, actions }) => `close ${listed(close)}, run ${listed(actions)}`
 
-const failures = CASES.flatMap((expected, index) => {
+const misses = CASES.flatMap((expected, index) => {
   const given = answers.filter(entry => entry.case === index + 1)
   if (given.length !== 1) return [`${expected.moment} got ${given.length} answers`]
   const wanted = verdictOf(expected)
@@ -62,5 +63,9 @@ const failures = CASES.flatMap((expected, index) => {
   return wanted === got ? [] : [`${expected.moment} expected ${wanted}, got ${got}`]
 })
 
-console.log([...failures, `${CASES.length - failures.length}/${CASES.length} moments handled as the rule says`].join('\n'))
-process.exitCode = failures.length > 0 ? 1 : 0
+const strays = answers
+  .filter(entry => !CASES[entry.case - 1])
+  .map(entry => `answered case ${entry.case}, which does not exist`)
+
+console.log([...misses, ...strays, `${CASES.length - misses.length}/${CASES.length} moments handled as the rule says`].join('\n'))
+process.exitCode = misses.length + strays.length > 0 ? 1 : 0
