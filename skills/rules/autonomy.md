@@ -14,10 +14,10 @@ or merge.
    node ~/dotfiles/mods/orca-tabs/scripts/review/claude/start.mjs --target=<pr url>
    ```
 
-   This is what `/review-claude` runs. Claude is the default reviewer: use
+   `/review-claude` runs this. Claude is the default: use
    `review/grok/start.mjs` or `review/gemini/start.mjs` only when Kiko's prompt
-   asks for that one. One reviewer per PR. It owns the branch until it
-   finishes: do not push there meanwhile.
+   asks for that one. One reviewer per PR. It owns the branch: do not push
+   until it finishes.
 2. **Watch it** with a background command (`run_in_background: true`) that
    names the PR's URL and wakes you when it closes, or after 90 minutes:
 
@@ -32,16 +32,16 @@ or merge.
    and `opened` in place of `OPEN`. A dev server or any other background task
    does not count as a watch.
 3. **Act when it wakes you.** Merged: verify the result, clean up, start what
-   was waiting on it. The review's tab and the `review-<number>` worktree it
-   created go by themselves: leave both alone. Still open: read the reviewer's
-   tab (`orca terminal read`). If it is still working, or waiting out a bot's
-   rate limit, only watch again. If it ended, fix what stopped it, start a new
-   review, and watch again.
-4. **Merge when it is clear.** The review normally squash-merges by itself. If
-   it finished clean without merging, merge it yourself when all of these hold:
-   the review covered the current head, CI is green, every bot and human thread
-   is fixed or answered, required approvals are given, it is not a draft, and
-   the diff is still what Kiko asked for. Pin the merge to the reviewed commit:
+   was waiting on it. The review's `review-<number>` worktree and tab go by
+   themselves, but a tab whose checkout changed branch stays: before you report,
+   `orca terminal close` your merged PRs' idle `rev:` tabs. Still open: read the
+   tab (`orca terminal read`). If it is working, or waiting out a bot's rate
+   limit, only watch again. If it ended, fix what stopped it and start a new one.
+4. **Merge when it is clear.** The review normally merges. If it finished clean
+   without merging, merge it yourself when all hold: the review covered the
+   current head, CI is green, every bot and human thread is fixed or answered,
+   required approvals are given, it is not a draft, and the diff is still what
+   Kiko asked for. Pin the merge to the reviewed commit:
    `gh pr merge <pr url> --squash --match-head-commit <sha>`, or
    `glab mr merge <n> -R <group/name> --squash --sha <sha> --auto-merge=false --yes`.
 5. **Never merge past a person.** When the review ends `waiting` or `BLOCKED` on

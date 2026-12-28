@@ -294,9 +294,10 @@ the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
 
 `skills/rules/autonomy.md` tells every session to carry its own pull requests to
 merged: start the review (the script behind `/review-claude`), watch it in the
-background, and merge when it is clear. It also lists the only things worth
-stopping for. The installer swaps the base CLAUDE.md sentence "A human merges
-it" for a pointer to this rule, and fails if upstream rewords that sentence.
+background, merge when it is clear, and close the review tabs the watcher leaves
+open. It also lists the only things worth stopping for. The installer swaps the
+base CLAUDE.md sentence "A human merges it" for a pointer to this rule, and
+fails if upstream rewords that sentence.
 
 `skills/hooks/unwatched-prs.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends while a pull request the session opened is still open and
