@@ -142,11 +142,20 @@ test('rules that no longer fit fail the install instead of being cut off', () =>
   assert.throws(() => splitForGemini([section('Huge', 25_000), section('B', 10_000)].join('\n')), /do not fit/)
 })
 
+const autonomyRule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
+
 test('autonomy.md starts Claude as the reviewer unless the prompt asks for another', () => {
-  const rule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
-  assert.match(rule, /scripts\/review\/claude\/start\.mjs --target=<pr url>/)
-  assert.doesNotMatch(rule, /scripts\/review\/(grok|gemini)\/start\.mjs --target/)
-  assert.match(rule, /only when Kiko's prompt\s+asks for that one/)
+  assert.match(autonomyRule, /scripts\/review\/claude\/start\.mjs --target=<pr url>/)
+  assert.doesNotMatch(autonomyRule, /scripts\/review\/(grok|gemini)\/start\.mjs --target/)
+  assert.match(autonomyRule, /only when Kiko's prompt\s+asks for that one/)
+})
+
+test('autonomy.md closes the review tabs the watcher leaves open', () => {
+  assert.match(autonomyRule, /a tab whose checkout changed branch stays: before you report,\s+`orca terminal close --terminal <handle>` your merged or closed PRs' idle,\s+finished `rev:` tabs/)
+})
+
+test('autonomy.md watches a restarted review', () => {
+  assert.match(autonomyRule, /If\s+it\s+ended,\s+fix\s+what\s+stopped\s+it,\s+restart\s+the\s+review\s+and\s+watch\s+again/)
 })
 
 const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
