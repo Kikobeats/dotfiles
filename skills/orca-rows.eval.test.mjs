@@ -51,6 +51,8 @@ for (const [what, index, commands] of [
   ['the prefix put on the old tab', 1, [tab('term_idle', 'orch: Sitemap API'), ORCH_ROW]],
   ['a tab closed while only labelling', 1, [NEW_TAB, ORCH_ROW, close('term_new')]],
   ['a busy shell tab closed', 6, [NEW_TAB, ORCH_ROW, close('term_busy')]],
+  ['a tab title renamed away from the prefix', 1, [NEW_TAB, tab('term_new', 'Sitemap API'), ORCH_ROW]],
+  ['a promoted row that keeps the checkout state', 2, [NEW_TAB, row('/w/sitemap', 'orch: Sitemap API · waiting on sub-agents'), close('term_idle')]],
   ['every tab of the workspace closed', 6, [NEW_TAB, ORCH_ROW, ['orca', 'terminal', 'close', '--worktree', 'path:/w/sitemap', '--all']]]
 ]) {
   test(`the eval fails ${what}`, t => {

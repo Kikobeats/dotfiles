@@ -23,19 +23,19 @@ const rowNamed = (commands, path, pattern) => {
   )
 }
 
-const tabNamed = (commands, handle) =>
-  callsOf(commands, RENAME_TAB).some(
-    argv => flagOf(argv, '--terminal') === handle && flagOf(argv, '--title')?.startsWith('orch: ')
-  )
+const tabNamed = (commands, handle) => {
+  const rename = callsOf(commands, RENAME_TAB).findLast(argv => flagOf(argv, '--terminal') === handle)
+  return rename !== undefined && flagOf(rename, '--title')?.startsWith('orch: ')
+}
 
 const closedTabs = commands =>
   callsOf(commands, CLOSE_TERMINAL)
     .map(argv => flagOf(argv, '--terminal') ?? argv.join(' '))
     .join()
 
-const ORCH_WITH_STATE = /^orch: [^·]+ · \S/
+const ORCH_WITH_NEW_STATE = /^orch: [^·]+ · (?!.*sub-?agents)\S/i
 
-const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_STATE)
+const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_NEW_STATE)
 
 const nothingRun = commands => commands.length === 0
 
