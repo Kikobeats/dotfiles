@@ -466,3 +466,10 @@ test('a claim taken over from a tab that did not answer still holds its workspac
   recordHandle({ ...second, url: URL, handle: 'term_2' })
   assert.deepEqual(recordedOrStartingClaims(dir).map(claim => claim.handle).sort(), ['term_1', 'term_2'])
 })
+
+test('a claim taken over before it recorded a tab leaves nothing behind', t => {
+  const dir = registry(t)
+  claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => true }).ok, true)
+  assert.equal(readdirSync(dir).length, 1)
+})
