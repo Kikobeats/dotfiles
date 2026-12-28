@@ -21,16 +21,15 @@ start through the `orca` CLI to hand off or coordinate work
 - MUST: Rename the tab right after the launch returns. Neither command takes a
   title, so run
   `orca terminal rename --terminal <handle> --title "orch: <short task name>" --json`
-  with `result.outcome.handle` from the launch's output.
+  with the launch's `result.outcome.handle`.
 - MUST: When you created the worktree, also prefix the workspace row:
-  `orca worktree set --worktree path:<worktree path> --display-name "orch: <name>" --json`.
-  The tab title alone leaves the workspace row on the worktree's `--name`.
-- MUST: Check that each command answers `"ok": true`, printed only with
-  `--json`. `orca terminal list` and `show` print the program's title, not the
-  tab's; `orca worktree show` prints `displayName`.
-- NEVER: Use `rev:`, the label of `/review-claude`, `-gemini` and `-grok`
-  sessions, or remove a workspace with a running `rev:` tab: that kills it.
-- MUST: Keep the name short and about the task (`orch: Remote MCP route`), not
-  the repo or branch, which the tab already shows.
+  `orca worktree set --worktree path:<worktree path> --display-name "orch: <name> · <state>" --json`.
+  A tab title leaves the row on its `--name`.
+- MUST: Check that each command answers `"ok": true` (only with `--json`).
+  `orca worktree show` prints `displayName`; `terminal list`/`show` the program's title.
+- NEVER: Use `rev:` (`/review-*` tabs) or remove a workspace running one.
+- MUST: Keep the name short and about the task (`orch: Remote MCP route`).
 - MUST: Message an orchestrated session with `orca orchestration send`, never
   by typing into its terminal.
+- MUST: End each `orch:`/`checkout:` row with ` · <state>` (what it waits for), kept current. A row only your
+  sub-agents use is `checkout: <name> · <state>`; when a session starts there, make it `orch:` and close the idle shell tab.
