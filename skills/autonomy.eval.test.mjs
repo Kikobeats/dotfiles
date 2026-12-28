@@ -32,6 +32,7 @@ test('the eval passes actions given in another order', t => {
 for (const [what, index, wrong] of [
   ['a merged pull request tab left open', 0, answer([], [])],
   ['a closed pull request tab left open', 1, answer([], [])],
+  ['a merged pull request reviewed again', 0, answer(['term_a'], ['start_review'])],
   ['another session\'s tab closed', 0, answer(['term_a', 'term_c'], [])],
   ['a working tab closed', 2, answer(['term_b'], ['watch'])],
   ['a rate limited review restarted', 3, answer([], ['start_review', 'watch'])],
