@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 export const CLAIM_GRACE_MS = 120_000
@@ -100,7 +100,20 @@ const underLock = (path, body) => {
   }
 }
 
+const openTabPath = (path, handle) => path.replace(/\.json$/, `.${handle}.json`)
+
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
+
+const listedClaim = (path, now) => {
+  const raw = readRaw(path)
+  return raw ? parseClaim(raw) : { at: now }
+}
+
+export const recordedOrStartingClaims = (dir, now = Date.now()) =>
+  readdirSync(dir)
+    .filter(name => name.endsWith('.json'))
+    .map(name => listedClaim(join(dir, name), now))
+    .filter(claim => claim && isHeld(claim, now, () => true))
 
 export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
   mkdirSync(dir, { recursive: true })
@@ -118,7 +131,8 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
     const removed = underLock(path, () => {
       const current = readRaw(path)
       if (current !== null && !current.equals(observed.value.raw)) return false
-      rmSync(path, { force: true })
+      if (current !== null && held?.handle) renameSync(path, openTabPath(path, held.handle))
+      else rmSync(path, { force: true })
       return true
     })
     if (!removed.value) return { ok: false, handle: null }
@@ -136,19 +150,22 @@ export const recordHandle = ({ path, url, handle, token, now = Date.now() }) =>
     return true
   }))
 
-const removeClaimIf = (path, isOwn) =>
+const retireClaimIf = (path, isOwn, retire) =>
   applied(underLock(path, () => {
     const current = parseClaim(readRaw(path))
     if (!current?.token || !isOwn(current)) return false
-    rmSync(path, { force: true })
+    retire()
     return true
   }))
 
-export const releaseClaim = ({ path, token }) => removeClaimIf(path, claim => claim.token === token && !claim.handle)
+
+export const releaseClaim = ({ path, token }) =>
+  retireClaimIf(path, claim => claim.token === token && !claim.handle, () => rmSync(path, { force: true }))
 
 export const releaseTab = ({ path, token, handle }) => {
   try {
-    return removeClaimIf(path, claim => claim.token === token && Boolean(handle) && claim.handle === handle)
+    const isOwn = claim => claim.token === token && Boolean(handle) && claim.handle === handle
+    return retireClaimIf(path, isOwn, () => renameSync(path, openTabPath(path, handle)))
   } catch {
     return false
   }

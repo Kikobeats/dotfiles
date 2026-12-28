@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import test from 'node:test'
 
-import { closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { quoteFor } from '../fork-tab/lib.mjs'
+
+import { callerTabArgs, closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
@@ -51,6 +56,32 @@ test('a claude review runs on sonnet at medium effort whatever /model last saved
     'agent', 'launch', '--agent', 'claude', '--worktree', 'path:/t',
     '--prompt', `/microlink-loop-review ${GITLAB}`, '--model', 'sonnet', '--effort', 'medium', '--surface', 'terminal', '--json'
   ])
+})
+
+test('a tab beside the caller changes to the checkout, quoted for the login shell', () => {
+  const command = shell => {
+    const args = callerTabArgs({ agent: 'claude', url: GITLAB, tree: "/it's", caller: 'repo::/c', shell })
+    return args[args.indexOf('--command') + 1]
+  }
+  assert.ok(command('/bin/zsh').startsWith(`cd '/it'"'"'s' && claude `), command('/bin/zsh'))
+  assert.ok(command('/opt/homebrew/bin/fish').startsWith(`cd '/it\\'s' && claude `), command('/opt/homebrew/bin/fish'))
+})
+
+test('a gemini tab trusts the checkout under the name given and the real one', t => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-lib-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const [real, link, missing] = ['real', 'link', 'missing'].map(name => join(dir, name))
+  mkdirSync(real)
+  symlinkSync(real, link)
+  const assertTrusts = (tree, trustedWorkspaces) => {
+    const args = callerTabArgs({ agent: 'gemini', url: GITLAB, tree, caller: 'repo::/c', shell: '/bin/zsh' })
+    const command = args[args.indexOf('--command') + 1]
+    const settings = quoteFor('/bin/zsh')(JSON.stringify({ trustedWorkspaces }))
+    assert.ok(command.includes(`--settings ${settings} --prompt-interactive`), command)
+  }
+  assertTrusts(link, [link, real])
+  assertTrusts(real, [real])
+  assertTrusts(missing, [missing])
 })
 
 test('only grok trusts the review folder before launch, without starting a session', () => {

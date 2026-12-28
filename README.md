@@ -157,9 +157,10 @@ without its prefix. Run `node skills/index.mjs` again to fix them all, and
 `/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
 `/microlink-loop-review` in a `claude`, `agy` (Antigravity CLI) or `grok` tab in
 Orca, the way it is typed by hand. The tab opens in the background, in the
-workspace of the checkout it reviews, so you stay where you are typing and
-removing any other workspace, the one you ran it from included, leaves the
-review running:
+workspace you ran the command from, so a session's reviews sit as tabs under it
+and you stay where you are typing. The reviewer still works in the checkout on
+the pull request's branch. Removing that workspace ends its reviews, so do not
+remove one that has a `rev:` tab running:
 
 ```
 /review-claude                  # the pull request of this branch, reviewed by Claude
@@ -173,10 +174,13 @@ A Claude review always runs on Sonnet at medium effort
 not follow the default that the last `/model` in any chat saved to
 `~/.claude/settings.json`.
 
-Permission flags and folder trust come from Orca's agent launch: an agent that
+From the workspace of the checkout itself, from outside Orca, or from a
+workspace Orca no longer has, the review starts with Orca's agent launch in the
+checkout. Permission flags and folder trust then come from Orca: an agent that
 is not set to full access there stops the review at its first permission
 prompt, and Orca adds the folder of a Gemini review to Antigravity's saved
-`trustedWorkspaces`.
+`trustedWorkspaces`. A tab beside another checkout runs the agent's own command
+with permission prompts off.
 
 They cost no tokens. These commands, and `/fork-tab`, come from the
 `orca-tabs` mod (`mods/orca-tabs`). Its `command.run` hook runs the command's
@@ -222,11 +226,11 @@ was before: the current checkout, or for a URL of another repo, the main
 checkout open in Orca, else any of them.
 
 The review stops if Orca does not have its checkout open. A worktree created for
-the review is nested under the workspace you ran the command from in the sidebar;
-removing that workspace only drops the nesting. Orca opens every new worktree
-with a shell tab. Once the review has started, that shell is closed if it printed
-nothing after its first 5 seconds, so only the review tab is left. A shell in a
-checkout the review did not create is never closed.
+the review is nested under the workspace you ran the command from in the
+sidebar; removing that workspace drops the nesting and, since the review tab is
+in it, ends the review. Orca opens every new worktree with a shell tab. Once the
+review has started, that shell is closed if it printed nothing after its first 5
+seconds. A shell in a checkout the review did not create is never closed.
 
 It stops with one line saying why when it cannot read the pull request or reach
 Orca, the pull request is not open, no checkout of its repo is open in Orca, or
@@ -236,12 +240,12 @@ it cannot give the branch a worktree.
 
 A started review leaves a small background process, `scripts/review/watch.mjs`,
 that checks once a minute. When the pull request is merged or closed and the
-reviewer has been idle for two checks in a row, it closes the review tab. A tab
-whose worktree has moved to another branch is doing follow-up work: it stays
-open for good and stops counting as a running review, so a reopened pull request
-can be reviewed again. A fork's pull request has no branch to compare with, so
-its tab closes.
-After a merge the process also cleans up:
+reviewer has been idle for two checks in a row, it closes the review tab. When
+the checkout under review has moved to another branch, the reviewer is doing
+follow-up work: its tab stays open for good and stops counting as a running
+review, so a reopened pull request can be reviewed again. A fork's pull request
+has no branch to compare with, so its tab closes. After a merge the process also
+cleans up:
 
 - the worktree the review created (`review-<number>`);
 - the `loop-review` tree of that pull request, with `loop-review-prune --pr <url>`;
@@ -261,14 +265,15 @@ It never forces a worktree removal. A worktree stays when the pull request was
 closed without merging, or when it has uncommitted changes, commits the pull
 request lacks, another branch checked out, an ignored file that is not build
 output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
-agent chat, or a program running in it or holding one of its files open. The
-same file and program checks keep the `loop-review` tree, and
-`loop-review-prune` then applies its own rule for commits. The watcher retries
-while something is running, the pruner could not finish, or a branch could not
-be read or deleted, 10 checks in all, then leaves it. A worktree the review did
-not create, such as the one the feature was written in, always stays: the review
-marks the ones it creates in their git folder. An idle shell open in a removed
-worktree is closed with it; a shell running a script or a command keeps it.
+agent chat, the tab of a review (or any review still starting), or a program
+running in it or holding one of its files open. The same file and program checks
+keep the `loop-review` tree, and `loop-review-prune` then applies its own rule
+for commits. The watcher retries while something is running, the pruner could
+not finish, or a branch could not be read or deleted, 10 checks in all, then
+leaves it. A worktree the review did not create, such as the one the feature was
+written in, always stays: the review marks the ones it creates in their git
+folder. An idle shell open in a removed worktree is closed with it; a shell
+running a script or a command keeps it.
 
 While the pull request is open the tab stays, so you can read what the review
 waits for. It also stays while the reviewer has a question open. If you close
