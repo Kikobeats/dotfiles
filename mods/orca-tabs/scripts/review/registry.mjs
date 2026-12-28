@@ -100,6 +100,8 @@ const underLock = (path, body) => {
   }
 }
 
+const openTabPath = (path, handle) => path.replace(/\.json$/, `.${handle}.json`)
+
 const isHeld = (claim, now, isAlive) => (claim.handle ? isAlive(claim.handle) : withinGrace(claim.at, now))
 
 const listedClaim = (path, now) => {
@@ -129,7 +131,8 @@ export const claimReview = ({ dir, url, now = Date.now(), isAlive }) => {
     const removed = underLock(path, () => {
       const current = readRaw(path)
       if (current !== null && !current.equals(observed.value.raw)) return false
-      rmSync(path, { force: true })
+      if (current !== null && held?.handle) renameSync(path, openTabPath(path, held.handle))
+      else rmSync(path, { force: true })
       return true
     })
     if (!removed.value) return { ok: false, handle: null }
@@ -155,7 +158,6 @@ const retireClaimIf = (path, isOwn, retire) =>
     return true
   }))
 
-const openTabPath = (path, handle) => path.replace(/\.json$/, `.${handle}.json`)
 
 export const releaseClaim = ({ path, token }) =>
   retireClaimIf(path, claim => claim.token === token && !claim.handle, () => rmSync(path, { force: true }))

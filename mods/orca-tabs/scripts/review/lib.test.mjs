@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 
+import { quoteFor } from '../fork-tab/lib.mjs'
+
 import { callerTabArgs, closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -71,13 +73,15 @@ test('a gemini tab trusts the checkout under the name given and the real one', t
   const [real, link, missing] = ['real', 'link', 'missing'].map(name => join(dir, name))
   mkdirSync(real)
   symlinkSync(real, link)
-  const trusted = tree => {
+  const assertTrusts = (tree, trustedWorkspaces) => {
     const args = callerTabArgs({ agent: 'gemini', url: GITLAB, tree, caller: 'repo::/c', shell: '/bin/zsh' })
-    return JSON.parse(args[args.indexOf('--command') + 1].match(/--settings '(.*?)' --prompt-interactive/)[1]).trustedWorkspaces
+    const command = args[args.indexOf('--command') + 1]
+    const settings = quoteFor('/bin/zsh')(JSON.stringify({ trustedWorkspaces }))
+    assert.ok(command.includes(`--settings ${settings} --prompt-interactive`), command)
   }
-  assert.deepEqual(trusted(link), [link, real])
-  assert.deepEqual(trusted(real), [real])
-  assert.deepEqual(trusted(missing), [missing])
+  assertTrusts(link, [link, real])
+  assertTrusts(real, [real])
+  assertTrusts(missing, [missing])
 })
 
 test('only grok trusts the review folder before launch, without starting a session', () => {
