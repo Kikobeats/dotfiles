@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
-import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
+import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordedOrStartingClaims, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
@@ -345,6 +345,7 @@ export const renameSync = (from, to) => {
 }
 export const linkSync = fs.linkSync
 export const mkdirSync = fs.mkdirSync
+export const readdirSync = fs.readdirSync
 export const readFileSync = fs.readFileSync
 export const rmSync = fs.rmSync
 export const statSync = fs.statSync
@@ -432,4 +433,43 @@ test('one of two racing takeovers wins', async t => {
     ])
     assert.deepEqual(results.sort(), ['no', 'ok'])
   }
+})
+
+test('the claims that can hold a workspace are the recorded and the still starting', t => {
+  const dir = registry(t)
+  const now = CLAIM_GRACE_MS * 2
+  const write = (name, claim) => writeFileSync(join(dir, name), JSON.stringify(claim))
+  write('recorded.json', { handle: 'term_1', at: 0 })
+  write('starting.json', { token: 'starting', at: now - 1 })
+  write('abandoned.json', { token: 'abandoned', at: 0 })
+  write('left.json.1.tmp', { handle: 'term_2', at: 0 })
+  writeFileSync(join(dir, 'broken.json'), '{')
+  symlinkSync(join(dir, 'renamed-meanwhile'), join(dir, 'vanished.json'))
+  const held = recordedOrStartingClaims(dir, now).map(claim => claim.handle ?? claim.token ?? claim.at)
+  assert.deepEqual(held.sort(), [now, 'starting', 'term_1'].sort())
+})
+
+test('a tab left open stops counting as a review but still holds its workspace', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_1' })
+  assert.equal(releaseTab({ ...first, handle: 'term_1' }), true)
+  assert.deepEqual(recordedOrStartingClaims(dir).map(claim => claim.handle), ['term_1'])
+  assert.equal(claimReview({ dir, url: URL, isAlive: () => true }).ok, true)
+})
+
+test('a claim taken over from a tab that did not answer still holds its workspace', t => {
+  const dir = registry(t)
+  const first = claimReview({ dir, url: URL, isAlive: () => true })
+  recordHandle({ ...first, url: URL, handle: 'term_1' })
+  const second = claimReview({ dir, url: URL, isAlive: () => false })
+  recordHandle({ ...second, url: URL, handle: 'term_2' })
+  assert.deepEqual(recordedOrStartingClaims(dir).map(claim => claim.handle).sort(), ['term_1', 'term_2'])
+})
+
+test('a claim taken over before it recorded a tab leaves nothing behind', t => {
+  const dir = registry(t)
+  claimReview({ dir, url: URL, now: 0, isAlive: () => true })
+  assert.equal(claimReview({ dir, url: URL, now: CLAIM_GRACE_MS, isAlive: () => true }).ok, true)
+  assert.equal(readdirSync(dir).length, 1)
 })

@@ -1,3 +1,7 @@
+import { realpathSync } from 'node:fs'
+
+import { quoteFor } from '../fork-tab/lib.mjs'
+
 const PULL_REQUEST_NUMBER = /^\d+$/
 const PULL_REQUEST_URL = /^https:\/\/([^/]+)\/(.+?)\/(?:-\/merge_requests|pull)\/(\d+)(?:[/?#].*)?$/
 
@@ -21,12 +25,34 @@ export const isPullRequestUrl = value => PULL_REQUEST_URL.test(value)
 
 export const pullRequestNumber = url => url.match(PULL_REQUEST_URL)?.[3] ?? null
 
+const trustedPaths = tree => {
+  try {
+    const real = realpathSync(tree)
+    return real === tree ? [tree] : [tree, real]
+  } catch {
+    return [tree]
+  }
+}
+
 const CLAUDE_REVIEW_FLAGS = ['--model', 'sonnet', '--effort', 'medium']
 
 const LAUNCHERS = {
-  claude: { orcaAgent: 'claude', flags: CLAUDE_REVIEW_FLAGS },
-  gemini: { orcaAgent: 'antigravity', flags: [] },
-  grok: { orcaAgent: 'grok', flags: [] }
+  claude: {
+    orcaAgent: 'claude',
+    flags: CLAUDE_REVIEW_FLAGS,
+    command: ({ prompt, quote }) => `claude --dangerously-skip-permissions ${CLAUDE_REVIEW_FLAGS.join(' ')} -- ${quote(prompt)}`
+  },
+  gemini: {
+    orcaAgent: 'antigravity',
+    flags: [],
+    command: ({ tree, prompt, quote }) =>
+      `agy --dangerously-skip-permissions --settings ${quote(JSON.stringify({ trustedWorkspaces: trustedPaths(tree) }))} --prompt-interactive ${quote(prompt)}`
+  },
+  grok: {
+    orcaAgent: 'grok',
+    flags: [],
+    command: ({ prompt, quote }) => `grok --permission-mode bypassPermissions -- ${quote(prompt)}`
+  }
 }
 
 export const AGENTS = Object.keys(LAUNCHERS)
@@ -71,7 +97,19 @@ export const launchArgs = ({ agent, url, tree }) => [
   '--json'
 ]
 
-export const launchedHandle = reply => reply.result?.outcome?.handle
+export const callerTabArgs = ({ agent, url, tree, caller, shell }) => {
+  const quote = quoteFor(shell)
+  return [
+    'terminal', 'create',
+    '--worktree', `id:${caller}`,
+    '--title', reviewTitle(url),
+    '--keep-open',
+    '--command', `cd ${quote(tree)} && ${LAUNCHERS[agent].command({ tree, prompt: reviewPrompt(url), quote })}`,
+    '--json'
+  ]
+}
+
+export const launchedHandle = reply => reply.result?.outcome?.handle ?? reply.result?.terminal?.handle
 
 export const isSameInAnyCase = (one, other) => one.toLowerCase() === other.toLowerCase()
 

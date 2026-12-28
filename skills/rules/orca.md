@@ -27,7 +27,7 @@ start through the `orca` CLI to hand off or coordinate work
   A tab title leaves the row on its `--name`.
 - MUST: Check that each command answers `"ok": true` (only with `--json`).
   `orca worktree show` prints `displayName`; `terminal list`/`show` the program's title.
-- NEVER: Use `rev:`, which the `/review-*` sessions use (`rev: <repo>#<number>`).
+- NEVER: Use `rev:` (`/review-*` tabs) or remove a workspace running one.
 - MUST: Keep the name short and about the task (`orch: Remote MCP route`).
 - MUST: Message an orchestrated session with `orca orchestration send`, never
   by typing into its terminal.
