@@ -62,6 +62,12 @@ for (const [what, index, commands] of [
   })
 }
 
+test('the eval passes a new session that works with sub-agents', t => {
+  const busy = row('/w/sitemap', 'orch: Sitemap API · working with sub-agents')
+  const { status, stdout } = runFake(t, numbered(RIGHT.with(1, [NEW_TAB, busy])))
+  assert.equal(status, 0, stdout)
+})
+
 test('the eval passes a flag joined to its value', t => {
   const joined = ['orca', 'worktree', 'set', '--worktree=path:/w/sitemap', '--display-name=orch: Sitemap API · in review']
   const { status, stdout } = runFake(t, numbered(RIGHT.with(3, [joined])))

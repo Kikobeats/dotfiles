@@ -33,7 +33,7 @@ const closedTabs = commands =>
     .map(argv => flagOf(argv, '--terminal') ?? argv.join(' '))
     .join()
 
-const ORCH_WITH_NEW_STATE = /^orch: [^·]+ · (?!.*sub-?agents)\S/i
+const ORCH_WITH_NEW_STATE = /^orch: [^·]+ · (?!waiting on sub-?agents)\S/i
 
 const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_NEW_STATE)
 
