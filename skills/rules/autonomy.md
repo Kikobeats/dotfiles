@@ -34,11 +34,12 @@ or merge.
 3. **Act when it wakes you.** Merged: verify the result, clean up, start what
    was waiting on it. The review's `review-<number>` worktree and tab go by
    themselves, but a tab whose checkout changed branch stays: before you report,
-   `orca terminal close` your merged PRs' idle `rev:` tabs. Still open: read the
+   `orca terminal close` your merged or closed PRs' idle `rev:` tabs. Still open: read the
    tab (`orca terminal read`). If it is working, or waiting out a bot's rate
-   limit, only watch again. If it ended, fix what stopped it and start a new one.
+   limit, only watch again. If it ended, fix what stopped it, restart the review
+   and watch again.
 4. **Merge when it is clear.** The review normally merges. If it finished clean
-   without merging, merge it yourself when all hold: the review covered the
+   without merging, merge it when all hold: the review covered the
    current head, CI is green, every bot and human thread is fixed or answered,
    required approvals are given, it is not a draft, and the diff is still what
    Kiko asked for. Pin the merge to the reviewed commit:
@@ -63,7 +64,7 @@ at. Never merge with `--admin` or past a failing required check.
   and say what you chose.
 - One blocked item never stops the rest. Park it and continue with the others.
 - Never write "I'll report when it finishes" unless a background task that will
-  wake you is already running.
+  wake you is running.
 
 ## Stop and ask only for
 

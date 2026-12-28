@@ -149,6 +149,16 @@ test('autonomy.md starts Claude as the reviewer unless the prompt asks for anoth
   assert.match(rule, /only when Kiko's prompt\s+asks for that one/)
 })
 
+test('autonomy.md closes the review tabs the watcher leaves open', () => {
+  const rule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
+  assert.match(rule, /a tab whose checkout changed branch stays: before you report,\s+`orca terminal close` your merged or closed PRs' idle `rev:` tabs/)
+})
+
+test('autonomy.md watches a restarted review', () => {
+  const rule = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
+  assert.match(rule, /If it ended, fix what stopped it, restart the review\s+and watch again/)
+})
+
 const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
 
 const PENDING_REQUIRES = [
