@@ -2,7 +2,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { COMMANDS, launchedTabs } from './hooks/register'
+import { COMMANDS, couldNotRun, launchedTabs } from './hooks/register'
 
 type Reply = { exitCode?: number; stdout?: string; stderr?: string }
 
@@ -145,6 +145,10 @@ describe('/chat-id', () => {
     expect(answer.text).toMatch(/^chat-id: could not run: .*no copies here/)
     expect(answer.text).not.toContain('\n')
     expect(answer.exitCode).toBe(1)
+  })
+
+  test('a timeout with no message is named by its kind', () => {
+    expect(couldNotRun('chat-id', { kind: 'timeout', budget: 1 }).text).toBe('chat-id: could not run: timeout')
   })
 
   test('shows the reference to select when the clipboard refuses, and fails', async ($, on) => {
