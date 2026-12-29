@@ -1,11 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join } from 'node:path'
 
 import { createArgs, forkCommand, isSessionId, optionsOf, quoteFor } from './lib.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const SESSION = '11111111-2222-4333-8444-555555555555'
 const HOSTILE_PROMPT = `don't touch "src", C:\\tmp \\\\server; $(printf PROBE) \`id\` $HOME`
@@ -24,7 +25,7 @@ const echoThrough = (shell, quoted) =>
   execFileSync(shell, ['-c', `printf %s ${quoted}`], { encoding: 'utf8' })
 
 const withStubOrca = (reply, run) => {
-  const dir = mkdtempSync(join(tmpdir(), 'fork-tab-'))
+  const dir = tempDir('fork-tab-')
   const argsFile = join(dir, 'args.json')
   const orca = join(dir, 'orca')
   writeFileSync(orca, `#!/usr/bin/env node\nrequire('fs').writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)))\nconsole.log(${JSON.stringify(JSON.stringify(reply))})\n`)

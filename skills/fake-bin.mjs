@@ -1,10 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { tempDir } from './temp-dir.mjs'
 
 export const fakeBin = (t, name, source) => {
-  const bin = mkdtempSync(join(tmpdir(), `fake-${name}-`))
+  const bin = tempDir(`fake-${name}-`)
   t.after(() => rmSync(bin, { recursive: true }))
   if (source) {
     writeFileSync(join(bin, name), `#!${process.execPath}\n${source}\n`)

@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 import { recordParent } from './parent.mjs'
+import { tempDir } from '../../../skills/temp-dir.mjs'
 
 const homeOf = t => {
-  const dir = mkdtempSync(join(tmpdir(), 'parent-'))
+  const dir = tempDir('parent-')
   t.after(() => rmSync(dir, { recursive: true }))
   return dir
 }

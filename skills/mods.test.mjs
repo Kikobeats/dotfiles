@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { installModsWith, marketplaceDir, MARKETPLACE, MODS } from './mods.mjs'
 import { reasonOf } from './plugin-cli.mjs'
 import { RETIRED, SKILLS } from './linked-skills.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 const recorder = (fail = () => null) => {
   const calls = []
@@ -72,7 +72,7 @@ const git = (cwd, ...args) => {
 }
 
 const repoWithWorktree = (t, { mainHasMods }) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mods-')))
+  const dir = realpathSync(tempDir('mods-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const main = join(dir, 'main')
   const tree = join(dir, 'tree')
@@ -99,7 +99,7 @@ test('a worktree never serves mods the main checkout lacks, since it gets delete
 })
 
 test('outside git, the folder itself serves its mods', async t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mods-nogit-')))
+  const dir = realpathSync(tempDir('mods-nogit-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
   writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), '{}')

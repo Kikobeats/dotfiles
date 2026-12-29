@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { reviewPrompt } from '../mods/orca-tabs/scripts/review/lib.mjs'
 import { groupByPrefix, groupSkills, prefixOf, prefixedName, removeSkillGroups } from './skill-groups.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 const OPENSEO = 'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-coach'
 const MICROLINK = 'https://github.com/microlinkhq/skills --skill loop-review --skill difftool'
@@ -17,7 +17,7 @@ const skillFile = (name, body = name) => `---\nname: ${name}\n---\n${body}`
 const readBody = path => readFileSync(path, 'utf8').split('---\n').at(-1)
 
 const setup = (t, names) => {
-  const root = mkdtempSync(join(tmpdir(), 'skill-groups-'))
+  const root = tempDir('skill-groups-')
   t.after(() => rmSync(root, { recursive: true }))
   const dirs = {
     claudeDir: join(root, 'claude', 'skills'),
@@ -472,7 +472,7 @@ test('links of the user that only resemble a generated link are kept', async t =
 })
 
 test('the default directories are the ones Claude Code and the skills CLI use', t => {
-  const home = mkdtempSync(join(tmpdir(), 'skill-home-'))
+  const home = tempDir('skill-home-')
   t.after(() => rmSync(home, { recursive: true }))
   mkdirSync(join(home, '.agents', 'skills', 'seo-coach'), { recursive: true })
   mkdirSync(join(home, '.claude', 'skills'), { recursive: true })

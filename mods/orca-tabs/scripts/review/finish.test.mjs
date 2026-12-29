@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import { isIdleReply, isOnAnotherBranch, lastLineOf, linesOf, markReviewTree, openPathsOf, programIn, pruneCacheTree, removeReviewTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const URL = 'https://github.com/acme/app/pull/7'
 const OPEN = { open: true, merged: false }
@@ -222,7 +223,7 @@ const must = (args, cwd) => {
 }
 
 const checkout = (t, { created = true } = {}) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-finish-')))
+  const dir = realpathSync(tempDir('review-finish-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const main = join(dir, 'app')
   const tree = join(dir, 'review-7')

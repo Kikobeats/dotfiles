@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { HOOKS_DIR } from './hooks.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 const HOOK = join(HOOKS_DIR, 'unwatched-prs.mjs')
 const PR = 'https://github.com/microlinkhq/www/pull/122'
@@ -33,7 +33,7 @@ const OPENED_MR = [createCall('glab mr create --fill --yes'), output(`!2347\n ${
 const jsonl = entries => entries.map(entry => JSON.stringify(entry)).join('\n')
 
 const stop = ({ entries = OPENED_PR, subagentEntries = [], workflowEntries = [], gh = OPEN_PR, glab = OPEN_MR, ...input }) => {
-  const dir = mkdtempSync(join(tmpdir(), 'unwatched-prs-'))
+  const dir = tempDir('unwatched-prs-')
   for (const [name, reply] of Object.entries({ gh, glab })) {
     const script = reply ? `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(reply)}\nJSON\n` : '#!/bin/sh\nexit 1\n'
     writeFileSync(join(dir, name), script, { mode: 0o755 })

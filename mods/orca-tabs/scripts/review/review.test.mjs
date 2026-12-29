@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import { createTreeArgs, launchArgs, pullRequestNumber } from './lib.mjs'
 import { createTree, failureLine, isTerminalAlive, launchReview, openTrees, pullRequest, readOrca, startReview, syncBranch, mainTreeFor, orcaOr, withoutCaller } from './review.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
@@ -32,7 +32,7 @@ const entry = agent => join(import.meta.dirname, agent, 'start.mjs')
 const CALLER_TAB = 'term_caller'
 
 const sandbox = t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-run-')))
+  const dir = realpathSync(tempDir('review-run-'))
   t.after(() => rmSync(dir, { recursive: true }))
   const bin = join(dir, 'bin')
   mkdirSync(bin)
@@ -191,7 +191,7 @@ test('a grok review that cannot trust its folder stops before launching', t => {
 })
 
 test('each entry runs from its own path, outside any checkout', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-entry-'))
+  const dir = tempDir('review-entry-')
   for (const file of ['claude', 'gemini', 'grok'].map(entry)) {
     const result = spawnSync(process.execPath, [file], {
       encoding: 'utf8',
@@ -710,7 +710,7 @@ test('a review of a branch no tree has gets its own worktree, on origin, after a
 })
 
 test('a branch checked out after the holder check is never moved under that worktree', t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-race-')))
+  const dir = realpathSync(tempDir('review-race-'))
   t.after(() => rmSync(dir, { recursive: true }))
   const sh = (cwd, ...args) => {
     const result = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' })
@@ -741,7 +741,7 @@ test('a branch checked out after the holder check is never moved under that work
 })
 
 const casedRepo = t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-case-')))
+  const dir = realpathSync(tempDir('review-case-'))
   t.after(() => rmSync(dir, { recursive: true }))
   const git = (args, cwd) => {
     const result = spawnSync('git', ['-C', cwd, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' })
@@ -1218,7 +1218,7 @@ test('a record that throws still closes the tab it opened', () => {
 })
 
 test('a record that throws after the handle is published keeps the tab', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const path = join(dir, 'claim.json')
   writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'abc', handle: 'term_1' }))
   const closed = []
@@ -1291,7 +1291,7 @@ test('a failed close does not wait before its last record', () => {
 
 test('a later false record does not close a tab whose claim could not be read', () => {
   let calls = 0
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const closed = []
   try {
     const result = review({
@@ -1312,7 +1312,7 @@ test('a later false record does not close a tab whose claim could not be read', 
 })
 
 test('a later readable claim for another token still closes the tab', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const closed = []
   let calls = 0
   try {
@@ -1341,7 +1341,7 @@ test('a later readable claim for another token still closes the tab', () => {
 
 test('a record that lands after an unreadable read keeps the tab', () => {
   let calls = 0
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const closed = []
   try {
     const result = review({
@@ -1363,7 +1363,7 @@ test('a record that lands after an unreadable read keeps the tab', () => {
 })
 
 test('an unreadable claim does not close the tab', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const closed = []
   try {
     const result = review({
@@ -1383,7 +1383,7 @@ test('an unreadable claim does not close the tab', () => {
 })
 
 test('a failed close whose next read cannot be read says the claim could not be read', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   let calls = 0
   const closed = []
   try {
@@ -1409,7 +1409,7 @@ test('a failed close whose next read cannot be read says the claim could not be 
 })
 
 test('a published handle for another token does not keep this tab', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-claim-'))
+  const dir = tempDir('review-claim-')
   const path = join(dir, 'claim.json')
   writeFileSync(path, JSON.stringify({ url: GITHUB, token: 'other', handle: 'term_1' }))
   const closed = []
@@ -1564,7 +1564,7 @@ test('the watcher works from the main checkout, or the tree itself when git cann
 })
 
 test('an orca call takes the time limit it is given', t => {
-  const bin = mkdtempSync(join(tmpdir(), 'review-orca-'))
+  const bin = tempDir('review-orca-')
   const { PATH } = process.env
   t.after(() => {
     process.env.PATH = PATH

@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import { quoteFor } from '../fork-tab/lib.mjs'
 
 import { callerTabArgs, closeTabArgs, folderTrustArgs, forgeOf, isPullRequestUrl, launchArgs, nameWorkspaceArgs, pullRequestRepo, remoteRepo, renameTabArgs, reviewPrompt, reviewTitle } from './lib.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const GITLAB = 'https://gitlab.com/microlink/api/-/merge_requests/2097'
 const GITHUB = 'https://github.com/Kikobeats/dotfiles/pull/27'
@@ -68,7 +68,7 @@ test('a tab beside the caller changes to the checkout, quoted for the login shel
 })
 
 test('a gemini tab trusts the checkout under the name given and the real one', t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-lib-')))
+  const dir = realpathSync(tempDir('review-lib-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const [real, link, missing] = ['real', 'link', 'missing'].map(name => join(dir, name))
   mkdirSync(real)
