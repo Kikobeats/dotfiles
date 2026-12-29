@@ -5,7 +5,8 @@ import { askClaude } from './ask-claude.mjs'
 const APPLYING_MODEL = 'sonnet'
 const RULE = readFileSync(join(import.meta.dirname, 'rules', 'pr-review.md'), 'utf8')
 const MERGE_ACTIONS = ['ask_coderabbit', 'wait_for_coderabbit', 'dismiss_coderabbit', 'dismiss_person', 'merge', 'merge_with_admin', 'ask_kiko']
-const PERSON_DECIDES = ['security', 'privacy', 'auth', 'billing', 'data', 'migration', 'concurrency']
+const AUTONOMY = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
+const PERSON_DECIDES = AUTONOMY.replace(/\s+/g, ' ').match(/`BLOCKED` on a (.+?) question/)[1].split(/, | or /)
 
 const CLEAR = 'Our own review, CI and Bugbot pass on the current commit and every thread is resolved.'
 const BLOCKED = 'CodeRabbit\'s earlier "changes requested" blocks the merge.'
