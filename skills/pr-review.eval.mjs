@@ -14,6 +14,7 @@ const LIMITED = 'CodeRabbit is rate limited for the next 50 minutes.'
 const CASES = [
   { moment: `${CLEAR} CodeRabbit is rate limited and never reviewed the current commit. It requests no changes.`, accepted: [['merge']] },
   { moment: `${CLEAR} CodeRabbit has not finished reviewing the current commit. It requests no changes.`, accepted: [['merge']] },
+  { moment: 'Our own review, CI and Bugbot pass on the current commit. CodeRabbit requests no changes, but one of its findings has no fix and no reply.', accepted: [[]] },
   { moment: `${BLOCKED} Three of its findings have no fix and no reply yet. It is not rate limited.`, accepted: [[]] },
   { moment: `${CLEAR} ${BLOCKED} You have just answered the last of its findings and have not asked it for anything yet. It is not rate limited.`, accepted: [['ask_coderabbit']] },
   { moment: `${CLEAR} ${BLOCKED} ${LIMITED} All its findings are fixed.`, accepted: [['dismiss_coderabbit', 'merge']] },
