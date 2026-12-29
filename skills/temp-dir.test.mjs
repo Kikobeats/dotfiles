@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { chmodSync, existsSync, readFileSync, readdirSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -23,13 +23,11 @@ const runScript = (TMPDIR, end = '') =>
 const leftIn = TMPDIR =>
   readdirSync(TMPDIR, { recursive: true }).filter(path => path.includes('/'))
 
-const tracked = (...patterns) =>
-  execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...patterns], {
+const filesNaming = (pattern, ...paths) =>
+  execFileSync('git', ['grep', '--no-color', '--untracked', '-lE', '-e', pattern, '--', ...paths], {
     cwd: ROOT,
     encoding: 'utf8'
-  }).split('\n').filter(file => file && existsSync(join(ROOT, file)))
-
-const read = file => readFileSync(join(ROOT, file), 'utf8')
+  }).trim().split('\n')
 
 test('a process removes every temp folder it made, even when it throws', () => {
   const tmp = tempDir('temp-dir-')
@@ -48,15 +46,21 @@ test('the folders of a killed process are removed by the next one', () => {
   assert.deepEqual(leftIn(tmp), [])
 })
 
-test('the folders of a running process are kept', () => {
+test('the folders of running processes are kept, whoever owns them', () => {
   const tmp = tempDir('temp-dir-')
-  const waiting = runScript(tmp, `
-    import('node:child_process').then(({ spawnSync }) => {
-      spawnSync(process.execPath, ['--input-type=module', '-e', "import '${HELPER}'"])
-      import('node:fs').then(({ existsSync }) => process.exit(existsSync(made[0]) ? 0 : 3))
-    })
-  `)
-  assert.equal(waiting.status, 0)
+  const owned = [process.pid, 1].map(pid => join(tmp, `dotfiles-tests-${process.getuid()}`, String(pid)))
+  for (const dir of owned) mkdirSync(dir, { recursive: true })
+  assert.equal(runScript(tmp).status, 0)
+  assert.deepEqual(owned.filter(existsSync), owned)
+})
+
+test('a process that makes no temp folder exits quietly', () => {
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `import '${HELPER}'`], {
+    encoding: 'utf8',
+    env: { ...process.env, TMPDIR: tempDir('temp-dir-') }
+  })
+  assert.equal(run.stderr, '')
+  assert.equal(run.status, 0)
 })
 
 test('a folder that cannot be removed is reported and fails no run', t => {
@@ -71,16 +75,12 @@ test('a folder that cannot be removed is reported and fails no run', t => {
 })
 
 test('every temp folder comes from tempDir', () => {
-  const sources = tracked('*.mjs', '*.cjs', '*.js', '*.ts')
-  assert.ok(MAKERS.every(file => sources.includes(file)))
-  assert.ok(sources.includes('test/git-stats.cli.test.js'))
-  const offenders = sources.filter(file => !MAKERS.includes(file) && read(file).includes('mkdtemp'))
-  assert.deepEqual(offenders, [], 'use tempDir from skills/temp-dir.mjs')
+  assert.deepEqual(filesNaming('mkdtemp', '*.mjs', '*.cjs', '*.js', '*.ts'), MAKERS, 'use tempDir from skills/temp-dir.mjs')
 })
 
 test('a shell test that makes a temp folder removes it on exit', () => {
-  const scripts = tracked('test/*.sh')
+  const scripts = filesNaming('mktemp', 'test/*.sh')
   assert.ok(scripts.includes('test/topbar.sh'))
-  const offenders = scripts.filter(file => /\bmktemp\b/.test(read(file)) && !/^trap .+ EXIT$/m.test(read(file)))
+  const offenders = scripts.filter(file => !/^trap .+ EXIT$/m.test(readFileSync(join(ROOT, file), 'utf8')))
   assert.deepEqual(offenders, [])
 })
