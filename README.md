@@ -386,6 +386,18 @@ skill and the mod never share a name. Restart Claude Code after the install.
 Run `node --test mods/orca-tabs/scripts` and
 `claude plugin test mods/orca-tabs` to verify.
 
+## Chat reference command
+
+`/chat-id` copies a reference to the current chat:
+
+```
+chat 1b2c… (transcript: ~/.claude/projects/*/1b2c….jsonl)
+```
+
+In another chat, type `check ` and paste. The reference names the transcript
+file, so that chat can read it with no extra rule. It lives in `mods/orca-tabs`,
+costs no tokens, and follows `CLAUDE_CONFIG_DIR`.
+
 ## Open pull request command
 
 `/open-pr` opens a pull request in the browser:

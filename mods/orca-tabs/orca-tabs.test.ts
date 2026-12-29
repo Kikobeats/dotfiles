@@ -36,7 +36,7 @@ describe('orca tabs', () => {
       return { value: { command: e.name } }
     })
     await $.session.start({ cwd: '/repo', surface: null, isInteractive: false })
-    expect(registered.sort()).toEqual(['review-claude', 'review-gemini', 'review-grok'])
+    expect(registered.sort()).toEqual(['chat-id', 'review-claude', 'review-gemini', 'review-grok'])
   })
 
   test('each command answers for the person alone, so the model never runs', async ($, on) => {
@@ -98,6 +98,43 @@ describe('orca tabs', () => {
     stubNode(on, 'missing')
     const answer = await run($, 'review-claude')
     expect(answer.text).toMatch(/^review-claude: could not run: /)
+    expect(answer.exitCode).toBe(1)
+  })
+})
+
+describe('/chat-id', () => {
+  const stubCopy = (on: On, result: { isCopied: true } | { isCopied: false; reason: 'no-clipboard' }, env: Record<string, string> = {}) => {
+    const copied: string[] = []
+    on('session.id', () => ({ value: SESSION }))
+    on('env.get', (_, e) => ({ value: env[e.name] }))
+    on('ui.copy', (_, e) => {
+      copied.push(e.text)
+      return { value: result }
+    })
+    return copied
+  }
+
+  const REFERENCE = `chat ${SESSION} (transcript: ~/.claude/projects/*/${SESSION}.jsonl)`
+
+  test('copies the id and where its transcript is, for the person alone', async ($, on) => {
+    const copied = stubCopy(on, { isCopied: true })
+    const answer = await run($, 'chat-id')
+    expect(copied).toEqual([REFERENCE])
+    expect(answer.text).toBe(`Copied: ${REFERENCE}`)
+    expect(answer.isTextDisplayOnly).toBe(true)
+    expect(answer.context ?? []).toEqual([])
+  })
+
+  test('points at the configured config folder', async ($, on) => {
+    const copied = stubCopy(on, { isCopied: true }, { CLAUDE_CONFIG_DIR: '/c' })
+    await run($, 'chat-id')
+    expect(copied).toEqual([`chat ${SESSION} (transcript: /c/projects/*/${SESSION}.jsonl)`])
+  })
+
+  test('shows the reference to select when the clipboard refuses, and fails', async ($, on) => {
+    stubCopy(on, { isCopied: false, reason: 'no-clipboard' })
+    const answer = await run($, 'chat-id')
+    expect(answer.text).toBe(`Not copied (no-clipboard), select it: ${REFERENCE}`)
     expect(answer.exitCode).toBe(1)
   })
 })

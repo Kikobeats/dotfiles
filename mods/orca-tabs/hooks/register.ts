@@ -77,9 +77,17 @@ const commandResult = ({ ok, text }: Answer) => ({
   ...(ok ? {} : { exitCode: FAILED_EXIT_CODE })
 })
 
+export const CHAT_ID = {
+  name: 'chat-id',
+  description: 'Copy a reference to this chat, to paste into another one: "check <reference>"',
+  argumentHint: ''
+}
+
+export const chatReference = (id: string, configDir = '~/.claude'): string => `chat ${id} (transcript: ${configDir}/projects/*/${id}.jsonl)`
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await Promise.allSettled(COMMANDS.map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
+    await Promise.allSettled([...COMMANDS, CHAT_ID].map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
     return next(e)
   })
 
@@ -100,6 +108,14 @@ export const register: Register = on => {
     }
     return ran
   }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: CHAT_ID.name }, async ($, e) => {
+    const reference = chatReference(await $.session.id(), await $.env.get('CLAUDE_CONFIG_DIR'))
+    const copied = await $.ui.copy({ text: reference })
+    return commandResult(
+      copied.isCopied ? { ok: true, text: `Copied: ${reference}` } : { ok: false, text: `Not copied (${copied.reason}), select it: ${reference}` }
+    )
+  }).catch(($, e, next) => commandResult({ ok: false, text: `${CHAT_ID.name}: could not run: ${next.error.message ?? next.error.kind}` }))
 
   for (const command of COMMANDS) {
     on('command.run', { command: command.name }, async ($, e) => {
