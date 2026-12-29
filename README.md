@@ -317,6 +317,12 @@ Run `node --test skills/autonomy.eval.test.mjs` to verify the eval, and
 `node skills/autonomy.eval.mjs` to check which review tabs a session says it
 would close, and whether it watches a restarted review.
 
+`skills/rules/pr-review.md` says a rate limited CodeRabbit never holds a merge,
+and which of its findings only Kiko can dismiss. Run
+`node --test skills/pr-review.eval.test.mjs` to verify the eval, and
+`node skills/pr-review.eval.mjs` to check when a session says it would ask
+CodeRabbit, dismiss its review or merge.
+
 `skills/hooks/unwatched-prs.mjs` backs the rule up. It is a Claude Code `Stop`
 hook: when a turn ends while a pull request the session opened is still open and
 no background task or scheduled wakeup names its repo and number, Claude gets one
