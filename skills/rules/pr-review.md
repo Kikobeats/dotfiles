@@ -13,25 +13,25 @@ addressed — resolved, fixed, or replied with a clear reason — then re-check
 CI and bot reviews. Iterate in the same PR rather than leaving follow-ups for
 later.
 
-## CodeRabbit: one review per round
+## CodeRabbit: never the thing that holds a merge
 
-CodeRabbit does not re-review on every push (incremental review is off for
-the org), and its reviews are rate limited per PR author. Work in rounds:
+CodeRabbit gives one PR author about one review an hour, across every PR.
+Its findings count; its absence does not.
 
-- MUST: Address every open CodeRabbit finding of the current round (fix, or
-  reply with the reason and resolve) before asking for another review.
-- MUST: Push the round's fixes, then post one PR comment
-  `@coderabbitai review`. Once per round, never once per fix.
-- NEVER: Ask for a review while findings from the last one are still open,
-  or post the trigger again while its review is pending. A review of
-  half-finished work spends the quota on findings you were already fixing.
-- MUST: When CodeRabbit says the limit is reached, do not trust the
-  countdown in that notice: it resets on every refused trigger. Post
-  `@coderabbitai reviews remaining?` (it costs no review), wait the time
-  its reply names, then post the trigger once. Never retry on the notice's
-  countdown alone.
-- MUST: The quota is per PR author across every PR. Before asking on one
-  PR, check whether another PR of the same author just spent it.
+- MUST: Fix every CodeRabbit finding, or reply with the reason, and resolve
+  the thread, like any other reviewer's.
+- NEVER: Ask it for a review, or wait for one, while it does not block the
+  merge. Merge on our own review, CI and Bugbot.
+- MUST: When its earlier "changes requested" blocks the merge, answer all its
+  findings and push the fixes first. Then, unless it is rate limited, post
+  `@coderabbitai review` once.
+- MUST: When that block stands, it is rate limited and everything else is clear
+  on the current commit (our review, CI, Bugbot, every thread resolved),
+  dismiss its "changes requested" with that reason and merge. Do not wait for
+  the limit.
+- NEVER: Merge or dismiss over a finding on security, privacy, auth, billing,
+  data, migration or concurrency that was answered but not fixed: ask Kiko.
+  Never dismiss a person's review, and never use `--admin`.
 
 ## Review
 
