@@ -4,11 +4,11 @@ const { test, after } = require('node:test')
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
-const os = require('node:os')
 const path = require('node:path')
+const { tempDir } = require('../skills/temp-dir.mjs')
 
 const statsBin = path.join(__dirname, '..', 'bin', 'git-stats')
-const ISOLATED = fs.mkdtempSync(path.join(os.tmpdir(), 'git-stats-isolated-'))
+const ISOLATED = tempDir('git-stats-isolated-')
 after(() => fs.rmSync(ISOLATED, { recursive: true, force: true }))
 
 const GH = `
@@ -118,7 +118,7 @@ const writeFake = (dir, name, body) => {
 }
 
 const harness = ({ gh = false, glab = false } = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-stats-'))
+  const dir = tempDir('git-stats-')
   if (gh) writeFake(dir, 'gh', GH)
   if (glab) writeFake(dir, 'glab', GLAB)
   return dir
@@ -158,7 +158,7 @@ test('a missing provider is skipped, and both missing is a failure', () => {
 })
 
 test('a provider that cannot be executed reports the spawn error', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'git-stats-'))
+  const dir = tempDir('git-stats-')
   fs.writeFileSync(path.join(dir, 'gh'), '#!/bin/sh\n')
   fs.chmodSync(path.join(dir, 'gh'), 0o644)
   const result = run(['2026-10'], dir, { PATH: dir })

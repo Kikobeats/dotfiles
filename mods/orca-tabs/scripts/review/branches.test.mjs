@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 
 import { mergedBranchRemoval } from './branches.mjs'
 import { linesOf } from './finish.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const git = (args, cwd) => {
   const ran = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, encoding: 'utf8' })
@@ -20,7 +20,7 @@ const must = (args, cwd) => {
 }
 
 const repository = t => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'review-branches-')))
+  const dir = realpathSync(tempDir('review-branches-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const origin = join(dir, 'acme', 'app.git')
   const main = join(dir, 'app')

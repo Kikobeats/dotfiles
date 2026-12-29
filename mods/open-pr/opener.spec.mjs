@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import test from 'node:test'
 
 import { openUrlArgv } from './hooks/opener.ts'
+import { tempDir } from '../../skills/temp-dir.mjs'
 
 const URL = 'https://github.com/kikobeats/dotfiles/pull/27?a=1&b=$(touch pwned)'
 const RETURNS_WITHIN_MS = 5_000
@@ -18,7 +18,7 @@ const hostTool = name => {
 }
 
 const sandbox = (t, { system, browsers = {} }) => {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'open-pr-opener-')))
+  const dir = realpathSync(tempDir('open-pr-opener-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const bin = join(dir, 'bin')
   const opened = join(dir, 'opened')

@@ -1,13 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, symlinkSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { copySkill, linkSkill, SKILLS, unlinkRetired } from './linked-skills.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 test('the retired /review link is removed, and a real directory by that name is kept', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const dir = tempDir('linked-skills-')
   symlinkSync(join(import.meta.dirname, 'review'), join(dir, 'review'))
   assert.equal(await unlinkRetired('review', dir), join(dir, 'review'))
   assert.equal(existsSync(join(dir, 'review')), false)
@@ -29,7 +30,7 @@ test('a cursor skill with no claude equivalent stays linked', () => {
 })
 
 test('a missing skill is skipped, a directory is backed up, and a symlink is replaced', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const dir = tempDir('linked-skills-')
   const source = join(dir, 'source')
   mkdirSync(source)
   assert.equal(await linkSkill({ name: 'review', source: join(dir, 'missing') }, dir), null)
@@ -62,7 +63,7 @@ test('the review skill is copied out of the checkout and linked for both Claude 
   const skill = SKILLS.find(skill => skill.name === 'review-angles')
   assert.equal(skill.source, join(homedir(), '.config', 'claude-md', 'skills', 'review-angles'))
   assert.deepEqual(skill.dirs, [join(homedir(), '.claude', 'skills'), join(homedir(), '.agents', 'skills')])
-  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const dir = tempDir('linked-skills-')
   const copyFrom = join(dir, 'checkout')
   mkdirSync(copyFrom)
   writeFileSync(join(copyFrom, 'SKILL.md'), 'angles')
@@ -74,7 +75,7 @@ test('the review skill is copied out of the checkout and linked for both Claude 
 })
 
 test('a skill that is not copied from this repo is left where it already is', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const dir = tempDir('linked-skills-')
   const source = join(dir, 'installed')
   mkdirSync(source)
   writeFileSync(join(source, 'SKILL.md'), 'keep')
@@ -92,7 +93,7 @@ const installUnderHome = home => {
 }
 
 test('install links the shipped review skill into every directory under HOME', () => {
-  const home = mkdtempSync(join(tmpdir(), 'linked-skills-'))
+  const home = tempDir('linked-skills-')
   const source = join(home, '.config', 'claude-md', 'skills', 'review-angles')
   installUnderHome(home)
   const shipped = readFileSync(join(import.meta.dirname, 'review-angles', 'SKILL.md'), 'utf8')

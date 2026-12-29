@@ -4,7 +4,6 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -12,17 +11,17 @@ import {
   utimesSync,
   writeFileSync
 } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import test from 'node:test'
 
 import { CLAIM_GRACE_MS, claimHasHandle, claimReview, recordedOrStartingClaims, recordHandle, releaseClaim, releaseTab, retiredPath } from './registry.mjs'
+import { tempDir } from '../../../../skills/temp-dir.mjs'
 
 const URL = 'https://github.com/microlinkhq/skills/pull/70'
 const LONG_URL = `https://gitlab.com/${'group/'.repeat(40)}app/-/merge_requests/1`
 
 const registry = t => {
-  const dir = mkdtempSync(join(tmpdir(), 'review-registry-'))
+  const dir = tempDir('review-registry-')
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
@@ -314,7 +313,7 @@ test('a retry that cannot rename the lock leaves the claim and surfaces the erro
   const lock = `${first.path}.lock`
   mkdirSync(lock)
   utimesSync(lock, new Date(0), new Date(0))
-  const hookDir = mkdtempSync(join(tmpdir(), 'review-rename-hook-'))
+  const hookDir = tempDir('review-rename-hook-')
   t.after(() => rmSync(hookDir, { recursive: true, force: true }))
   writeFileSync(join(hookDir, 'register.mjs'), `import { registerHooks } from 'node:module'
 const shim = new URL('./fs-shim.mjs', import.meta.url).href

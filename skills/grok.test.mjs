@@ -1,9 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { chmod, mkdir, mkdtemp, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
-import { homedir, tmpdir } from 'node:os'
+import { chmod, mkdir, lstat, readFile, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { enableCursorHookEntries, installGrokConfig, replaceFile } from './grok.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 test('a missing config gains the features table', () => {
   assert.equal(enableCursorHookEntries(''), '[features]\ncursor_hook_entries = true\n')
@@ -662,7 +663,7 @@ test('an array of features tables is refused instead of rewritten', () => {
 })
 
 test('replaceFile keeps a symlink and the target mode', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   try {
     const target = join(dir, 'real.toml')
     const link = join(dir, 'config.toml')
@@ -933,7 +934,7 @@ test('windows newlines stay windows newlines', () => {
 })
 
 test('replaceFile creates a missing file', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   try {
     const file = join(dir, 'fresh.toml')
     await replaceFile(file, 'new\n')
@@ -944,7 +945,7 @@ test('replaceFile creates a missing file', async () => {
 })
 
 test('a failed write still reports the write error', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   const locked = join(dir, 'locked')
   await mkdir(locked, { mode: 0o500 })
   try {
@@ -956,7 +957,7 @@ test('a failed write still reports the write error', async () => {
 })
 
 test('replaceFile leaves a broken symlink in place', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   try {
     const link = join(dir, 'config.toml')
     await symlink(join(dir, 'missing.toml'), link)
@@ -968,7 +969,7 @@ test('replaceFile leaves a broken symlink in place', async () => {
 })
 
 test('a missing config file is created, and an unchanged one is not rewritten', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   const file = join(dir, 'config.toml')
   const logs = []
   const original = console.log
@@ -1005,7 +1006,7 @@ test('a config under the home directory is reported with a tilde', async () => {
 })
 
 test('a caller-supplied task receives the step', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   const file = join(dir, 'config.toml')
   try {
     let title = ''
@@ -1024,7 +1025,7 @@ test('a caller-supplied task receives the step', async () => {
 })
 
 test('a path that is not a missing file is not treated as an empty config', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   try {
     await assert.rejects(installGrokConfig({ path: dir }), { code: 'EISDIR' })
   } finally {
@@ -1033,7 +1034,7 @@ test('a path that is not a missing file is not treated as an empty config', asyn
 })
 
 test('a config the editor refuses is left unchanged and setup continues', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'grok-config-'))
+  const dir = tempDir('grok-config-')
   const file = join(dir, 'config.toml')
   const original = '[[features]]\nname = "x"\n'
   await writeFile(file, original)

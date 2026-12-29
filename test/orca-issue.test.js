@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
+const { tempDir } = require('../skills/temp-dir.mjs')
 
 const BIN = path.join(__dirname, '..', 'bin', 'orca-issue')
 const GATEWAY = 'https://github.com/microlinkhq/gateway/issues/669'
@@ -48,7 +49,7 @@ reply({ ok: true, result: { worktree: { id: 'wt', path: '/workspaces/one' }, lau
 `
 
 const orcaIssue = (t, args, env = {}) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'orca-issue-'))
+  const dir = tempDir('orca-issue-')
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   for (const name of ['orca', 'gh', 'glab']) fs.writeFileSync(path.join(dir, name), FAKE, { mode: 0o755 })
   const calls = path.join(dir, 'calls')
