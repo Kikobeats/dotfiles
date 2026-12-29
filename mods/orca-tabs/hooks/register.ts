@@ -1,4 +1,4 @@
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, HookFailure, Register } from 'claude-code'
 
 type OrcaCommand = {
   name: string
@@ -77,9 +77,19 @@ const commandResult = ({ ok, text }: Answer) => ({
   ...(ok ? {} : { exitCode: FAILED_EXIT_CODE })
 })
 
+const CHAT_ID = {
+  name: 'chat-id',
+  description: 'Copy a reference to this chat, to paste into another one: "check <reference>"',
+  argumentHint: ''
+}
+
+const chatReference = (id: string, configDir?: string): string => `chat ${id} (transcript: ${configDir || '~/.claude'}/projects/*/${id}.jsonl)`
+
+export const couldNotRun = (name: string, { kind, message }: HookFailure) => commandResult({ ok: false, text: `${name}: could not run: ${message ?? kind}` })
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await Promise.allSettled(COMMANDS.map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
+    await Promise.allSettled([...COMMANDS, CHAT_ID].map(({ name, description, argumentHint }) => $.command.register({ name, description, argumentHint })))
     return next(e)
   })
 
@@ -101,11 +111,19 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
+  on('command.run', { command: CHAT_ID.name }, async ($, e) => {
+    const reference = chatReference(await $.session.id(), await $.env.get('CLAUDE_CONFIG_DIR'))
+    const copied = await $.ui.copy({ text: reference })
+    return commandResult(
+      copied.isCopied ? { ok: true, text: `Copied: ${reference}` } : { ok: false, text: `Not copied (${copied.reason}), select it: ${reference}` }
+    )
+  }).catch(($, e, next) => couldNotRun(CHAT_ID.name, next.error))
+
   for (const command of COMMANDS) {
     on('command.run', { command: command.name }, async ($, e) => {
       const options = await command.options(e.args.trim(), () => $.session.id())
       const ran = await $.process.run(['node', `${$.plugin.root}/${command.script}`, ...options], { timeoutMs: SCRIPT_TIMEOUT_MS })
       return commandResult(answerOf(ran, command.name))
-    }).catch(($, e, next) => commandResult({ ok: false, text: `${command.name}: could not run: ${next.error.message ?? next.error.kind}` }))
+    }).catch(($, e, next) => couldNotRun(command.name, next.error))
   }
 }
