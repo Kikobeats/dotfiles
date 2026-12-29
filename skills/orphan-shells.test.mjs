@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import { once } from 'node:events'
 import { HOOKS_DIR } from './hooks.mjs'
 import { commandPreview, elapsedSeconds, runawayShells } from './hooks/orphan-shells.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 const HOOK = join(HOOKS_DIR, 'orphan-shells.mjs')
 const HOME = '/Users/someone'
@@ -30,7 +30,7 @@ const spawnVictim = t => {
 const deadPid = () => spawnSync('true').pid
 
 const sandbox = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'orphan-shells-'))
+  const dir = tempDir('orphan-shells-')
   const home = join(dir, 'home')
   const stubPs = script => writeFileSync(join(dir, 'ps'), `#!/bin/sh\n${script}\n`, { mode: 0o755 })
   const listPs = (...lines) => stubPs(`cat <<'PS'\n${lines.join('\n')}\nPS`)

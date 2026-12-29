@@ -1,9 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { tempDir } from './temp-dir.mjs'
 
 const RULE = readFileSync(join(import.meta.dirname, 'rules', 'branching.md'), 'utf8')
 const SETUP = RULE.match(/## Setup[^\n]*\n\n```bash\n([\s\S]*?)\n```/)[1]
@@ -31,7 +31,7 @@ const commitFile = (cwd, name) => {
 }
 
 const makeRepo = () => {
-  const root = mkdtempSync(join(tmpdir(), 'branching-'))
+  const root = tempDir('branching-')
   const origin = join(root, 'origin.git')
   const main = join(root, 'main')
   git(root, 'init', '-q', '--bare', '-b', 'master', origin)

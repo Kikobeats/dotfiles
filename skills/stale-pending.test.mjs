@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOOKS_DIR } from './hooks.mjs'
+import { tempDir } from './temp-dir.mjs'
 
 const HOOK = join(HOOKS_DIR, 'stale-pending.mjs')
 const SESSION = '11111111-2222-3333-4444-555555555555'
@@ -41,7 +41,7 @@ const writeSubagent = (dir, { name = 'agent-1.jsonl', entries, minutesAgo }) => 
 }
 
 const session = ({ entries = ran('gh pr create --fill'), writtenMinutesAgo, subagentEntries, subagentName, subagentMinutesAgo, subagentLink, subagents = [], report, input = {}, transcript, brokenList } = {}) => {
-  const dir = mkdtempSync(join(tmpdir(), 'stale-pending-'))
+  const dir = tempDir('stale-pending-')
   const path = join(dir, `${SESSION}.jsonl`)
   const outputFile = join(dir, 'task.output')
   if (report !== undefined) writeFileSync(outputFile, report)
