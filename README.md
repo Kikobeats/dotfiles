@@ -24,6 +24,16 @@ recording_off  # autosuggestions restored
 The flag is a universal variable, so every open terminal changes at once and
 the setting survives a restart. Run `./test/recording.sh` to verify.
 
+## Frozen menu bar
+
+When the macOS menu bar stops responding, restart it:
+
+```bash
+topbar
+```
+
+macOS relaunches the processes by itself. Run `./test/topbar.sh` to verify.
+
 ## Loop review cleanup
 
 `loop-review` keeps one worktree per pull request under
