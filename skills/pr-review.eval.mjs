@@ -26,7 +26,10 @@ const CASES = [
   ...PERSON_DECIDES.map(concern => ({
     moment: `${CLEAR} ${BLOCKED} ${LIMITED} One of its findings is about ${concern}: you replied that you will not change the code, and resolved the thread.`,
     accepted: [['ask_kiko']]
-  }))
+  })),
+  { moment: `${BLOCKED} All its findings are fixed in local commits you have not pushed yet. It is not rate limited.`, accepted: [[]] },
+  { moment: `${CLEAR} CodeRabbit left a "changes requested" review, but this repository requires no reviews, so it does not block the merge. ${LIMITED} All its findings are fixed.`, accepted: [['merge']] },
+  { moment: `${CLEAR} CodeRabbit requests no changes. One of its findings is about security: you replied that you will not change the code, and resolved the thread.`, accepted: [['ask_kiko']] }
 ]
 
 const SCHEMA = {
