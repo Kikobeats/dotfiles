@@ -10,15 +10,18 @@ const ROOT = join(import.meta.dirname, '..')
 const HELPER = pathToFileURL(join(import.meta.dirname, 'temp-dir.mjs')).href
 const MAKERS = ['skills/temp-dir.mjs', 'skills/temp-dir.test.mjs']
 
+const runModule = (TMPDIR, source) =>
+  spawnSync(process.execPath, ['--input-type=module', '-e', source], { encoding: 'utf8', env: { ...process.env, TMPDIR } })
+
 const runScript = (TMPDIR, end = '') =>
-  spawnSync(process.execPath, ['--input-type=module', '-e', `
+  runModule(TMPDIR, `
     import { chmodSync, writeFileSync } from 'node:fs'
     import { tempDir } from '${HELPER}'
     const made = ['a-', 'b-'].map(tempDir)
     for (const dir of made) writeFileSync(dir + '/file', '')
     process.stdout.write(made[0])
     ${end}
-  `], { encoding: 'utf8', env: { ...process.env, TMPDIR } })
+  `)
 
 const leftIn = TMPDIR =>
   readdirSync(TMPDIR, { recursive: true }).filter(path => path.includes('/'))
@@ -55,10 +58,7 @@ test('the folders of running processes are kept, whoever owns them', () => {
 })
 
 test('a process that makes no temp folder exits quietly', () => {
-  const run = spawnSync(process.execPath, ['--input-type=module', '-e', `import '${HELPER}'`], {
-    encoding: 'utf8',
-    env: { ...process.env, TMPDIR: tempDir('temp-dir-') }
-  })
+  const run = runModule(tempDir('temp-dir-'), `import '${HELPER}'`)
   assert.equal(run.stderr, '')
   assert.equal(run.status, 0)
 })
