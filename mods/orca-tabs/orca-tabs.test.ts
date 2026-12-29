@@ -131,6 +131,22 @@ describe('/chat-id', () => {
     expect(copied).toEqual([`chat ${SESSION} (transcript: /c/projects/*/${SESSION}.jsonl)`])
   })
 
+  test('reads an empty CLAUDE_CONFIG_DIR as unset', async ($, on) => {
+    const copied = stubCopy(on, { isCopied: true }, { CLAUDE_CONFIG_DIR: '' })
+    await run($, 'chat-id')
+    expect(copied).toEqual([REFERENCE])
+  })
+
+  test('a copy that cannot run fails on one line', async ($, on) => {
+    on('session.id', () => ({ value: SESSION }))
+    on('env.get', () => ({ value: undefined }))
+    on('ui.copy', () => ({ deny: 'no copies here' }))
+    const answer = await run($, 'chat-id')
+    expect(answer.text).toMatch(/^chat-id: could not run: .*no copies here/)
+    expect(answer.text).not.toContain('\n')
+    expect(answer.exitCode).toBe(1)
+  })
+
   test('shows the reference to select when the clipboard refuses, and fails', async ($, on) => {
     stubCopy(on, { isCopied: false, reason: 'no-clipboard' })
     const answer = await run($, 'chat-id')

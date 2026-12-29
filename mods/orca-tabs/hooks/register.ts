@@ -77,13 +77,15 @@ const commandResult = ({ ok, text }: Answer) => ({
   ...(ok ? {} : { exitCode: FAILED_EXIT_CODE })
 })
 
-export const CHAT_ID = {
+const CHAT_ID = {
   name: 'chat-id',
   description: 'Copy a reference to this chat, to paste into another one: "check <reference>"',
   argumentHint: ''
 }
 
-export const chatReference = (id: string, configDir = '~/.claude'): string => `chat ${id} (transcript: ${configDir}/projects/*/${id}.jsonl)`
+const chatReference = (id: string, configDir?: string): string => `chat ${id} (transcript: ${configDir || '~/.claude'}/projects/*/${id}.jsonl)`
+
+const couldNotRun = (name: string, reason: string) => commandResult({ ok: false, text: `${name}: could not run: ${reason}` })
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -115,13 +117,13 @@ export const register: Register = on => {
     return commandResult(
       copied.isCopied ? { ok: true, text: `Copied: ${reference}` } : { ok: false, text: `Not copied (${copied.reason}), select it: ${reference}` }
     )
-  }).catch(($, e, next) => commandResult({ ok: false, text: `${CHAT_ID.name}: could not run: ${next.error.message ?? next.error.kind}` }))
+  }).catch(($, e, next) => couldNotRun(CHAT_ID.name, next.error.message ?? next.error.kind))
 
   for (const command of COMMANDS) {
     on('command.run', { command: command.name }, async ($, e) => {
       const options = await command.options(e.args.trim(), () => $.session.id())
       const ran = await $.process.run(['node', `${$.plugin.root}/${command.script}`, ...options], { timeoutMs: SCRIPT_TIMEOUT_MS })
       return commandResult(answerOf(ran, command.name))
-    }).catch(($, e, next) => commandResult({ ok: false, text: `${command.name}: could not run: ${next.error.message ?? next.error.kind}` }))
+    }).catch(($, e, next) => couldNotRun(command.name, next.error.message ?? next.error.kind))
   }
 }
