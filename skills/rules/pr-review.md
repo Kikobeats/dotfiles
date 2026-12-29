@@ -23,11 +23,12 @@ Its findings count; its absence does not.
 - NEVER: Ask it for a review, or wait for one, while it does not block the
   merge. Merge on our own review, CI and Bugbot.
 - MUST: When its earlier "changes requested" blocks the merge, answer all its
-  findings and push the fixes first, then post `@coderabbitai review` once.
-- MUST: When that block is still there, it is rate limited and everything else
-  is clear on the current commit (our review, CI, Bugbot, every thread
-  resolved), dismiss its "changes requested" with that reason and merge. Do not
-  wait for the limit.
+  findings and push the fixes first. Then, unless it is rate limited, post
+  `@coderabbitai review` once.
+- MUST: When that block stands, it is rate limited and everything else is clear
+  on the current commit (our review, CI, Bugbot, every thread resolved),
+  dismiss its "changes requested" with that reason and merge. Do not wait for
+  the limit.
 - NEVER: Merge or dismiss over a finding on security, privacy, auth, billing,
   data, migration or concurrency that was answered but not fixed: ask Kiko.
   Never dismiss a person's review, and never use `--admin`.
