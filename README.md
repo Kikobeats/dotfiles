@@ -52,7 +52,8 @@ loop-review-prune --list      # print the trees it would look at, remove nothing
 It asks `gh` (GitHub) or `glab` (GitLab) for each pull request's state. A tree
 with uncommitted changes, with commits that are neither in the pull request
 nor on any remote branch, or switched off its `loop-review/<number>` branch is
-kept and reported. Commits already pushed to some remote branch do not keep
+kept and reported. So is a tree whose Orca workspace has child workspaces, or
+one Orca cannot answer for. Commits already pushed to some remote branch do not keep
 the tree, since removing it loses nothing. Cached
 clones (`_clone`) are kept for the next review. Run
 `./test/loop-review-prune.sh` to verify.
@@ -272,14 +273,14 @@ cleans up:
   pull request.
 
 It never forces a worktree removal. A worktree stays when the pull request was
-closed without merging, or when its workspace has child workspaces, it has uncommitted changes, commits the pull
+closed without merging, or when it has uncommitted changes, commits the pull
 request lacks, another branch checked out, an ignored file that is not build
 output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
-agent chat, the tab of a review (or any review still starting), or a program
-running in it or holding one of its files open. The same file and program checks
+agent chat, the tab of a review (or any review still starting), a program
+running in it or holding one of its files open, or child workspaces in Orca. The same file and program checks
 keep the `loop-review` tree, and `loop-review-prune` then applies its own rule
-for commits. The watcher retries while something is running, the pruner could
-not finish, or a branch could not be read or deleted, 10 checks in all, then
+for commits. The watcher retries while something is running, the workspace has
+children, the pruner could not finish, or a branch could not be read or deleted, 10 checks in all, then
 leaves it. A worktree the review did not create, such as the one the feature was
 written in, always stays: the review marks the ones it creates in their git
 folder. An idle shell open in a removed worktree is closed with it; a shell
