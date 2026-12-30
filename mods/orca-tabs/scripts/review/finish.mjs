@@ -198,7 +198,7 @@ const hostedReviewIn = ({ tree, listTabs, reviewClaims }) => {
   return tabs.result.terminals.some(isReview) ? 'one of its tabs is a review' : null
 }
 
-const parentOfOthers = ({ tree, showTree }) => {
+const childWorkspaceOf = ({ tree, showTree }) => {
   const shown = showTree(tree)
   if (!shown.ok) return `Orca did not show its workspace: ${orcaReason(shown)}`
   const children = shown.result?.worktree?.childWorktreeIds
@@ -277,8 +277,8 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
   const head = git(['rev-parse', 'HEAD'], tree)
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
-  const user = userOf({ tree, openPaths, argsOf, listAgents }) ?? hostedReviewIn({ tree, listTabs, reviewClaims }) ?? parentOfOthers({ tree, showTree })
-  if (user) return retry(kept(user))
+  const blocker = userOf({ tree, openPaths, argsOf, listAgents }) ?? hostedReviewIn({ tree, listTabs, reviewClaims }) ?? childWorkspaceOf({ tree, showTree })
+  if (blocker) return retry(kept(blocker))
   onRemove()
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
