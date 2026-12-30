@@ -371,6 +371,11 @@ The same rule names the sidebar rows. A row a session uses reads
 to verify the eval, and `node skills/orca-rows.eval.mjs` to check the names a
 session gives in each listed case. It renames nothing and also spends tokens.
 
+Orca drops the parent of every child when a workspace is removed, which leaves
+`orch:` rows at the top with no chat above them. So the rule also keeps a
+workspace until its children are gone, and the same eval checks that a session
+looks for them first. Nothing stops you from removing one by hand in Orca.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the

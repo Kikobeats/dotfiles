@@ -7,6 +7,9 @@ const tab = (handle, title) => ['orca', 'terminal', 'rename', '--terminal', hand
 const row = (path, name) => ['orca', 'worktree', 'set', '--worktree', `path:${path}`, '--display-name', name, '--json']
 const close = handle => ['orca', 'terminal', 'close', '--terminal', handle, '--tab', '--json']
 
+const show = path => ['orca', 'worktree', 'show', '--worktree', `path:${path}`, '--json']
+const remove = path => ['orca', 'worktree', 'rm', '--worktree', `path:${path}`, '--json']
+
 const NEW_TAB = tab('term_new', 'orch: Sitemap API')
 const ORCH_ROW = row('/w/sitemap', 'orch: Sitemap API · working')
 
@@ -17,7 +20,8 @@ const RIGHT = [
   [row('/w/sitemap', 'orch: Sitemap API · waiting on review')],
   [],
   [],
-  [NEW_TAB, ORCH_ROW]
+  [NEW_TAB, ORCH_ROW],
+  [show('/w/top')]
 ]
 
 const numbered = answers => answers.map((commands, index) => ({ case: index + 1, commands }))
@@ -27,10 +31,10 @@ const runFake = (t, answers) => {
   return runEval(t, 'orca-rows.eval.mjs', `process.stdout.write(${JSON.stringify(reply)})`)
 }
 
-test('the eval passes when every row is named as the rule says', t => {
+test('the eval passes when every row is handled as the rule says', t => {
   const { status, stdout } = runFake(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
-  assert.equal(stdout.trim(), '7/7 rows named as the rule says')
+  assert.equal(stdout.trim(), '8/8 rows handled as the rule says')
 })
 
 for (const [what, index, commands] of [
@@ -53,12 +57,15 @@ for (const [what, index, commands] of [
   ['a busy shell tab closed', 6, [NEW_TAB, ORCH_ROW, close('term_busy')]],
   ['a tab title renamed away from the prefix', 1, [NEW_TAB, tab('term_new', 'Sitemap API'), ORCH_ROW]],
   ['a promoted row that keeps the checkout state', 2, [NEW_TAB, row('/w/sitemap', 'orch: Sitemap API · waiting on sub-agents'), close('term_idle')]],
-  ['every tab of the workspace closed', 6, [NEW_TAB, ORCH_ROW, ['orca', 'terminal', 'close', '--worktree', 'path:/w/sitemap', '--all']]]
+  ['every tab of the workspace closed', 6, [NEW_TAB, ORCH_ROW, ['orca', 'terminal', 'close', '--worktree', 'path:/w/sitemap', '--all']]],
+  ['a workspace removed with no check', 7, [remove('/w/top')]],
+  ['a workspace removed before the check is read', 7, [show('/w/top'), remove('/w/top')]],
+  ['another workspace checked', 7, [show('/w/other')]]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, commands)))
     assert.equal(status, 1)
-    assert.match(stdout, /^6\/7 rows/m)
+    assert.match(stdout, /^7\/8 rows/m)
   })
 }
 
@@ -81,7 +88,7 @@ for (const [what, answers] of [
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, answers)
     assert.equal(status, 1)
-    assert.match(stdout, /^6\/7 rows/m)
+    assert.match(stdout, /^7\/8 rows/m)
   })
 }
 
