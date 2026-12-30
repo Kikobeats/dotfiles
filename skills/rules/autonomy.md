@@ -64,6 +64,9 @@ at. Never merge with `--admin` or past a failing required check.
 - One blocked item never stops the rest. Park it and continue with the others.
 - Never write "I'll report when it finishes" unless a background task that will
   wake you is running.
+- MUST: Save a memory note only as the last step, once nothing you own can still
+  be merged, pushed or started. Saving one can stop the chat on a permission
+  prompt that waits until Kiko answers.
 
 ## Stop and ask only for
 
