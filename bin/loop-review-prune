@@ -13,8 +13,9 @@ Removes what loop-review keeps under $CACHE
 for pull requests that are merged: the review worktree, its loop-review/<number>
 branch, and the directories left empty. A tree with uncommitted or untracked
 changes, with commits that are neither in its pull request nor on any remote
-branch, or off its loop-review branch is kept. Ignored files (node_modules,
-build output) are removed with it.
+branch, or off its loop-review branch is kept. So is a tree whose Orca workspace
+has child workspaces, or one Orca cannot answer for. Ignored files
+(node_modules, build output) are removed with it.
 
   -n, --dry-run   print what would be removed, remove nothing
   -c, --closed    also remove trees of pull requests closed without merging
@@ -103,6 +104,17 @@ has_unpublished_commits() {
   git -C "$tree" merge-base --is-ancestor "$head" "$head_sha" 2>/dev/null && return 1
   outside="$(git -C "$tree" rev-list -n 1 "$head" --not --remotes)" || return 0
   [ -n "$outside" ]
+}
+
+may_have_child_workspaces() {
+  local tree children
+  command -v orca >/dev/null || return 1
+  tree="$(cd "$1" && pwd -P)" || return 0
+  children="$(orca worktree show --worktree "path:$tree" --json 2>/dev/null |
+    jq -r 'if .ok then .result.worktree.childWorktreeIds | arrays | length
+      elif .error.code == "selector_not_found" then 0
+      else empty end' 2>/dev/null)" || true
+  [ "$children" != 0 ]
 }
 
 remove_empty_parents() {
@@ -199,6 +211,9 @@ main() {
       skipped=$((skipped + 1))
     elif has_unpublished_commits "$tree" "$head" "$head_sha"; then
       report skipped "$label" "commits the pull request does not have, in $tree"
+      skipped=$((skipped + 1))
+    elif may_have_child_workspaces "$tree"; then
+      report skipped "$label" "child workspaces, or Orca cannot say: $tree"
       skipped=$((skipped + 1))
     elif $dry_run; then
       report "would remove" "$label" "$state"

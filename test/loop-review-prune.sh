@@ -39,7 +39,21 @@ path="${4#projects/}"
 project="${path%/merge_requests/*}"
 cat "$FAKE_PULL_REQUESTS/gitlab.com/${project//%2F//}/${path##*/}"
 EOF
-chmod +x "$sandbox/fakebin/gh" "$sandbox/fakebin/glab"
+cat >"$sandbox/fakebin/orca" <<'EOF'
+#!/usr/bin/env bash
+[ "$1 $2 $3 $5" = "worktree show --worktree --json" ] || exit 2
+tree="${4#path:}"
+[ "$tree" != "$4" ] && [ "$tree" = "$(cd "$tree" && pwd -P)" ] || exit 2
+if [ -f "$FAKE_WORKSPACES/$(basename "$tree")" ]; then
+  cat "$FAKE_WORKSPACES/$(basename "$tree")"
+  exit 0
+fi
+echo '{"ok":false,"error":{"code":"selector_not_found"}}'
+exit 1
+EOF
+chmod +x "$sandbox/fakebin/gh" "$sandbox/fakebin/glab" "$sandbox/fakebin/orca"
+export FAKE_WORKSPACES="$sandbox/workspaces"
+mkdir -p "$FAKE_WORKSPACES"
 export PATH="$sandbox/fakebin:$PATH"
 
 failures=0
@@ -487,5 +501,32 @@ github_pull_request acme/app 77 merged "$(head_of "$ls_cache/github.com/acme/app
 PATH="$sandbox/wrap-ls:$PATH" LOOP_REVIEW_CACHE="$ls_cache" "$prune" >"$sandbox/output" || true
 check "a failing ls-files keeps the tree" exists "$ls_cache/github.com/acme/app/77"
 check "a failing ls-files is named as uncommitted changes" output_has "uncommitted changes"
+
+workspaces="$sandbox/workspace-cache"
+export LOOP_REVIEW_CACHE="$workspaces"
+for number in 100 101 102 103; do
+  review_tree "$app" "$workspaces/github.com/acme/app/$number"
+  github_pull_request acme/app "$number" merged "$(head_of "$workspaces/github.com/acme/app/$number")"
+done
+echo '{"ok":true,"result":{"worktree":{"childWorktreeIds":["id::/w/child"]}}}' >"$FAKE_WORKSPACES/100"
+echo '{"ok":true,"result":{"worktree":{"childWorktreeIds":[]}}}' >"$FAKE_WORKSPACES/101"
+echo '{"ok":false,"error":{"code":"runtime_unavailable"}}' >"$FAKE_WORKSPACES/102"
+echo '{"ok":true,"result":{"worktree":{}}}' >"$FAKE_WORKSPACES/103"
+"$prune" >"$sandbox/output" || true
+check "a tree with child workspaces is kept" exists "$workspaces/github.com/acme/app/100"
+check "a tree whose workspace has no children is removed" missing "$workspaces/github.com/acme/app/101"
+check "a tree Orca cannot answer for is kept" exists "$workspaces/github.com/acme/app/102"
+check "a tree shown with no list of children is kept" exists "$workspaces/github.com/acme/app/103"
+check "child workspaces are named as the reason" output_has "child workspaces, or Orca cannot say"
+check "trees kept for their workspaces count as skipped" output_has "removed 1, kept 0, skipped 3"
+
+bare="$sandbox/bare-bin"
+mkdir -p "$bare"
+for tool in bash git jq dirname basename tr grep sort xargs rmdir cat; do
+  ln -s "$(command -v "$tool")" "$bare/$tool"
+done
+ln -s "$sandbox/fakebin/gh" "$bare/gh"
+PATH="$bare" "$prune" >"$sandbox/output" || true
+check "without orca a merged tree is removed" missing "$workspaces/github.com/acme/app/100"
 
 exit "$failures"

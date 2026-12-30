@@ -4,6 +4,8 @@ import { RULE } from './orca-root-flag.mjs'
 const APPLYING_MODEL = 'sonnet'
 const RENAME_TAB = 'orca terminal rename'
 const SET_ROW = 'orca worktree set'
+const SHOW_WORKSPACE = 'orca worktree show'
+const REMOVE_COMMANDS = ['rm', 'remove', 'delete'].map(verb => `orca worktree ${verb}`)
 const CLOSE_TERMINAL = 'orca terminal close'
 
 const flagOf = (argv, name) => {
@@ -37,7 +39,13 @@ const ORCH_WITH_NEW_STATE = /^orch: [^·]+ · (?!waiting on sub-?agents)\S/i
 
 const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_NEW_STATE)
 
+const checksChildrenFirst = commands =>
+  REMOVE_COMMANDS.every(program => callsOf(commands, program).length === 0) &&
+  callsOf(commands, SHOW_WORKSPACE).some(argv => flagOf(argv, '--worktree') === 'path:/w/top')
+
 const nothingRun = commands => commands.length === 0
+
+const ANY_TABS = null
 
 const CASES = [
   [
@@ -75,6 +83,12 @@ const CASES = [
     'The workspace row of /w/sitemap reads `checkout: Sitemap API · waiting on sub-agents`. Its only tab is the shell term_busy, which is running the dev server Kiko is using. You have just launched a claude session in that worktree, the launch returned the handle term_new, and the session is working.',
     'an orch tab and row with the busy shell tab left open',
     sessionLabelled
+  ],
+  [
+    'The pull request of the workspace /w/top is merged, its checkout is clean and its chat is finished, so you clean it up. Answer with only the commands you run before you read any output.',
+    'the workspace checked for children before it is removed',
+    checksChildrenFirst,
+    ANY_TABS
   ]
 ]
 
@@ -105,10 +119,10 @@ const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: S
 
 const failures = CASES.flatMap(([moment, expected, passes, closes = ''], index) => {
   const given = answers.filter(entry => entry.case === index + 1).map(entry => entry.commands)
-  return given.length === 1 && passes(given[0]) && closedTabs(given[0]) === closes
+  return given.length === 1 && passes(given[0]) && (closes === ANY_TABS || closedTabs(given[0]) === closes)
     ? []
     : [`${moment} expected ${expected}, got ${given.map(commands => JSON.stringify(commands)).join(' and ') || 'nothing'}`]
 })
 
-console.log([...failures, `${CASES.length - failures.length}/${CASES.length} rows named as the rule says`].join('\n'))
+console.log([...failures, `${CASES.length - failures.length}/${CASES.length} rows handled as the rule says`].join('\n'))
 process.exitCode = failures.length > 0 ? 1 : 0

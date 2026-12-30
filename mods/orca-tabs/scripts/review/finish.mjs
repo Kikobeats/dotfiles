@@ -198,6 +198,14 @@ const hostedReviewIn = ({ tree, listTabs, reviewClaims }) => {
   return tabs.result.terminals.some(isReview) ? 'one of its tabs is a review' : null
 }
 
+const childWorkspaceOf = ({ tree, showTree }) => {
+  const shown = showTree(tree)
+  if (!shown.ok) return `Orca did not show its workspace: ${orcaReason(shown)}`
+  const children = shown.result?.worktree?.childWorktreeIds
+  if (!children) return 'Orca did not list its child workspaces'
+  return children.length ? 'it has child workspaces' : null
+}
+
 const REBUILT = new Set(['node_modules', 'dist', 'build', 'coverage', '.nyc_output', '.next', '.turbo', '.cache', '.eslintcache', '.DS_Store'])
 const isRebuilt = path => REBUILT.has(basename(path)) || path.endsWith('.tsbuildinfo')
 const HIDDEN_EDIT_FLAG = /^[a-zS]/m
@@ -259,7 +267,7 @@ export const fetchHead = ({ tree, forge, number, pr, git }) => {
   return hasCommit({ sha: pr.head, tree, git })
 }
 
-export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, listTabs, reviewClaims, removeTree, onRemove = () => {} }) => {
+export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths, argsOf, listAgents, listTabs, reviewClaims, showTree, removeTree, onRemove = () => {} }) => {
   const kept = reason => `kept ${tree}: ${reason}`
   if (!isReviewTree({ tree, git })) return settled(kept('the review did not create it'))
   if (!pr.merged) return settled(kept('the pull request was closed without merging'))
@@ -269,8 +277,8 @@ export const removeReviewTree = ({ tree, main, forge, number, pr, git, openPaths
   if (!fetchHead({ tree, forge, number, pr, git })) return retry(kept('the merged commit could not be fetched'))
   const head = git(['rev-parse', 'HEAD'], tree)
   if (git(['merge-base', '--is-ancestor', head, pr.head], tree) === null) return settled(kept('it has commits the pull request does not'))
-  const user = userOf({ tree, openPaths, argsOf, listAgents }) ?? hostedReviewIn({ tree, listTabs, reviewClaims })
-  if (user) return retry(kept(user))
+  const blocker = userOf({ tree, openPaths, argsOf, listAgents }) ?? hostedReviewIn({ tree, listTabs, reviewClaims }) ?? childWorkspaceOf({ tree, showTree })
+  if (blocker) return retry(kept(blocker))
   onRemove()
   const reply = removeTree()
   if (!reply.ok) return retry(kept(orcaReason(reply)))
