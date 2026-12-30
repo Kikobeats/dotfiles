@@ -309,13 +309,14 @@ the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
 
 `skills/rules/autonomy.md` tells every session to carry its own pull requests to
 merged: start the review (the script behind `/review-claude`), watch it in the
-background, merge when it is clear, and close the review tabs the watcher leaves
-open. It also lists the only things worth stopping for. The installer swaps the
+background, merge when it is clear, close the review tabs the watcher leaves
+open, and save memory notes last. It also lists the only things worth stopping for. The installer swaps the
 base CLAUDE.md sentence "A human merges it" for a pointer to this rule, and
 fails if upstream rewords that sentence.
 Run `node --test skills/autonomy.eval.test.mjs` to verify the eval, and
 `node skills/autonomy.eval.mjs` to check which review tabs a session says it
-would close, and whether it watches a restarted review.
+would close, whether it watches a restarted review, and when it saves a memory
+note.
 
 `skills/rules/pr-review.md` says a rate limited CodeRabbit never holds a merge,
 and which of its findings only Kiko can dismiss. Run

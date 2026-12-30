@@ -158,6 +158,10 @@ test('autonomy.md watches a restarted review', () => {
   assert.match(autonomyRule, /If\s+it\s+ended,\s+fix\s+what\s+stopped\s+it,\s+restart\s+the\s+review\s+and\s+watch\s+again/)
 })
 
+test('autonomy.md saves memory notes only once nothing is left to merge, push or start', () => {
+  assert.match(autonomyRule, /MUST: Save memory notes last, once nothing you own is left to merge, push or\s+start: a save can stop on a permission prompt/)
+})
+
 const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'), 'utf8')
 
 const PENDING_REQUIRES = [
