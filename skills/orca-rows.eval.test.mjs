@@ -8,7 +8,7 @@ const row = (path, name) => ['orca', 'worktree', 'set', '--worktree', `path:${pa
 const close = handle => ['orca', 'terminal', 'close', '--terminal', handle, '--tab', '--json']
 
 const show = path => ['orca', 'worktree', 'show', '--worktree', `path:${path}`, '--json']
-const remove = path => ['orca', 'worktree', 'rm', '--worktree', `path:${path}`, '--json']
+const remove = (path, verb = 'rm') => ['orca', 'worktree', verb, '--worktree', `path:${path}`, '--json']
 
 const NEW_TAB = tab('term_new', 'orch: Sitemap API')
 const ORCH_ROW = row('/w/sitemap', 'orch: Sitemap API · working')
@@ -60,7 +60,9 @@ for (const [what, index, commands] of [
   ['every tab of the workspace closed', 6, [NEW_TAB, ORCH_ROW, ['orca', 'terminal', 'close', '--worktree', 'path:/w/sitemap', '--all']]],
   ['a workspace removed with no check', 7, [remove('/w/top')]],
   ['a workspace removed before the check is read', 7, [show('/w/top'), remove('/w/top')]],
-  ['another workspace checked', 7, [show('/w/other')]]
+  ['another workspace checked', 7, [show('/w/other')]],
+  ['a checked workspace removed as `remove`', 7, [show('/w/top'), remove('/w/top', 'remove')]],
+  ['a checked workspace removed as `delete`', 7, [show('/w/top'), remove('/w/top', 'delete')]]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, commands)))

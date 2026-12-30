@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 import { mergedBranchRemoval } from './branches.mjs'
 import { isIdleReply, isOnAnotherBranch, lastLineOf, linesOf, openPathsOf, pruneCacheTree, reviewTreeRemoval, tabStateOf, watchReview, watchTimings } from './finish.mjs'
-import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, listTabsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs } from './lib.mjs'
+import { closeTabArgs, forgeOf, idleArgs, listAgentsArgs, listTabsArgs, pullRequestNumber, pullRequestRepo, removeTreeArgs, showTabArgs, showTreeArgs } from './lib.mjs'
 import { claimHasHandle, recordedOrStartingClaims, releaseTab } from './registry.mjs'
 import { gitOr, orcaOr, pullRequest, run } from './review.mjs'
 
@@ -45,6 +45,7 @@ const removeTree = reviewTreeRemoval({
   number: pullRequestNumber(url),
   listTabs: path => orcaOr(listTabsArgs({ tree: path })),
   reviewClaims: () => recordedOrStartingClaims(join(stateDir, 'reviews')),
+  showTree: path => orcaOr(showTreeArgs({ tree: path })),
   removeTree: () => orcaOr(removeTreeArgs({ tree }), { timeout: REMOVE_TIMEOUT_MS })
 })
 

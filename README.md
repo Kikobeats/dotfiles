@@ -272,7 +272,7 @@ cleans up:
   pull request.
 
 It never forces a worktree removal. A worktree stays when the pull request was
-closed without merging, or when it has uncommitted changes, commits the pull
+closed without merging, or when its workspace has child workspaces, it has uncommitted changes, commits the pull
 request lacks, another branch checked out, an ignored file that is not build
 output (an `.env`, for example; `*.tsbuildinfo` counts as build output), an
 agent chat, the tab of a review (or any review still starting), or a program

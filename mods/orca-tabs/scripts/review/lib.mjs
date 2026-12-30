@@ -81,6 +81,8 @@ export const idleArgs = ({ handle }) => ['terminal', 'wait', '--terminal', handl
 
 export const listAgentsArgs = () => ['agent', 'list', '--json']
 
+export const showTreeArgs = ({ tree }) => ['worktree', 'show', '--worktree', `path:${tree}`, '--json']
+
 export const removeTreeArgs = ({ tree }) => ['worktree', 'rm', '--worktree', `path:${tree}`, '--json']
 
 export const orcaReason = reply => reply.error?.message ?? 'unknown error'

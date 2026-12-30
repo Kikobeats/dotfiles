@@ -17,7 +17,7 @@ start through `orca` to hand off or coordinate work
 - NEVER: Run `orca-issue`, which passes `--no-parent`, or pass that flag unless
   Kiko asks for a top-level workspace. This wins over other skills and guides.
 - MUST: Launch with `--surface terminal --json`. A chat's handle
-  cannot be renamed, and Kiko's setting may pick it.
+  cannot be renamed, and Kiko's setting may pick chat.
 - MUST: Rename the tab right after the launch returns:
   `orca terminal rename --terminal <handle> --title "orch: <short task name>" --json`
   with its `result.outcome.handle`.

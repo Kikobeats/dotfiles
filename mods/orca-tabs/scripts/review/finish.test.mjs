@@ -238,6 +238,8 @@ const checkout = (t, { created = true } = {}) => {
   return { dir, main, tree, head: must(['rev-parse', 'HEAD'], tree) }
 }
 
+const workspaceWith = childWorktreeIds => ({ ok: true, result: { worktree: { childWorktreeIds } } })
+
 const removal = ({ main, tree, head }, over = {}) =>
   removeReviewTree({
     tree,
@@ -251,6 +253,7 @@ const removal = ({ main, tree, head }, over = {}) =>
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     listTabs: () => ({ ok: true, result: { terminals: [] } }),
     reviewClaims: () => [{ handle: 'term_review' }],
+    showTree: () => workspaceWith([]),
     removeTree: () => ({ ok: git(['worktree', 'remove', tree], main) !== null }),
     ...over
   })
@@ -318,6 +321,9 @@ const KEPT = {
   'a tab that is a review': () => ({ listTabs: () => ({ ok: true, result: { terminals: [{ handle: 'term_review' }] } }) }),
   'tabs that cannot be listed': () => ({ listTabs: () => ({ ok: false }) }),
   'a partial list of tabs': () => ({ listTabs: () => ({ ok: true, result: { truncated: true, terminals: [] } }) }),
+  'a child workspace': () => ({ showTree: () => workspaceWith(['id::/w/child']) }),
+  'a workspace that cannot be shown': () => ({ showTree: () => ({ ok: false }) }),
+  'a workspace shown with no list of children': () => ({ showTree: () => ({ ok: true, result: { worktree: {} } }) }),
   'a review still starting': () => ({ reviewClaims: () => [{ at: Date.now() }] }),
   'a removal still under way': () => ({ removeTree: () => ({ ok: true }) }),
   'a removal Orca refuses': () => ({ removeTree: () => ({ ok: false, error: { message: 'busy' } }) })
@@ -328,6 +334,9 @@ const TRIED_AGAIN = new Set([
   'an unknown merged commit',
   'a program running in it',
   'programs that cannot be listed',
+  'a child workspace',
+  'a workspace that cannot be shown',
+  'a workspace shown with no list of children',
   'an agent chat',
   'agents that cannot be listed',
   'a partial list of agents',
@@ -430,6 +439,7 @@ const laterRemoval = (made, over) =>
     listAgents: () => ({ ok: true, result: { agents: [] } }),
     listTabs: () => ({ ok: true, result: { terminals: [] } }),
     reviewClaims: () => [],
+    showTree: () => workspaceWith([]),
     ...over
   })
 
@@ -515,6 +525,7 @@ echo "prune $*" >> '${calls}'; echo 'removed 0, kept 0, skipped 0'`)
 case "$1 $2" in
   'agent launch') echo '{"ok":true,"result":{"outcome":{"handle":"term_1"}}}' ;;
   'agent list') echo '{"ok":true,"result":{"agents":[]}}' ;;
+  'worktree show') echo '{"ok":true,"result":{"worktree":{"childWorktreeIds":[]}}}' ;;
   'terminal list') if [ -e '${at('hosting')}' ] && [ "$4" = 'path:${made.tree}' ]; then echo '{"ok":true,"result":{"terminals":[{"handle":"term_9"}]}}'; else echo '{"ok":true,"result":{"terminals":[]}}'; fi ;;
   'terminal show') echo '{"ok":true,"result":{"terminal":{"connected":true}}}' ;;
   'terminal wait') if [ -e '${waiting}' ]; then echo '{"ok":true,"result":{"wait":{"satisfied":false}}}'; exit 1; else echo '{"ok":true,"result":{"wait":{"satisfied":true}}}'; fi ;;
@@ -554,7 +565,7 @@ test('a started review closes its tab and removes its worktree by itself once me
   await until(finished)
   assert.equal(existsSync(tree), false)
   assert.equal(hasBranch(main), false)
-  assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
+  assert.match(seen(), /terminal close --terminal term_1 --json\n[^]*worktree show --worktree path:\S+review-7 --json\n[^]*worktree rm --worktree path:\S+review-7 --json\n[^]*prune --pr https:/)
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: Deleted branch fix \(was [0-9a-f]+\)\n/)
   assert.match(readFileSync(log, 'utf8'), /pull\/7 term_1: closed the tab; removed \S+review-7; removed 0[^;]*; Deleted branch fix \(was [0-9a-f]+\), deleted the remote branch/)
   assert.equal(git(['rev-parse', '-q', '--verify', 'refs/heads/fix'], join(main, '..', 'acme', 'app.git')), null)

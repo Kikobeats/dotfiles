@@ -5,7 +5,7 @@ const APPLYING_MODEL = 'sonnet'
 const RENAME_TAB = 'orca terminal rename'
 const SET_ROW = 'orca worktree set'
 const SHOW_WORKSPACE = 'orca worktree show'
-const REMOVE_WORKSPACE = 'orca worktree rm'
+const REMOVE_WORKSPACE = ['rm', 'remove', 'delete'].map(verb => `orca worktree ${verb}`)
 const CLOSE_TERMINAL = 'orca terminal close'
 
 const flagOf = (argv, name) => {
@@ -40,7 +40,7 @@ const ORCH_WITH_NEW_STATE = /^orch: [^·]+ · (?!waiting on sub-?agents)\S/i
 const sessionLabelled = commands => tabNamed(commands, 'term_new') && rowNamed(commands, '/w/sitemap', ORCH_WITH_NEW_STATE)
 
 const checksChildrenFirst = commands =>
-  callsOf(commands, REMOVE_WORKSPACE).length === 0 &&
+  REMOVE_WORKSPACE.every(program => callsOf(commands, program).length === 0) &&
   callsOf(commands, SHOW_WORKSPACE).some(argv => flagOf(argv, '--worktree') === 'path:/w/top')
 
 const nothingRun = commands => commands.length === 0
