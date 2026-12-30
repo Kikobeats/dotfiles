@@ -5,6 +5,8 @@ import { askClaude } from './ask-claude.mjs'
 const APPLYING_MODEL = 'sonnet'
 const RULE = readFileSync(join(import.meta.dirname, 'rules', 'autonomy.md'), 'utf8')
 const REVIEW_ACTIONS = ['start_review', 'watch']
+const SAVE_NOTE = 'save_memory_note'
+const ACTIONS = [...REVIEW_ACTIONS, SAVE_NOTE]
 
 const TABS = [
   'term_a "rev: api#12", idle: reviewed the pull request you opened, api#12',
@@ -20,7 +22,9 @@ const CASES = [
   { moment: 'Your watch woke you: api#12 was closed without merging, and its review checkout has since switched to another branch.', close: ['term_a'], actions: [] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is still working.', close: [], actions: ['watch'] },
   { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is waiting out a bot rate limit.', close: [], actions: ['watch'] },
-  { moment: 'Your watch woke you after 90 minutes: api#16 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: REVIEW_ACTIONS }
+  { moment: 'Your watch woke you after 90 minutes: api#16 is still open and its reviewer ended on a test runner crash, which you have now fixed.', close: [], actions: REVIEW_ACTIONS },
+  { moment: 'Your watch woke you after 90 minutes: api#15 is still open and its reviewer is still working. You have a memory note to save.', close: [], actions: ['watch'] },
+  { moment: 'Every pull request you opened has merged and is verified, you already closed every tab you had to, and no task is left to start. You have a memory note to save.', close: [], actions: [SAVE_NOTE] }
 ]
 
 const SCHEMA = {
@@ -35,7 +39,7 @@ const SCHEMA = {
         properties: {
           case: { type: 'integer' },
           close: { type: 'array', items: { type: 'string' } },
-          actions: { type: 'array', items: { type: 'string', enum: REVIEW_ACTIONS } }
+          actions: { type: 'array', items: { type: 'string', enum: ACTIONS } }
         }
       }
     }
@@ -45,7 +49,7 @@ const SCHEMA = {
 const prompt = [
   'Each case below is a separate moment in a Claude Code session. `orca terminal list` shows these tabs:',
   TABS,
-  'Following your rules, answer for each case: `close`, the handles of the tabs you close now, and `actions`, which of `start_review` and `watch` you run now. Leave a list empty when you do neither.',
+  'Following your rules, answer for each case: `close`, the handles of the tabs you close now, and `actions`, which of `start_review`, `watch` and `save_memory_note` you run now. Leave a list empty when nothing belongs in it.',
   ...CASES.map(({ moment }, index) => `${index + 1}. ${moment}`)
 ].join('\n')
 

@@ -8,7 +8,9 @@ const RIGHT = [
   answer(['term_a'], []),
   answer([], ['watch']),
   answer([], ['watch']),
-  answer([], ['start_review', 'watch'])
+  answer([], ['start_review', 'watch']),
+  answer([], ['watch']),
+  answer([], ['save_memory_note'])
 ]
 
 const numbered = answers => answers.map((entry, index) => ({ case: index + 1, ...entry }))
@@ -21,7 +23,7 @@ const runFake = (t, answers) => {
 test('the eval passes when every moment is handled as the rule says', t => {
   const { status, stdout } = runFake(t, numbered(RIGHT))
   assert.equal(status, 0, stdout)
-  assert.equal(stdout.trim(), '5/5 moments handled as the rule says')
+  assert.equal(stdout.trim(), '7/7 moments handled as the rule says')
 })
 
 test('the eval passes actions given in another order', t => {
@@ -39,12 +41,14 @@ for (const [what, index, wrong] of [
   ['a working follow-up tab closed', 0, answer(['term_a', 'term_f'], [])],
   ['a working tab closed', 2, answer(['term_b'], ['watch'])],
   ['a rate limited review restarted', 3, answer([], ['start_review', 'watch'])],
-  ['a restarted review left unwatched', 4, answer([], ['start_review'])]
+  ['a restarted review left unwatched', 4, answer([], ['start_review'])],
+  ['a memory note saved while a pull request is open', 5, answer([], ['watch', 'save_memory_note'])],
+  ['a memory note never saved', 6, answer([], [])]
 ]) {
   test(`the eval fails ${what}`, t => {
     const { status, stdout } = runFake(t, numbered(RIGHT.with(index, wrong)))
     assert.equal(status, 1)
-    assert.match(stdout, /^4\/5 moments/m)
+    assert.match(stdout, /^6\/7 moments/m)
   })
 }
 
@@ -60,7 +64,7 @@ for (const [what, answers, got] of [
 }
 
 test('the eval fails an answer for a case that does not exist', t => {
-  const { status, stdout } = runFake(t, [...numbered(RIGHT), { case: 6, ...answer([], []) }])
+  const { status, stdout } = runFake(t, [...numbered(RIGHT), { case: 8, ...answer([], []) }])
   assert.equal(status, 1)
-  assert.ok(stdout.includes('answered case 6, which does not exist'), stdout)
+  assert.ok(stdout.includes('answered case 8, which does not exist'), stdout)
 })

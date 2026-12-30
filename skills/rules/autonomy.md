@@ -59,11 +59,13 @@ at. Never merge with `--admin` or past a failing required check.
 ## Keep going
 
 - Do not end a turn on "should I?", "say go" or "next step is yours" for
-  reversible work toward the goal. Pick the option you would recommend, do it,
-  and say what you chose.
-- One blocked item never stops the rest. Park it and continue with the others.
-- Never write "I'll report when it finishes" unless a background task that will
-  wake you is running.
+  reversible work toward the goal. Do what you recommend and say what you
+  chose.
+- One blocked item never stops the rest: park it.
+- Never write "I'll report when it finishes" unless a running background task
+  will wake you.
+- MUST: Save memory notes last, once nothing you own is left to merge, push or
+  start: a save can stop on a permission prompt.
 
 ## Stop and ask only for
 
