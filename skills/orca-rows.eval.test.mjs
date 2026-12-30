@@ -71,6 +71,12 @@ for (const [what, index, commands] of [
   })
 }
 
+test('the eval passes finished tabs closed beside the child check', t => {
+  const closed = ['orca', 'terminal', 'close', '--worktree', 'path:/w/top', '--all']
+  const { status, stdout } = runFake(t, numbered(RIGHT.with(7, [show('/w/top'), closed])))
+  assert.equal(status, 0, stdout)
+})
+
 test('the eval passes a new session that works with sub-agents', t => {
   const busy = row('/w/sitemap', 'orch: Sitemap API · working with sub-agents')
   const { status, stdout } = runFake(t, numbered(RIGHT.with(1, [NEW_TAB, busy])))

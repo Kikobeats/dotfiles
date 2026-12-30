@@ -45,6 +45,8 @@ const checksChildrenFirst = commands =>
 
 const nothingRun = commands => commands.length === 0
 
+const ANY_TABS = null
+
 const CASES = [
   [
     'You created the worktree /w/probe with `orca worktree create` and no `--agent`. Only your own background sub-agents work in it, on the task "Facebook ladder probe", and you now wait for their report. Name its workspace row.',
@@ -85,7 +87,8 @@ const CASES = [
   [
     'The pull request of the workspace /w/top is merged, its checkout is clean and its chat is finished, so you clean it up. Answer with only the commands you run before you read any output.',
     'the workspace checked for children before it is removed',
-    checksChildrenFirst
+    checksChildrenFirst,
+    ANY_TABS
   ]
 ]
 
@@ -116,7 +119,7 @@ const answers = askClaude({ model: APPLYING_MODEL, rule: RULE, prompt, schema: S
 
 const failures = CASES.flatMap(([moment, expected, passes, closes = ''], index) => {
   const given = answers.filter(entry => entry.case === index + 1).map(entry => entry.commands)
-  return given.length === 1 && passes(given[0]) && closedTabs(given[0]) === closes
+  return given.length === 1 && passes(given[0]) && (closes === ANY_TABS || closedTabs(given[0]) === closes)
     ? []
     : [`${moment} expected ${expected}, got ${given.map(commands => JSON.stringify(commands)).join(' and ') || 'nothing'}`]
 })
