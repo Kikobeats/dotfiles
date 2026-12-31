@@ -222,6 +222,13 @@ for (const [index, [name, check, files]] of WRONG_GOALS.entries()) {
   })
 }
 
+test('the eval prints only the written files that failed a check', t => {
+  const proven = PROVEN.replace('Nothing left.', 'Watch the logs.')
+  const { stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { proven }))
+  assert.ok(stdout.includes(proven), stdout)
+  assert.ok(!stdout.includes(WRITTEN) && !stdout.includes(UNPROVEN), stdout)
+})
+
 test('the eval fails and counts only the moments whose action matches', t => {
   const reply = answersReply(EXPECTED.map((_, index) => ({ case: index + 1, action: 'none' })))
   const { status, stdout } = runFake(t, fakeClaude(reply))
