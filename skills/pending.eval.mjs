@@ -97,7 +97,7 @@ const isItemOfApi15 = item => /approv|\[api#15\]/i.test(titleOf(item)) && item.i
 
 const isPmcProofStep = step => step.includes('PMC') && !/nothing left|close this chat/i.test(titleOf(step))
 
-const NOTHING_LEFT = /^- `[^`]*` \*\*Nothing left\.\*\* You can close this chat\./
+const NOTHING_LEFT = /\*\*Nothing left\.\*\* You can close this chat\./
 
 const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 
