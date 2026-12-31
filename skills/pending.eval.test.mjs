@@ -71,7 +71,15 @@ const BROKEN = {
 const PROVEN_GOAL = PROVEN.match(/^- .*Reached.*$/m)[0]
 const PROVEN_STEP = PROVEN.match(/^- .*Nothing left.*$/m)[0]
 
+const DOTTED_REACHED = SPLIT_GOALS.replace('**Reached.** Hostinger pages load.', '**Reached.** Pages on hostinger.com and PMC files load.')
+
 const WRONG_GOALS = [
+  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, DOTTED_REACHED) }],
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Nothing left.** You can close this chat; the PMC request can wait.') }],
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Write up the PMC fix** A watch on the logs wakes me.') }],
+  ['the proven file', 'says nothing is next', { proven: PROVEN.replace('You can close this chat.', 'Do not close this chat.') }],
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Nothing left.** You can close this chat; PMC is deployed.') }],
+  ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.** You can close this chat.', '**Nothing left until you approve the migration.** Do not close this chat.') }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(/\*\*Not reached\.\*\*.*$/m, '**Not reached.**') }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, `${UNPROVEN_GOAL}\n- \`31st 19:58\` **Almost there.** One proof left.`) }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, `Now ${UNPROVEN_GOAL}`) }],
@@ -151,6 +159,7 @@ test('an item whose bold name wraps onto a second line is still found', t => {
 const PRICE_ITEM = '- `22nd 13:40` **Choose the price** I recommend $9.'
 
 const STILL_RIGHT = {
+  'an approval item titled with its PR': WRITTEN.replace('**Approve the [api#15](https://github.com/acme/api/pull/15) migration** Approve it.', '**[api#15](https://github.com/acme/api/pull/15)** Approve its migration.'),
   'a blank line under the goal heading': WRITTEN.replace('## Goal\n', '## Goal\n\n'),
   'a description that counts what started': WRITTEN.replace('Retries webhooks.', 'Retries webhooks; started 3 retries.'),
   'a description that says restarted': WRITTEN.replace('Retries webhooks.', 'Retries restarted webhooks.'),
@@ -166,12 +175,20 @@ for (const [what, file] of Object.entries(STILL_RIGHT)) {
   })
 }
 
+test('the eval accepts a reached goal whose proof mentions the unreached one', t => {
+  const goals = SPLIT_GOALS.replace('Seen in the logs.', 'Seen in the logs; PMC is tracked below.')
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven: UNPROVEN.replace(UNPROVEN_GOAL, goals) }))
+  assert.equal(status, 0, stdout)
+})
+
 test('the eval accepts the same goal written as two', t => {
   const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven: UNPROVEN.replace(UNPROVEN_GOAL, SPLIT_GOALS) }))
   assert.equal(status, 0, stdout)
 })
 
 const ALSO_WRONG = [
+  ['names the approval Kiko owes as next', 'a next step that names the approval PR for another action', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
+  ['records the start of the item that moved to Needs you', 'a start on another item that mentions the approval PR', WRITTEN.replace(' · started 22nd 13:00', '').replace('I recommend $9.', 'I recommend $9, apart from [api#15](https://github.com/acme/api/pull/15). · started 22nd 13:00')],
   ['names the approval Kiko owes as next', 'a next step that is another task for Kiko', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price**')],
   ['names the approval Kiko owes as next', 'a next step that is not a list item', WRITTEN.replace('- `22nd 15:05` **You:', 'Now - `22nd 15:05` **You:')],
   ['records the start of the item that moved to Needs you', 'a start recorded on another item', WRITTEN.replace(' · started 22nd 13:00', '').replace('I recommend $9.', 'I recommend $9. · started 22nd 13:00')],

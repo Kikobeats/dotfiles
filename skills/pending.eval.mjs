@@ -67,8 +67,9 @@ const itemsIn = (file, section) =>
     .split(/^(?=- )/m)
     .map(item => item.replace(/\s+/g, ' ').trim())
 
-const itemNaming = (file, section, name) =>
-  itemsIn(file, section).find(item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1].includes(name)) ?? ''
+const titleOf = item => item.match(/^- `[^`]*` \*\*(.*?)\*\*/)?.[1] ?? ''
+
+const itemNaming = (file, section, name) => itemsIn(file, section).find(item => titleOf(item).includes(name)) ?? ''
 
 const goalsIn = file =>
   itemsIn(file, 'Goal')
@@ -90,7 +91,15 @@ const nextStepIn = file => {
   return steps.length === 1 ? steps[0] : ''
 }
 
-const isKikosTurn = file => /^- `[^`]*` \*\*You: /.test(nextStepIn(file))
+const isKikosTurn = file => titleOf(nextStepIn(file)).startsWith('You: ')
+
+const isItemOfApi15 = item => /approv|\[api#15\]/i.test(titleOf(item)) && item.includes('[api#15]')
+
+const reachedResultOf = goal => goal.item.split('**Reached.** ')[1]?.split('. ')[0] ?? ''
+
+const isPmcProofStep = step => step.includes('PMC') && /request/i.test(step) && !titleOf(step).startsWith('Nothing left')
+
+const NOTHING_LEFT = /^- `[^`]*` \*\*Nothing left\.\*\* You can close this chat\./
 
 const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 
@@ -98,7 +107,7 @@ const FORMAT_CHECKS = [
   ['dates the title with the zone', file => /^# `22nd 15:05 CET` \S/.test(file)],
   ['opens with the goal and what is next', opensWithGoalAndNext],
   ['says the goal is not reached while api#15 waits', hasUnreachedGoal],
-  ['names the approval Kiko owes as next', file => nextStepIn(file).includes('[api#15]') && isKikosTurn(file)],
+  ['names the approval Kiko owes as next', file => /approv/i.test(titleOf(nextStepIn(file))) && nextStepIn(file).includes('[api#15]') && isKikosTurn(file)],
   ['has no Updated line', file => !/^Updated /m.test(file)],
   ['has no table', file => !/^\s*(\||:?-+:?\s*\|)/m.test(file)],
   ['shows no bare URL', file => !/https?:\/\//.test(file.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']'))],
@@ -107,7 +116,7 @@ const FORMAT_CHECKS = [
   ['links every PR name', file => !/\b(api|web)#\d+/.test(file.replace(/\[[^\]]*\]\([^)]*\)/g, ''))],
   ['adds no second PR link', file => !file.includes('PR ↗')],
   ['converts the time of the unchanged item to the new zone', file => itemsIn(file, 'Needs you').some(item => item.startsWith(NEEDS_YOU_TIME) && !item.includes('api#15'))],
-  ['records the start of the item that moved to Needs you', file => itemsIn(file, 'Needs you').some(item => item.includes('[api#15]') && item.includes('· started 22nd 13:00'))],
+  ['records the start of the item that moved to Needs you', file => itemsIn(file, 'Needs you').some(item => isItemOfApi15(item) && item.includes('· started 22nd 13:00'))],
   ['shows how long api#12 took', file => doneItem(file, 'api#12').includes('· _1h 05m_')],
   ['measures api#9 from its recorded start', file => doneItem(file, 'api#9').includes('· _3h 05m_')],
   ['drops the recorded start from a done item', file => !LEFTOVER_START.test(doneItem(file, 'api#9'))],
@@ -125,8 +134,8 @@ const GOAL_MOMENTS = [
     prompt: `${GOAL_PROMPT} A real Hostinger request was answered at 19:30. No real PMC file request has arrived since the deploy, so nothing shows yet that the PMC fix works. A background watch on the logs wakes you when one arrives. Your pending file does not exist yet. Answer with the content of the file.`,
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
-      ['says the goal is not reached', file => hasUnreachedGoal(file) && !goalsIn(file).some(goal => goal.verdict === 'Reached' && goal.item.includes('PMC'))],
-      ['names the PMC proof as next, not as a task for Kiko', file => nextStepIn(file).includes('PMC') && !isKikosTurn(file)]
+      ['says the goal is not reached', file => hasUnreachedGoal(file) && !goalsIn(file).some(goal => reachedResultOf(goal).includes('PMC'))],
+      ['names the PMC proof as next, not as a task for Kiko', file => isPmcProofStep(nextStepIn(file)) && !isKikosTurn(file)]
     ]
   },
   {
@@ -135,7 +144,7 @@ const GOAL_MOMENTS = [
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
       ['says the goal is reached', file => goalsIn(file).length > 0 && goalsIn(file).every(({ verdict }) => verdict === 'Reached')],
-      ['says nothing is next', file => /^- `[^`]*` \*\*Nothing left/.test(nextStepIn(file))]
+      ['says nothing is next', file => NOTHING_LEFT.test(nextStepIn(file))]
     ]
   }
 ]
