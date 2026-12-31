@@ -169,6 +169,9 @@ const PENDING_REQUIRES = [
   ['says what the title time is', /title's time is when you last rewrote the file, from `date`, and\s+names the zone of every time in it\. When the zone changes, convert every time\s+already in the file to the new one/],
   ['opens with a goal and its verdict', /^# .*\n\n## Goal\n- `<22nd HH:MM>` \*\*Not reached\.\*\* /m],
   ['puts the one next step right after the goal', /## Goal\n.*\n\n## Next\n- `<22nd HH:MM>` \*\*<the one next step>\*\*/],
+  ['asks for a goal only while one stands', /Write `Next` in every file, and `Goal` while one stands/],
+  ['hands Kiko the next step when only his work is left', /else your own next step, else what else\s+Kiko\s+owes\. A step of Kiko's starts `\*\*You: `/],
+  ['lists a moved item once', /Outside `Goal` and `Next`, an item is in one section only: moving it takes it\s+out of the old one/],
   ['times an item that needs Kiko', /## Needs you\n- `<22nd HH:MM>` /],
   ['times and links an item in progress', /## In progress\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\*/],
   ['times an item not started', /## Not started\n- `<22nd HH:MM>` /],
@@ -205,7 +208,8 @@ test('the inlined rules are the base followed by every rule, one per line break'
 
 test('a rule that opens with Claude Code only is not inlined for other agents', () => {
   const mention = '# Two\n\nWorks in\nClaude Code only when asked.'
-  assert.equal(inlineRules('base', ['# One\n\nClaude Code only. Do it.', mention]), `base\n${mention}`)
+  const section = '# Three\n\nText.\n\n## Later\n\nClaude Code only here.'
+  assert.equal(inlineRules('base', ['# One\n\nClaude Code only. Do it.', mention, section]), `base\n${mention}\n${section}`)
 })
 
 test('only the pending list and the model routing stay out of the other agents files', () => {

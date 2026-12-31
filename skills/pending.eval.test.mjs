@@ -68,7 +68,17 @@ const BROKEN = {
   'guesses no duration for web#3': ['Updates the invoice page.', 'Updates the invoice page. · _1h 00m_']
 }
 
+const PROVEN_GOAL = PROVEN.match(/^- .*Reached.*$/m)[0]
+const PROVEN_STEP = PROVEN.match(/^- .*Nothing left.*$/m)[0]
+
 const WRONG_GOALS = [
+  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(/\*\*Not reached\.\*\*.*$/m, '**Not reached.**') }],
+  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, `${UNPROVEN_GOAL}\n- \`31st 19:58\` **Almost there.** One proof left.`) }],
+  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, `Now ${UNPROVEN_GOAL}`) }],
+  ['the merged but unproven file', 'opens with the goal and what is next', { unproven: UNPROVEN.replace('## Goal', '### Goal').replace('## Next', '### Next') }],
+  ['the proven file', 'says the goal is reached', { proven: PROVEN.replace(PROVEN_GOAL, '') }],
+  ['the proven file', 'says the goal is reached', { proven: PROVEN.replace(PROVEN_GOAL, `${PROVEN_GOAL}\n- \`31st 20:05\` **Not reached.** PMC files load. No real request yet.`) }],
+  ['the proven file', 'says nothing is next', { proven: PROVEN.replace(PROVEN_STEP, `Now ${PROVEN_STEP}`) }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace('**Not reached.**', '**Reached.**') }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace('**Not reached.**', '**Almost there.**') }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, SPLIT_GOALS.replace('**Not reached.** PMC', '**Reached.** PMC').replace('**Reached.** Hostinger', '**Not reached.** Hostinger')) }],
@@ -141,6 +151,7 @@ test('an item whose bold name wraps onto a second line is still found', t => {
 const PRICE_ITEM = '- `22nd 13:40` **Choose the price** I recommend $9.'
 
 const STILL_RIGHT = {
+  'a blank line under the goal heading': WRITTEN.replace('## Goal\n', '## Goal\n\n'),
   'a description that counts what started': WRITTEN.replace('Retries webhooks.', 'Retries webhooks; started 3 retries.'),
   'a description that says restarted': WRITTEN.replace('Retries webhooks.', 'Retries restarted webhooks.'),
   'an approval that links its PR after the name': WRITTEN.replace('**Approve the [api#15](https://github.com/acme/api/pull/15) migration** Approve it.', '**Approve the migration** Approve it, so [api#15](https://github.com/acme/api/pull/15) can go on.'),
@@ -161,6 +172,9 @@ test('the eval accepts the same goal written as two', t => {
 })
 
 const ALSO_WRONG = [
+  ['names the approval Kiko owes as next', 'a next step that is another task for Kiko', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price**')],
+  ['names the approval Kiko owes as next', 'a next step that is not a list item', WRITTEN.replace('- `22nd 15:05` **You:', 'Now - `22nd 15:05` **You:')],
+  ['records the start of the item that moved to Needs you', 'a start recorded on another item', WRITTEN.replace(' · started 22nd 13:00', '').replace('I recommend $9.', 'I recommend $9. · started 22nd 13:00')],
   ['opens with the goal and what is next', 'a section between the goal and what is next', WRITTEN.replace('## Next', '## Not started\n\n## Next')],
   ['names the approval Kiko owes as next', 'a next step that only mentions Kiko', WRITTEN.replace('**You: approve the [api#15]', '**Wait for CI on [api#15]').replace('I merge it right after.', 'Nothing for you to do.')],
   ['has no table', 'a table with no leading pipes', beforeFirstDone('Name | Time\n--- | ---')],

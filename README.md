@@ -304,7 +304,8 @@ start a review without it. Reviews started before this existed are not watched.
 `agy` truncates each rule file past 24,000 bytes, so `node skills/index.mjs` writes
 the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
 `~/.gemini/AGENTS.md`. A rule that opens with `Claude Code only` (the pending
-list, model routing) is left out of the files for Codex and `agy`. The install fails when they no longer fit in two. Run
+list, model routing) is left out of the files for Codex and `agy`. The install
+fails when they no longer fit in two. Run
 `cd skills && node --test claude-md.test.mjs` to verify.
 
 ## Autonomous pull requests

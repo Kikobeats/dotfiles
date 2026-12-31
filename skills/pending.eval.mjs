@@ -135,7 +135,7 @@ const GOAL_MOMENTS = [
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
       ['says the goal is reached', file => goalsIn(file).length > 0 && goalsIn(file).every(({ verdict }) => verdict === 'Reached')],
-      ['says nothing is next', file => /^- `[^`]*` \*\*Nothing left\b/.test(nextStepIn(file))]
+      ['says nothing is next', file => /^- `[^`]*` \*\*Nothing left/.test(nextStepIn(file))]
     ]
   }
 ]
