@@ -73,7 +73,16 @@ const PROVEN_STEP = PROVEN.match(/^- .*Nothing left.*$/m)[0]
 
 const LATE_CLAIM = SPLIT_GOALS.replace('**Reached.** Hostinger pages load.', '**Reached.** Both bugs are fixed, e.g. on hostinger.com. Hostinger pages and PMC files load.')
 
+const withProofStep = title => ({ unproven: UNPROVEN.replace('**See a real PMC file request answered**', title) })
+
 const WRONG_GOALS = [
+  ...['**Close the chat.**', '**Deploy the PMC fix**', '**Checkout the PMC fix**', '**Then see the PMC request**'].map(title => [
+    'the merged but unproven file',
+    'names the PMC proof as next, not as a task for Kiko',
+    withProofStep(`${title} PMC can wait.`)
+  ]),
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace('- `31st 19:58` **See a', '- `31st` **See a') }],
+  ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.**', '**Watch the logs** then **Nothing left.**') }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/^- (.*\*\*See a real.*)$/m, '$1') }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace('a real PMC file request', 'a real Hostinger request') }],
   ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.**', '**Nothing left until the watch ends.**') }],
@@ -182,6 +191,14 @@ test('the eval accepts a proof step worded without the word request', t => {
   const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven }))
   assert.equal(status, 0, stdout)
 })
+
+for (const verb of ['See', 'Wait for', 'Watch for', 'Verify', 'Confirm', 'Check', 'Prove']) {
+  test(`the eval accepts a proof step that starts with ${verb}`, t => {
+    const unproven = UNPROVEN.replace('**See a real PMC file request answered**', `**${verb} a real PMC file request**`)
+    const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven }))
+    assert.equal(status, 0, stdout)
+  })
+}
 
 test('the eval accepts the same goal written as two', t => {
   const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven: UNPROVEN.replace(UNPROVEN_GOAL, SPLIT_GOALS) }))

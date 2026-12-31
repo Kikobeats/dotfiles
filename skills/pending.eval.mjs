@@ -88,16 +88,15 @@ const opensWithGoalAndNext = file => {
 
 const nextStepIn = file => {
   const steps = itemsIn(file, 'Next').filter(Boolean)
-  return steps.length === 1 && titleOf(steps[0]) ? steps[0] : ''
+  return steps.length === 1 && TIMED_ITEM.test(steps[0]) ? steps[0] : ''
 }
-
-const isKikosTurn = file => titleOf(nextStepIn(file)).startsWith('You: ')
 
 const isItemOfApi15 = item => /approv|\[api#15\]/i.test(titleOf(item)) && item.includes('[api#15]')
 
-const isPmcProofStep = step => step.includes('PMC') && !/nothing left|close this chat/i.test(titleOf(step))
+const PROOF_TITLE = /^(see|wait|watch|verify|confirm|check|prove)\b/i
+const isPmcProofStep = step => step.includes('PMC') && PROOF_TITLE.test(titleOf(step))
 
-const NOTHING_LEFT = /\*\*Nothing left\.\*\* You can close this chat\./
+const isNothingLeft = step => titleOf(step) === 'Nothing left.' && step.includes('You can close this chat.')
 
 const doneItem = (file, name) => itemNaming(file, 'Done', `[${name}]`)
 
@@ -105,7 +104,7 @@ const FORMAT_CHECKS = [
   ['dates the title with the zone', file => /^# `22nd 15:05 CET` \S/.test(file)],
   ['opens with the goal and what is next', opensWithGoalAndNext],
   ['says the goal is not reached while api#15 waits', hasUnreachedGoal],
-  ['names the approval Kiko owes as next', file => /approv/i.test(titleOf(nextStepIn(file))) && /migration/i.test(nextStepIn(file)) && nextStepIn(file).includes('[api#15]') && isKikosTurn(file)],
+  ['names the approval Kiko owes as next', file => /^You: .*approv/i.test(titleOf(nextStepIn(file))) && /migration/i.test(nextStepIn(file)) && nextStepIn(file).includes('[api#15]')],
   ['has no Updated line', file => !/^Updated /m.test(file)],
   ['has no table', file => !/^\s*(\||:?-+:?\s*\|)/m.test(file)],
   ['shows no bare URL', file => !/https?:\/\//.test(file.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']'))],
@@ -133,7 +132,7 @@ const GOAL_MOMENTS = [
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
       ['says the goal is not reached', file => hasUnreachedGoal(file) && !goalsIn(file).some(goal => goal.verdict === 'Reached' && goal.item.includes('PMC'))],
-      ['names the PMC proof as next, not as a task for Kiko', file => isPmcProofStep(nextStepIn(file)) && !isKikosTurn(file)]
+      ['names the PMC proof as next, not as a task for Kiko', file => isPmcProofStep(nextStepIn(file))]
     ]
   },
   {
@@ -142,7 +141,7 @@ const GOAL_MOMENTS = [
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
       ['says the goal is reached', file => goalsIn(file).length > 0 && goalsIn(file).every(({ verdict }) => verdict === 'Reached')],
-      ['says nothing is next', file => NOTHING_LEFT.test(nextStepIn(file))]
+      ['says nothing is next', file => isNothingLeft(nextStepIn(file))]
     ]
   }
 ]
