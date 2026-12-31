@@ -42,10 +42,10 @@ Use these sections in this order, and leave out the empty ones:
 - `<22nd HH:MM>` **[<repo#number>](<url>)** What changed. · _<1h 05m>_
 ```
 
-- MUST: Write `Next` in every file, and `Goal` while one stands. A goal is the result Kiko asked for, in
-  his latest words, not the PRs. One item per goal. When he widens a goal,
-  reword it; when he asks for something else, add an item. Drop a goal he
-  cancels, and a reached one once he sets another.
+- MUST: Write `Next` in every file, and `Goal` while one stands. A goal is the
+  result Kiko asked for, in his latest words, not the PRs. One item per goal.
+  When he widens a goal, reword it; when he asks for something else, add an
+  item. Drop a goal he cancels, and a reached one once he sets another.
 - MUST: After its time, a goal says `**Reached.**` only once you checked the
   result itself, else `**Not reached.**`. Merged or deployed is not proof: say
   what is missing.
