@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { installModsWith, marketplaceDir, MARKETPLACE, MODS } from './mods.mjs'
+import { installMods, installModsWith, marketplaceDir, MARKETPLACE, MODS } from './mods.mjs'
 import { reasonOf } from './plugin-cli.mjs'
 import { RETIRED, SKILLS } from './linked-skills.mjs'
 import { tempDir } from './temp-dir.mjs'
@@ -105,4 +105,18 @@ test('outside git, the folder itself serves its mods', async t => {
   mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
   writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), '{}')
   assert.deepEqual(await marketplaceDir(dir), { ok: true, dir: join(dir, 'mods') })
+})
+
+test('a main checkout behind on mods installs the ones it lists and names the rest', async t => {
+  const dir = realpathSync(tempDir('mods-behind-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
+  const plugins = MODS.filter(mod => mod !== 'orca-mail').map(name => ({ name }))
+  writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), JSON.stringify({ plugins }))
+  const { calls, run } = recorder()
+  const warnings = []
+  await installMods({ setOutput: () => {}, setWarning: warning => warnings.push(warning) }, { run, repoDir: dir })
+  assert.equal(calls.length, 1 + plugins.length)
+  assert.equal(calls.some(call => call.includes('orca-mail')), false)
+  assert.match(warnings.join(), /lacks orca-mail;/)
 })

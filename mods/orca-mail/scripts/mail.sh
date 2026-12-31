@@ -125,9 +125,14 @@ wait_for_mail() {
 wake_if_needed() {
   local pressing=("$MAILBOX"/mail-*-wake)
   [ ${#pressing[@]} -gt 0 ] || return 0
-  print_mail $MAX_WAKE_BYTES >&2 || return 0
-  echo $(($(wakes_so_far) + 1)) > "$WAKES"
-  exit $WAKE_CLAUDE
+  local wake=$(($(wakes_so_far) + 1)) max_bytes=$MAX_WAKE_BYTES
+  [ $wake -lt $MAX_WAKES_IN_A_ROW ] || max_bytes=
+  trap '' TERM
+  if print_mail $max_bytes >&2; then
+    echo $wake > "$WAKES"
+    exit $WAKE_CLAUDE
+  fi
+  trap 'exit 0' TERM
 }
 
 listen() {
@@ -148,13 +153,16 @@ listen() {
     if wait_for_mail; then
       failures=0
       sort_mail $announced
+      announced=
     else
       failures=$((failures + 1))
-      sort_mail
-      [ $failures -lt $MAX_FAILURES ] || return 0
+      sort_mail $announced
+      if [ $failures -ge $MAX_FAILURES ]; then
+        wake_if_needed
+        return 0
+      fi
       pause "$RETRY_SECONDS"
     fi
-    announced=
   done
 }
 

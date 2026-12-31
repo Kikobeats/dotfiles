@@ -572,3 +572,58 @@ test('an announcement only covers the first check after it', async t => {
   assert.match(stored()[0], /-wait$/)
   assert.equal(listener.exitCode, null)
 })
+
+test('a takeover signal while the mail prints does not lose what was printed', async t => {
+  const { dir, start, receive, isListening, listenerPid } = session(t)
+  executable(
+    join(dir, 'cat'),
+    `#!/bin/bash
+case "$1" in */taken-*) touch "$FAKE_DIR/printing"; sleep 0.3 ;; esac
+exec /bin/cat "$@"
+`
+  )
+  receive(message(1, { type: 'question' }), message(2, { type: 'question' }))
+  const listener = start('listen')
+  await until(() => existsSync(join(dir, 'printing')))
+  process.kill(listenerPid(), 'SIGTERM')
+  const { code, stderr } = await listener.done
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 1[\s\S]*subject 2/)
+  assert.equal(isListening(), false)
+})
+
+test('the last wake-up takes all the mail, however large', async t => {
+  const { mailbox, receive, run, stored } = session(t)
+  mkdirSync(mailbox, { recursive: true })
+  writeFileSync(join(mailbox, 'wakes'), '4\n')
+  const body = 'x'.repeat(7_900)
+  receive(...Array.from({ length: 15 }, (_, index) => message(index + 100, { type: 'question', body })))
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.equal(stderr.match(/subject \d+/g).length, 15)
+  assert.deepEqual(stored(), [])
+})
+
+const answerWith = (...messages) => `echo '${JSON.stringify({ ok: true, result: { messages } })}'`
+
+for (const [what, script] of [
+  ['printed by a check that failed', `${answerWith(message(1))}\nexit 1`],
+  ['that arrives after a check failed', `[ $((n)) -eq 1 ] && exit 1\n${answerWith(message(1))}`]
+]) {
+  test(`an announced status ${what} still wakes Claude`, async t => {
+    const { dir, run } = session(t)
+    scriptedOrca(dir, script)
+    const { code, stderr } = await run('listen', { input: typed('You have 1 orchestration message.') })
+    assert.equal(code, WAKE_CLAUDE)
+    assert.match(stderr, /subject 1/)
+  })
+}
+
+test('mail from the last failing check wakes Claude before the listener gives up', async t => {
+  const { dir, run, calls } = session(t)
+  scriptedOrca(dir, `[ $((n)) -eq 3 ] && ${answerWith(message(1, { type: 'question' }))}\nexit 1`)
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 1/)
+  assert.equal(calls().length, 3)
+})

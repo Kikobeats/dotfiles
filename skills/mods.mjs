@@ -1,5 +1,5 @@
 import $ from 'tinyspawn'
-import { existsSync } from 'fs'
+import { existsSync, readFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { isMissingBinary, reasonOf } from './plugin-cli.mjs'
 
@@ -23,24 +23,32 @@ export const marketplaceDir = async (repoDir = REPO_DIR) => {
   return existsSync(join(mods, MARKETPLACE_FILE)) ? { ok: true, dir: mods } : { ok: false, dir: mods }
 }
 
-export const installModsWith = async (run, dir) => {
+export const listedMods = dir => {
+  const { plugins = [] } = JSON.parse(readFileSync(join(dir, MARKETPLACE_FILE), 'utf8'))
+  return MODS.filter(mod => plugins.some(plugin => plugin.name === mod))
+}
+
+export const installModsWith = async (run, dir, mods = MODS) => {
   try {
     await run('claude', ['plugin', 'marketplace', 'add', dir])
-    for (const mod of MODS) await run('claude', ['plugin', 'install', `${mod}@${MARKETPLACE}`])
-    return { status: `installed ${MODS.join(', ')} from ${dir}` }
+    for (const mod of mods) await run('claude', ['plugin', 'install', `${mod}@${MARKETPLACE}`])
+    return { status: `installed ${mods.join(', ')} from ${dir}` }
   } catch (error) {
     if (isMissingBinary(error)) return { status: 'skipped, claude not on PATH' }
     return { status: 'failed', error }
   }
 }
 
-export const installMods = async ({ setOutput, setWarning }) => {
-  const marketplace = await marketplaceDir()
+export const installMods = async ({ setOutput, setWarning }, { run = $, repoDir } = {}) => {
+  const marketplace = await marketplaceDir(repoDir)
   if (!marketplace.ok) {
     setWarning(`skipped: ${marketplace.dir} has no mods yet; get them into the main checkout (merge and pull), then run the install again`)
     return
   }
-  const { status, error } = await installModsWith($, marketplace.dir)
+  const mods = listedMods(marketplace.dir)
+  const missing = MODS.filter(mod => !mods.includes(mod))
+  const { status, error } = await installModsWith(run, marketplace.dir, mods)
   if (error) setWarning(reasonOf(error))
+  else if (missing.length > 0) setWarning(`${marketplace.dir} lacks ${missing.join(', ')}; update the main checkout, then run the install again`)
   setOutput(status)
 }

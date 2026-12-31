@@ -396,7 +396,9 @@ waits. The hook starts on `SessionStart`, `UserPromptSubmit` and `Stop`, and eac
 terminal has one listener. `scripts/sort.mjs` runs only when mail arrives.
 
 Orca marks mail as read when the check returns it, so the mod keeps each message
-in `~/.local/state/orca-mail/<terminal>` until the session gets it.
+in `~/.local/state/orca-mail/<terminal>` until it prints it. A process killed
+between those steps can leave mail that only Orca still has. Read it with
+`orca orchestration inbox --terminal <handle> --limit 20 --full`.
 
 You still see the typed line in these cases:
 
