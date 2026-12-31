@@ -80,7 +80,7 @@ claim_listener() {
   exec 9>> "$LOCK"
   if ! lockf -s -t 0 9; then
     read -r pid claude 2>/dev/null < "$LISTENER"
-    if [ -n "$pid" ] && is_listener "$pid"; then
+    if is_listener "$pid"; then
       [ "$claude" != "$PPID" ] || return 1
       kill "$pid" 2>/dev/null
     fi
@@ -94,7 +94,6 @@ has_no_mail() {
 }
 
 sort_mail() {
-  [ -e "$BATCH" ] || return 0
   trap '' TERM
   if has_no_mail || node "$HERE/sort.mjs" "$MAILBOX" "$1" < "$BATCH" 2>/dev/null; then
     rm -f "$BATCH"

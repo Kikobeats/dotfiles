@@ -62,8 +62,8 @@ const session = t => {
     }
   })
 
-  const start = (action, { input = { hook_event_name: 'Stop' }, env = {} } = {}) => {
-    const child = spawn(join(dir, 'claude'), [action], {
+  const start = (action, { input = { hook_event_name: 'Stop' }, env = {}, agent = 'claude' } = {}) => {
+    const child = spawn(join(dir, agent), [action], {
       detached: true,
       env: {
         ...process.env,
@@ -143,6 +143,13 @@ test('only a plain status or heartbeat can wait', () => {
 test('the reply command names the terminal, but not a run or dispatch mailbox', () => {
   assert.match(format(message(1)), /reply --id msg_1 --from term_me --body/)
   assert.match(format(message(1, { to_handle: 'run:7' })), /reply --id msg_1 --body/)
+  assert.match(format(message(1, { to_handle: 'dispatch:7' })), /reply --id msg_1 --body/)
+})
+
+test('the text of a message carries its payload, and its priority when it is pressing', () => {
+  assert.doesNotMatch(format(message(1)), /Payload|normal/)
+  assert.match(format(message(1, { payload: '{"taskId":"t1"}' })), /\nPayload: \{"taskId":"t1"\}\n/)
+  assert.match(format(message(1, { priority: 'urgent' })), /\(status, urgent\): subject 1/)
 })
 
 test('a question wakes Claude with its text', async t => {
@@ -164,7 +171,9 @@ test('a status does not wake Claude and is handed over once with the next prompt
   const { code, stdout } = await run('deliver')
   assert.equal(code, 0)
   assert.match(stdout, /subject 1/)
-  assert.equal((await run('deliver')).stdout, '')
+  const again = await run('deliver')
+  assert.equal(again.stdout, '')
+  assert.equal(again.code, 0)
 })
 
 test('waiting status updates come along, oldest first, when something wakes Claude', async t => {
@@ -361,7 +370,7 @@ test('checks that return empty at once do not spin', async t => {
 })
 
 test('a wake-up whose mail another hook takes first is not sent empty, nor counted', async t => {
-  const { dir, mailbox, start, receive, stored } = session(t)
+  const { dir, mailbox, start, receive, stored, calls } = session(t)
   executable(
     join(dir, 'mv'),
     `#!/bin/bash
@@ -372,7 +381,9 @@ exec /bin/mv "$@"
   writeFileSync(join(dir, 'taken-elsewhere'), '')
   receive(message(1, { type: 'question' }))
   const listener = start('listen')
-  await until(() => !existsSync(join(dir, 'inbox')) && !existsSync(join(mailbox, 'batch')) && stored().length === 0)
+  await until(() => calls().length > 1)
+  assert.deepEqual(stored(), [])
+  assert.equal(listener.exitCode, null)
   rmSync(join(dir, 'taken-elsewhere'))
   assert.equal(existsSync(join(mailbox, 'wakes')), false)
   receive(message(2, { type: 'question' }))
@@ -425,4 +436,49 @@ test('delivering mail keeps its long message for another week', async t => {
   writeFileSync(join(mailbox, 'mail-1-wait'), 'stored')
   await run('deliver')
   assert.ok(statSync(long).mtimeMs > LONG_AGO.getTime())
+})
+
+test('it stays out of a session whose parent is another agent', async t => {
+  const { dir, start, receive, calls } = session(t)
+  executable(join(dir, 'grok'), FAKE_CLAUDE)
+  receive(message(1, { type: 'question' }))
+  const child = start('listen', { agent: 'grok' })
+  assert.equal((await child.done).code, 0)
+  assert.deepEqual(calls(), [])
+})
+
+test('the introduction is printed once for all the mail of a wake-up', async t => {
+  const { receive, run } = session(t)
+  receive(message(1, { type: 'question' }), message(2, { type: 'question' }))
+  const { stderr } = await run('listen')
+  assert.equal(stderr.match(/Orca mail for this session/g).length, 1)
+})
+
+test('an answer from orca that holds an error is not handed over as mail', async t => {
+  const { mailbox, start, calls, stored } = session(t)
+  mkdirSync(mailbox, { recursive: true })
+  writeFileSync(join(mailbox, 'batch'), JSON.stringify({ ok: false, error: { code: 'runtime_error' } }))
+  const listener = start('listen')
+  await until(() => calls().length > 0)
+  assert.deepEqual(stored(), [])
+  assert.equal(listener.exitCode, null)
+})
+
+test('a takeover signal during sorting does not hand the same mail over twice', async t => {
+  const { dir, start, receive, listenerPid } = session(t)
+  executable(
+    join(dir, 'node'),
+    `#!/bin/bash
+touch "$FAKE_DIR/sorting"
+sleep 0.5
+exec "${process.execPath}" "$@"
+`
+  )
+  receive(message(1))
+  const listener = start('listen', { input: typed('You have 1 orchestration message.') })
+  await until(() => existsSync(join(dir, 'sorting')))
+  process.kill(listenerPid(), 'SIGTERM')
+  const { code, stderr } = await listener.done
+  assert.equal(code, WAKE_CLAUDE)
+  assert.equal(stderr.match(/subject 1/g).length, 1)
 })
