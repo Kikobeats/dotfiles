@@ -25,14 +25,28 @@ runs_in_an_orca_chat() {
 print_mail() {
   local max_bytes=$1 printed=0 message taken size
   for message in "$MAILBOX"/mail-*; do
-    size=$(stat -f %z "$message" 2>/dev/null) || continue
+    size=$(wc -c 2>/dev/null < "$message") || continue
     [ -z "$max_bytes" ] || [ $printed -eq 0 ] || [ $((printed + size)) -le "$max_bytes" ] || return 0
     taken=$MAILBOX/taken-$$-${message##*/}
     mv "$message" "$taken" 2>/dev/null || continue
-    [ $printed -gt 0 ] || cat "$HERE/intro.txt"
+    if [ $printed -eq 0 ]; then
+      keep_long_mail
+      cat "$HERE/intro.txt"
+    fi
     printed=$((printed + size))
     cat "$taken" && rm -f "$taken"
   done
+  [ $printed -gt 0 ]
+}
+
+keep_long_mail() {
+  local long=("$MAILBOX"/long-*)
+  [ ${#long[@]} -eq 0 ] || touch "${long[@]}"
+}
+
+prune_long_mail() {
+  local undelivered=("$MAILBOX"/mail-* "$MAILBOX"/taken-*)
+  [ ${#undelivered[@]} -gt 0 ] || find "$MAILBOX" -name 'long-*' -mtime +$LONG_MAIL_DAYS -delete
 }
 
 return_unprinted_mail() {
@@ -110,8 +124,8 @@ wait_for_mail() {
 wake_if_needed() {
   local pressing=("$MAILBOX"/mail-*-wake)
   [ ${#pressing[@]} -gt 0 ] && kill -0 "$PPID" 2>/dev/null || return 0
+  print_mail $MAX_WAKE_BYTES >&2 || return 0
   echo $(($(wakes_so_far) + 1)) > "$WAKES"
-  print_mail $MAX_WAKE_BYTES >&2
   exit $WAKE_CLAUDE
 }
 
@@ -125,9 +139,9 @@ listen() {
   claim_listener || return 0
   trap 'rm -f "$LISTENER"' EXIT
   trap 'exit 0' TERM INT HUP
-  find "$MAILBOX" -name 'long-*' -mtime +$LONG_MAIL_DAYS -delete
   return_unprinted_mail
   sort_mail
+  prune_long_mail
   while kill -0 "$PPID" 2>/dev/null; do
     wake_if_needed
     if wait_for_mail; then
@@ -146,5 +160,5 @@ listen() {
 runs_in_an_orca_chat || exit 0
 case $1 in
   listen) listen ;;
-  deliver) print_mail ;;
+  deliver) print_mail || true ;;
 esac

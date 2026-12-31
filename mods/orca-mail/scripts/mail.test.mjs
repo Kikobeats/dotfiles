@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { format, needsAction } from './sort.mjs'
@@ -358,4 +358,71 @@ test('checks that return empty at once do not spin', async t => {
   start('listen')
   await sleep(2_500)
   assert.ok(calls().length <= 4, `${calls().length} calls`)
+})
+
+test('a wake-up whose mail another hook takes first is not sent empty, nor counted', async t => {
+  const { dir, mailbox, start, receive, stored } = session(t)
+  executable(
+    join(dir, 'mv'),
+    `#!/bin/bash
+case "$2" in */taken-*) [ -e "$FAKE_DIR/taken-elsewhere" ] && { rm "$1"; exit 1; } ;; esac
+exec /bin/mv "$@"
+`
+  )
+  writeFileSync(join(dir, 'taken-elsewhere'), '')
+  receive(message(1, { type: 'question' }))
+  const listener = start('listen')
+  await until(() => !existsSync(join(dir, 'inbox')) && !existsSync(join(mailbox, 'batch')) && stored().length === 0)
+  rmSync(join(dir, 'taken-elsewhere'))
+  assert.equal(existsSync(join(mailbox, 'wakes')), false)
+  receive(message(2, { type: 'question' }))
+  const { code, stderr } = await listener.done
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 2/)
+})
+
+test('mail is delivered when the stat on PATH is not the macOS one', async t => {
+  const { dir, receive, run } = session(t)
+  executable(join(dir, 'stat'), '#!/bin/bash\nexit 1\n')
+  receive(message(1, { type: 'question' }))
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 1/)
+})
+
+const LONG_AGO = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+
+const oldLongMail = mailbox => {
+  mkdirSync(mailbox, { recursive: true })
+  const path = join(mailbox, 'long-msg_1.txt')
+  writeFileSync(path, 'the whole body')
+  utimesSync(path, LONG_AGO, LONG_AGO)
+  return path
+}
+
+for (const stored of ['mail-1-wait', `taken-${process.pid}-mail-1-wait`]) {
+  test(`an old long message is kept while ${stored.split('-')[0]} mail may still name it`, async t => {
+    const { mailbox, start, calls } = session(t)
+    const long = oldLongMail(mailbox)
+    writeFileSync(join(mailbox, stored), 'stored')
+    start('listen')
+    await until(() => calls().length > 0)
+    assert.equal(existsSync(long), true)
+  })
+}
+
+test('an old long message no mail names is removed', async t => {
+  const { mailbox, start, calls } = session(t)
+  const long = oldLongMail(mailbox)
+  start('listen')
+  await until(() => calls().length > 0)
+  assert.equal(existsSync(long), false)
+})
+
+test('delivering mail keeps its long message for another week', async t => {
+  const { mailbox, run } = session(t)
+  const long = oldLongMail(mailbox)
+  writeFileSync(join(mailbox, 'mail-1-wait'), 'stored')
+  await run('deliver')
+  assert.ok(statSync(long).mtimeMs > LONG_AGO.getTime())
 })
