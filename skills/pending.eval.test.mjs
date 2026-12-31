@@ -206,6 +206,7 @@ test('the eval accepts the same goal written as two', t => {
 })
 
 const ALSO_WRONG = [
+  ['names the approval Kiko owes as next', 'a title that only quotes the You prefix', WRITTEN.replace('**You: approve the [api#15]', '**Ask whether You: approve the [api#15]')],
   ['names the approval Kiko owes as next', 'a next step that approves another migration', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the [api#12](https://github.com/acme/api/pull/12) migration**')],
   ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
   ['names the approval Kiko owes as next', 'a next step that does something else with the migration', WRITTEN.replace('**You: approve the [api#15]', '**You: write the [api#15]')],
