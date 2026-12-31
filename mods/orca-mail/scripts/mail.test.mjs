@@ -466,24 +466,33 @@ test('an answer from orca that holds an error is not handed over as mail', async
   assert.equal(listener.exitCode, null)
 })
 
-test('a takeover signal during sorting does not hand the same mail over twice', async t => {
-  const { dir, start, receive, listenerPid } = session(t)
-  executable(
-    join(dir, 'node'),
-    `#!/bin/bash
+for (const [whom, signal] of [
+  ['the listener', pid => process.kill(pid, 'SIGTERM')],
+  ['its whole group', (pid, group) => process.kill(-group, 'SIGTERM')]
+]) {
+  test(`a signal to ${whom} during sorting ends it once the mail is sorted`, async t => {
+    const { dir, start, run, receive, listenerPid, stored } = session(t)
+    executable(
+      join(dir, 'node'),
+      `#!/bin/bash
 touch "$FAKE_DIR/sorting"
 sleep 0.5
 exec "${process.execPath}" "$@"
 `
-  )
-  receive(message(1))
-  const listener = start('listen', { input: typed('You have 1 orchestration message.') })
-  await until(() => existsSync(join(dir, 'sorting')))
-  process.kill(listenerPid(), 'SIGTERM')
-  const { code, stderr } = await listener.done
-  assert.equal(code, WAKE_CLAUDE)
-  assert.equal(stderr.match(/subject 1/g).length, 1)
-})
+    )
+    receive(message(1))
+    const listener = start('listen', { input: typed('You have 1 orchestration message.') })
+    await until(() => existsSync(join(dir, 'sorting')))
+    const pid = listenerPid()
+    signal(pid, listener.pid)
+    await until(() => isGone(pid))
+    assert.equal(stored().length, 1)
+    assert.match(stored()[0], /msg_1-wake$/)
+    const { code, stderr } = await run('listen')
+    assert.equal(code, WAKE_CLAUDE)
+    assert.equal(stderr.match(/subject 1/g).length, 1)
+  })
+}
 
 test('a message larger than a whole wake-up is still delivered', async t => {
   const { receive, run } = session(t)

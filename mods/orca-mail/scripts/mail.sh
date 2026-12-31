@@ -94,13 +94,15 @@ has_no_mail() {
 }
 
 sort_mail() {
-  trap '' TERM
-  if has_no_mail || node "$HERE/sort.mjs" "$MAILBOX" "$1" < "$BATCH" 2>/dev/null; then
+  local terminated=
+  trap 'terminated=yes' TERM
+  if has_no_mail || (trap '' TERM && exec node "$HERE/sort.mjs" "$MAILBOX" "$1" < "$BATCH" 2>/dev/null); then
     rm -f "$BATCH"
   else
     mv "$BATCH" "$MAILBOX/mail-unreadable-$$-$SECONDS-wake"
   fi
   trap 'exit 0' TERM
+  [ -z "$terminated" ] || exit 0
 }
 
 pause() {
