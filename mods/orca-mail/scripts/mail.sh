@@ -156,7 +156,12 @@ listen() {
       announced=
     else
       failures=$((failures + 1))
-      sort_mail $announced
+      if grep -qs '"from_handle"' "$BATCH"; then
+        sort_mail $announced
+        announced=
+      else
+        sort_mail
+      fi
       if [ $failures -ge $MAX_FAILURES ]; then
         wake_if_needed
         return 0

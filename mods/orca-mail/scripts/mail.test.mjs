@@ -627,3 +627,28 @@ test('mail from the last failing check wakes Claude before the listener gives up
   assert.match(stderr, /subject 1/)
   assert.equal(calls().length, 3)
 })
+
+test('an announcement is used up by a failed check that printed mail', async t => {
+  const { dir, start, run, calls, stored } = session(t)
+  scriptedOrca(
+    dir,
+    `[ $((n)) -eq 1 ] && { ${answerWith(message(1))}; exit 1; }
+[ $((n)) -eq 2 ] && ${answerWith(message(2))} && exit 0
+sleep 0.1
+${NO_MAIL}`
+  )
+  const listener = start('listen', { input: typed('You have 1 orchestration message.'), env: { ORCA_MAIL_RETRY_SECONDS: '2' } })
+  await until(() => stored().length === 1)
+  await run('deliver')
+  await until(() => calls().length > 2)
+  assert.match(stored().join(), /msg_2-wait$/)
+  assert.equal(listener.exitCode, null)
+})
+
+test('mail cut off by a failed check is kept before the next check overwrites it', async t => {
+  const { dir, run } = session(t)
+  scriptedOrca(dir, `[ $((n)) -eq 1 ] && { printf '{"result":{"messages":[{"subject":"cut off'; exit 1; }\n${NO_MAIL}`)
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /cut off/)
+})
