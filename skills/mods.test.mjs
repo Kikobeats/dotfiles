@@ -120,3 +120,14 @@ test('a main checkout behind on mods installs the ones it lists and names the re
   assert.equal(calls.some(call => call.includes('orca-mail')), false)
   assert.match(warnings.join(), /lacks orca-mail;/)
 })
+
+test('a failed install warns with the reason, not about missing mods', async t => {
+  const dir = realpathSync(tempDir('mods-failed-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
+  writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), '{}')
+  const { run } = recorder(() => Object.assign(new Error('spawned'), { stderr: 'Marketplace source is not readable' }))
+  const warnings = []
+  await installMods({ setOutput: () => {}, setWarning: warning => warnings.push(warning) }, { run, repoDir: dir })
+  assert.deepEqual(warnings, ['Marketplace source is not readable'])
+})
