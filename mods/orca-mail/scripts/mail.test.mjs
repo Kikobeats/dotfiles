@@ -261,7 +261,9 @@ test('it stays out of headless runs, other agents and terminals outside Orca', a
 test('it gives up when orca keeps failing, so Orca can announce mail itself', async t => {
   const { dir, run, calls, isListening } = session(t)
   writeFileSync(join(dir, 'broken'), '')
-  assert.equal((await run('listen')).code, 0)
+  const { code, stderr } = await run('listen')
+  assert.equal(code, 0)
+  assert.equal(stderr, '')
   assert.equal(calls().length, 3)
   assert.equal(isListening(), false)
 })
@@ -481,4 +483,82 @@ exec "${process.execPath}" "$@"
   const { code, stderr } = await listener.done
   assert.equal(code, WAKE_CLAUDE)
   assert.equal(stderr.match(/subject 1/g).length, 1)
+})
+
+test('a message larger than a whole wake-up is still delivered', async t => {
+  const { receive, run } = session(t)
+  receive(message(1, { type: 'question', payload: 'p'.repeat(90_000) }))
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 1/)
+})
+
+test('mail another hook is still printing is left to it', async t => {
+  const { mailbox, start, calls } = session(t)
+  mkdirSync(mailbox, { recursive: true })
+  const taken = join(mailbox, `taken-${process.pid}-mail-1-wake`)
+  writeFileSync(taken, 'being printed')
+  const listener = start('listen')
+  await until(() => calls().length > 0)
+  assert.equal(existsSync(taken), true)
+  assert.equal(listener.exitCode, null)
+})
+
+test('the line Orca types for new mail counts as an announcement', async t => {
+  const { receive, run } = session(t)
+  receive(message(1))
+  const { code } = await run('listen', { input: typed('You have 2 new orchestration messages.') })
+  assert.equal(code, WAKE_CLAUDE)
+})
+
+test('a process that reuses the pid of an old listener is not killed', async t => {
+  const { mailbox, run, start, calls } = session(t)
+  mkdirSync(mailbox, { recursive: true })
+  const bystander = spawn('sleep', ['30'])
+  const holder = spawn('lockf', ['-k', join(mailbox, 'lock'), 'sleep', '1'])
+  t.after(() => [bystander, holder].forEach(child => child.kill('SIGKILL')))
+  writeFileSync(join(mailbox, 'listener'), `${bystander.pid} 1\n`)
+  await sleep(300)
+  start('listen', { env: { ORCA_MAIL_WAIT_MS: '1000' } })
+  await until(() => calls().length > 0)
+  assert.equal(bystander.signalCode, null)
+  assert.equal(isGone(bystander.pid), false)
+})
+
+const scriptedOrca = (dir, body) =>
+  executable(
+    join(dir, 'orca'),
+    `#!/bin/bash
+echo "$*" >> "$FAKE_DIR/calls"
+n=$(wc -l < "$FAKE_DIR/calls")
+${body}
+`
+  )
+
+const NO_MAIL = `echo '{"ok":true,"result":{"messages":[]}}'`
+
+test('failures that are not in a row do not stop the listener', async t => {
+  const { dir, start, calls } = session(t)
+  scriptedOrca(dir, `case $((n)) in 1 | 2 | 4 | 5) exit 1 ;; esac\nsleep 0.1\n${NO_MAIL}`)
+  const listener = start('listen')
+  await until(() => calls().length > 6)
+  assert.equal(listener.exitCode, null)
+})
+
+test('mail printed by a check that then failed is delivered', async t => {
+  const { dir, run } = session(t)
+  const answer = JSON.stringify({ ok: true, result: { messages: [message(1, { type: 'question' })] } })
+  scriptedOrca(dir, `[ $((n)) -eq 1 ] && echo '${answer}'\nexit 1`)
+  const { code, stderr } = await run('listen')
+  assert.equal(code, WAKE_CLAUDE)
+  assert.match(stderr, /subject 1/)
+})
+
+test('an announcement only covers the first check after it', async t => {
+  const { start, receive, stored, calls } = session(t)
+  const listener = start('listen', { input: typed('You have 1 orchestration message.') })
+  await until(() => calls().length > 1)
+  receive(message(1))
+  await until(() => stored().length === 1)
+  assert.equal(listener.exitCode, null)
 })

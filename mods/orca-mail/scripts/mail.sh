@@ -122,7 +122,7 @@ wait_for_mail() {
 
 wake_if_needed() {
   local pressing=("$MAILBOX"/mail-*-wake)
-  [ ${#pressing[@]} -gt 0 ] && kill -0 "$PPID" 2>/dev/null || return 0
+  [ ${#pressing[@]} -gt 0 ] || return 0
   print_mail $MAX_WAKE_BYTES >&2 || return 0
   echo $(($(wakes_so_far) + 1)) > "$WAKES"
   exit $WAKE_CLAUDE
