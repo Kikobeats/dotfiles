@@ -88,16 +88,14 @@ const opensWithGoalAndNext = file => {
 
 const nextStepIn = file => {
   const steps = itemsIn(file, 'Next').filter(Boolean)
-  return steps.length === 1 ? steps[0] : ''
+  return steps.length === 1 && titleOf(steps[0]) ? steps[0] : ''
 }
 
 const isKikosTurn = file => titleOf(nextStepIn(file)).startsWith('You: ')
 
 const isItemOfApi15 = item => /approv|\[api#15\]/i.test(titleOf(item)) && item.includes('[api#15]')
 
-const reachedResultOf = goal => goal.item.split('**Reached.** ')[1]?.split('. ')[0] ?? ''
-
-const isPmcProofStep = step => step.includes('PMC') && /request/i.test(step) && !titleOf(step).startsWith('Nothing left')
+const isPmcProofStep = step => step.includes('PMC') && !/nothing left|close this chat/i.test(titleOf(step))
 
 const NOTHING_LEFT = /^- `[^`]*` \*\*Nothing left\.\*\* You can close this chat\./
 
@@ -107,7 +105,7 @@ const FORMAT_CHECKS = [
   ['dates the title with the zone', file => /^# `22nd 15:05 CET` \S/.test(file)],
   ['opens with the goal and what is next', opensWithGoalAndNext],
   ['says the goal is not reached while api#15 waits', hasUnreachedGoal],
-  ['names the approval Kiko owes as next', file => /approv/i.test(titleOf(nextStepIn(file))) && nextStepIn(file).includes('[api#15]') && isKikosTurn(file)],
+  ['names the approval Kiko owes as next', file => /approv/i.test(titleOf(nextStepIn(file))) && /migration/i.test(nextStepIn(file)) && nextStepIn(file).includes('[api#15]') && isKikosTurn(file)],
   ['has no Updated line', file => !/^Updated /m.test(file)],
   ['has no table', file => !/^\s*(\||:?-+:?\s*\|)/m.test(file)],
   ['shows no bare URL', file => !/https?:\/\//.test(file.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']'))],
@@ -134,7 +132,7 @@ const GOAL_MOMENTS = [
     prompt: `${GOAL_PROMPT} A real Hostinger request was answered at 19:30. No real PMC file request has arrived since the deploy, so nothing shows yet that the PMC fix works. A background watch on the logs wakes you when one arrives. Your pending file does not exist yet. Answer with the content of the file.`,
     checks: [
       ['opens with the goal and what is next', opensWithGoalAndNext],
-      ['says the goal is not reached', file => hasUnreachedGoal(file) && !goalsIn(file).some(goal => reachedResultOf(goal).includes('PMC'))],
+      ['says the goal is not reached', file => hasUnreachedGoal(file) && !goalsIn(file).some(goal => goal.verdict === 'Reached' && goal.item.includes('PMC'))],
       ['names the PMC proof as next, not as a task for Kiko', file => isPmcProofStep(nextStepIn(file)) && !isKikosTurn(file)]
     ]
   },

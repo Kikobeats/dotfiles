@@ -212,6 +212,10 @@ test('a rule that opens with Claude Code only is not inlined for other agents', 
   assert.equal(inlineRules('base', ['# One\n\nClaude Code only. Do it.', mention, section]), `base\n${mention}\n${section}`)
 })
 
+test('a Claude Code only rule checked out with CRLF line endings is left out too', () => {
+  assert.equal(inlineRules('base', ['# One\r\n\r\nClaude Code only. Do it.']), 'base')
+})
+
 test('only the pending list and the model routing stay out of the other agents files', () => {
   const left = RULES.filter(name => inlineRules('', [readFileSync(join(import.meta.dirname, 'rules', name), 'utf8')]) === '')
   assert.deepEqual(left, ['models.md', 'pending.md'])

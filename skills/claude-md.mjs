@@ -22,7 +22,7 @@ const GEMINI_DIR = join(SOURCE_DIR, 'gemini')
 const GEMINI_FILES = ['GEMINI.md', 'AGENTS.md']
 const GEMINI_SOURCES = GEMINI_FILES.map(name => join(GEMINI_DIR, name))
 const GEMINI_FILE_CAP = 24_000
-const CLAUDE_ONLY = /^# .*\n\nClaude Code only/
+const CLAUDE_ONLY = /^# .*\r?\n\r?\nClaude Code only/
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
 
 const REPLACED_SECTIONS = ['## Branching']

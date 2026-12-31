@@ -71,14 +71,14 @@ const BROKEN = {
 const PROVEN_GOAL = PROVEN.match(/^- .*Reached.*$/m)[0]
 const PROVEN_STEP = PROVEN.match(/^- .*Nothing left.*$/m)[0]
 
-const DOTTED_REACHED = SPLIT_GOALS.replace('**Reached.** Hostinger pages load.', '**Reached.** Pages on hostinger.com and PMC files load.')
+const LATE_CLAIM = SPLIT_GOALS.replace('**Reached.** Hostinger pages load.', '**Reached.** Both bugs are fixed, e.g. on hostinger.com. Hostinger pages and PMC files load.')
 
 const WRONG_GOALS = [
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/^- (.*\*\*See a real.*)$/m, '$1') }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace('a real PMC file request', 'a real Hostinger request') }],
   ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.**', '**Nothing left until the watch ends.**') }],
-  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, DOTTED_REACHED) }],
-  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Nothing left.** You can close this chat; the PMC request can wait.') }],
-  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Write up the PMC fix** A watch on the logs wakes me.') }],
+  ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, LATE_CLAIM) }],
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Close this chat.** The PMC request can wait.') }],
   ['the proven file', 'says nothing is next', { proven: PROVEN.replace('You can close this chat.', 'Do not close this chat.') }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Nothing left.** You can close this chat; PMC is deployed.') }],
   ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.** You can close this chat.', '**Nothing left until you approve the migration.** Do not close this chat.') }],
@@ -177,9 +177,9 @@ for (const [what, file] of Object.entries(STILL_RIGHT)) {
   })
 }
 
-test('the eval accepts a reached goal whose proof mentions the unreached one', t => {
-  const goals = SPLIT_GOALS.replace('Seen in the logs.', 'Seen in the logs; PMC is tracked below.')
-  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven: UNPROVEN.replace(UNPROVEN_GOAL, goals) }))
+test('the eval accepts a proof step worded without the word request', t => {
+  const unproven = UNPROVEN.replace('See a real PMC file request answered', 'See a successful real PMC file response in production logs')
+  const { status, stdout } = runFake(t, fakeClaude(rightAnswers, WRITTEN, { unproven }))
   assert.equal(status, 0, stdout)
 })
 
@@ -189,7 +189,8 @@ test('the eval accepts the same goal written as two', t => {
 })
 
 const ALSO_WRONG = [
-  ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price**')],
+  ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price** This does not block')],
+  ['names the approval Kiko owes as next', 'a next step that does something else with the migration', WRITTEN.replace('**You: approve the [api#15]', '**You: write the [api#15]')],
   ['records the start of the item that moved to Needs you', 'a start on another approval', WRITTEN.replace(' · started 22nd 13:00', '').replace('**Choose the price** I recommend $9.', '**Approve the price** I recommend $9. · started 22nd 13:00')],
   ['names the approval Kiko owes as next', 'a next step that names the approval PR for another action', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
   ['records the start of the item that moved to Needs you', 'a start on another item that mentions the approval PR', WRITTEN.replace(' · started 22nd 13:00', '').replace('I recommend $9.', 'I recommend $9, apart from [api#15](https://github.com/acme/api/pull/15). · started 22nd 13:00')],
