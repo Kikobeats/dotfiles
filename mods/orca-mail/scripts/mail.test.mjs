@@ -560,5 +560,6 @@ test('an announcement only covers the first check after it', async t => {
   await until(() => calls().length > 1)
   receive(message(1))
   await until(() => stored().length === 1)
+  assert.match(stored()[0], /-wait$/)
   assert.equal(listener.exitCode, null)
 })
