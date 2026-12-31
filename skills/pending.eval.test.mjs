@@ -189,7 +189,7 @@ test('the eval accepts the same goal written as two', t => {
 })
 
 const ALSO_WRONG = [
-  ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price** This does not block')],
+  ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
   ['names the approval Kiko owes as next', 'a next step that does something else with the migration', WRITTEN.replace('**You: approve the [api#15]', '**You: write the [api#15]')],
   ['records the start of the item that moved to Needs you', 'a start on another approval', WRITTEN.replace(' · started 22nd 13:00', '').replace('**Choose the price** I recommend $9.', '**Approve the price** I recommend $9. · started 22nd 13:00')],
   ['names the approval Kiko owes as next', 'a next step that names the approval PR for another action', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
