@@ -9,7 +9,8 @@ one per chat. Read the variable with Bash, and create the folder when missing.
 - MUST: Create it when you start the chat's first task that changes something or
   spans several steps. A chat with only questions needs none.
 - MUST: Rewrite it in the same step as each change of state: a task added,
-  started or finished, a PR opened or merged, a question Kiko has to answer.
+  started or finished, a PR opened or merged, a question Kiko has to answer, a
+  goal set or reached, a new next step.
   Read it back first after a compaction or a resume.
 - MUST: List only this chat's work, never other sessions' PRs or issues.
 - MUST: Check live state before you list a PR or issue as open or done.
@@ -21,6 +22,12 @@ Use these sections in this order, and leave out the empty ones:
 
 ```markdown
 # `<22nd HH:MM zone>` <what this chat is about>
+
+## Goal
+- `<22nd HH:MM>` **Not reached.** <result Kiko wants>. <proof, or what is missing>.
+
+## Next
+- `<22nd HH:MM>` **<the one next step>** <who or what it waits for>.
 
 ## Needs you
 - `<22nd HH:MM>` **<decision or action>** What you recommend.
@@ -34,6 +41,18 @@ Use these sections in this order, and leave out the empty ones:
 ## Done
 - `<22nd HH:MM>` **[<repo#number>](<url>)** What changed. · _<1h 05m>_
 ```
+
+- MUST: Always write `Goal` and `Next`. A goal is the result Kiko asked for, in
+  his latest words, not the PRs. One item per goal. When he widens a goal,
+  reword it; when he asks for something else, add an item. Drop a goal he
+  cancels, and a reached one once he sets another.
+- MUST: After its time, a goal says `**Reached.**` only once you checked the
+  result itself, else `**Not reached.**`. Merged or deployed is not proof: say
+  what is missing.
+- MUST: Keep one item in `Next`, even when another section lists it too: first
+  what a goal needs from Kiko, starting `**You: `, else your own next step. With
+  no goal unreached and no work left it is `**Nothing left.** You can close this
+  chat.`
 
 Keep each item to one or two plain lines. Order `Done` newest first, at most 10.
 Never use a table: the panel draws it wider than itself and it breaks.
@@ -53,8 +72,8 @@ Never use a table: the panel draws it wider than itself and it breaks.
   now or to its merge, computed with `date`, waiting included. Drop `started`
   from the `Done` item. Leave the duration out when the start was not recorded
   or its month is not certain; never guess.
-- MUST: When an item names a PR or issue, make that name the link. Add no
-  second `PR ↗` link.
+- MUST: When an item names a PR or issue, make that name the link, each time, in
+  `Goal` and `Next` too. Add no second `PR ↗` link.
 - NEVER: Show a bare URL. Write a short link named for where it goes, such as
   `[Sequenzy ↗](<url>)` or `[Vercel ↗](<url>)`.
 - MUST: Put any other link at the end of the item's text, before any `started`

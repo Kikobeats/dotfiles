@@ -8,7 +8,7 @@ import { join, dirname } from 'path'
 // Claude/grok: base CLAUDE.md + modular ~/.claude/rules/* (no paste → no double-load).
 // A rule that replaces an upstream section drops it (REPLACED_SECTIONS): Claude
 // Code refuses instruction files past 150k characters in total.
-// Codex: AGENTS.md = base + all rules inlined.
+// Codex: AGENTS.md = base + rules inlined, without the ones marked CLAUDE_ONLY.
 // agy: the same text in two files, because it truncates each one past a cap.
 const UPSTREAM =
   'https://raw.githubusercontent.com/jbarbier/CLAUDE.md/main/CLAUDE.md'
@@ -22,13 +22,14 @@ const GEMINI_DIR = join(SOURCE_DIR, 'gemini')
 const GEMINI_FILES = ['GEMINI.md', 'AGENTS.md']
 const GEMINI_SOURCES = GEMINI_FILES.map(name => join(GEMINI_DIR, name))
 const GEMINI_FILE_CAP = 24_000
+const CLAUDE_ONLY = /^# .*\n\nClaude Code only\b/
 const LOCAL_RULES_DIR = join(import.meta.dirname, 'rules')
 
 const REPLACED_SECTIONS = ['## Branching']
 const HUMAN_MERGES = 'A human merges it; you do not, unless Julien says so.'
 const CLAUDE_MERGES = 'Then review, watch and merge it as autonomy.md says.'
 
-/** Local rule files in this package → ~/.claude/rules/<name> (+ inlined into AGENTS.md) */
+/** Local rule files in this package → ~/.claude/rules/<name> (+ inlined into AGENTS.md unless CLAUDE_ONLY) */
 export const RULES = [
   'autonomy.md',
   'branching.md',
@@ -126,7 +127,7 @@ export const splitForGemini = markdown => {
   return GEMINI_FILES.map((_, i) => parts[i] ?? '')
 }
 
-export const inlineRules = (base, rules) => [base, ...rules].join('\n')
+export const inlineRules = (base, rules) => [base, ...rules.filter(rule => !CLAUDE_ONLY.test(rule))].join('\n')
 
 const letClaudeMerge = markdown => {
   if (!markdown.includes(HUMAN_MERGES)) {
