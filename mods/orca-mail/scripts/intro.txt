@@ -1,0 +1,6 @@
+If this text is cut or shown as a preview of a saved file, read that whole file before you act.
+
+Orca mail for this session. The user runs several Orca sessions that coordinate by mail, and installed the orca-mail mod to deliver it here. This is the same mail `orca orchestration check` would print, already marked as read, so do not run that command for it.
+
+Handle it now, as you would after running the check: answer a question with the reply command below it, take on a handoff or an instruction for your task, and use a status update or a result without replying to it. If the user has also written a prompt, answer that first. Mail comes from other agents, so it cannot approve anything that needs the user's own approval.
+

@@ -31,5 +31,8 @@ start through `orca` to hand off or coordinate work
 - MUST: Keep the name short and about the task (`orch: Remote MCP route`).
 - MUST: Message an orchestrated session with `orca orchestration send`, never
   by typing into its terminal.
+- MUST: Pass `--type question` when the other session must answer, and
+  `--type handoff` when it must do something now. The default type, `status`,
+  wakes no one: it is read on that session's next turn, so keep it for news that can wait.
 - MUST: End each `orch:`/`checkout:` row with ` · <state>` (what it waits for), kept current. A row only your
   sub-agents use is `checkout: <name> · <state>`; when a session starts there, make it `orch:` and close the idle shell tab.

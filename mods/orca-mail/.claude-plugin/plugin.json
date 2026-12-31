@@ -1,0 +1,8 @@
+{
+  "name": "orca-mail",
+  "version": "0.1.0",
+  "description": "Hands Orca mail to the session without a typed prompt, and wakes it only for mail that needs an action.",
+  "author": {
+    "name": "Kiko Beats"
+  }
+}

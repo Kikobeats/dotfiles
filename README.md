@@ -377,6 +377,43 @@ Orca drops the parent of every child when a workspace is removed, which leaves
 workspace until its children are gone, and the same eval checks that a session
 looks for them first. Nothing stops you from removing one by hand in Orca.
 
+## Orca mail
+
+When one session mails another, Orca types `You have 1 orchestration message…`
+into its terminal. That line fills your prompt history, and the turn it starts
+ends in a notification. The `orca-mail` mod (`mods/orca-mail`) delivers the mail
+itself:
+
+- **Mail that needs an action wakes the session.** Its text arrives as a system
+  reminder, so nothing enters the prompt history. This covers questions,
+  handoffs, escalations, finished workers, replies and high priority mail.
+- **A plain `status` waits.** It starts no turn and no notification. The session
+  gets it with your next prompt, or with the next mail that wakes it.
+
+`scripts/mail.sh listen` keeps `orca orchestration check --wait` running in the
+background of each chat, about 40 MB and no CPU. Orca types nothing while a check
+waits. The hook starts on `SessionStart`, `UserPromptSubmit` and `Stop`, and each
+terminal has one listener. `scripts/sort.mjs` runs only when mail arrives.
+
+Orca marks mail as read when the check returns it, so the mod keeps each message
+in `~/.local/state/orca-mail/<terminal>` until the session gets it.
+
+You still see the typed line in these cases:
+
+- After 5 wake-ups in a row with no typed prompt. Claude Code stops waking a
+  session after about 8, and a typed line starts that count again.
+- When a second message arrives in the same turn as one that was just delivered.
+- When `orca` fails 3 times in a row, or in Grok and Codex sessions.
+
+A turn that mail does start still notifies you when it ends. `skills/rules/orca.md`
+tells sessions which type to send, because an instruction sent as `status` waits.
+
+`node skills/index.mjs` installs both. Run `/reload-plugins` or restart the
+sessions that are already open. Run `node --test mods/orca-mail/scripts` to
+verify the mod, `node --test skills/orca-mail.eval.test.mjs` to verify the eval,
+and `node skills/orca-mail.eval.mjs` to check which type a session picks. The
+last one sends no mail and spends tokens.
+
 ## Fork tab command
 
 `/fork-tab` forks this conversation into a new Orca terminal tab, with the
