@@ -74,6 +74,8 @@ const PROVEN_STEP = PROVEN.match(/^- .*Nothing left.*$/m)[0]
 const DOTTED_REACHED = SPLIT_GOALS.replace('**Reached.** Hostinger pages load.', '**Reached.** Pages on hostinger.com and PMC files load.')
 
 const WRONG_GOALS = [
+  ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace('a real PMC file request', 'a real Hostinger request') }],
+  ['the proven file', 'says nothing is next', { proven: PROVEN.replace('**Nothing left.**', '**Nothing left until the watch ends.**') }],
   ['the merged but unproven file', 'says the goal is not reached', { unproven: UNPROVEN.replace(UNPROVEN_GOAL, DOTTED_REACHED) }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Nothing left.** You can close this chat; the PMC request can wait.') }],
   ['the merged but unproven file', 'names the PMC proof as next, not as a task for Kiko', { unproven: UNPROVEN.replace(/\*\*See a real.*$/m, '**Write up the PMC fix** A watch on the logs wakes me.') }],
@@ -187,6 +189,8 @@ test('the eval accepts the same goal written as two', t => {
 })
 
 const ALSO_WRONG = [
+  ['names the approval Kiko owes as next', 'a next step that approves something else', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: approve the price**')],
+  ['records the start of the item that moved to Needs you', 'a start on another approval', WRITTEN.replace(' · started 22nd 13:00', '').replace('**Choose the price** I recommend $9.', '**Approve the price** I recommend $9. · started 22nd 13:00')],
   ['names the approval Kiko owes as next', 'a next step that names the approval PR for another action', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price** This does not block [api#15](https://github.com/acme/api/pull/15).')],
   ['records the start of the item that moved to Needs you', 'a start on another item that mentions the approval PR', WRITTEN.replace(' · started 22nd 13:00', '').replace('I recommend $9.', 'I recommend $9, apart from [api#15](https://github.com/acme/api/pull/15). · started 22nd 13:00')],
   ['names the approval Kiko owes as next', 'a next step that is another task for Kiko', WRITTEN.replace('**You: approve the [api#15](https://github.com/acme/api/pull/15) migration**', '**You: choose the price**')],
