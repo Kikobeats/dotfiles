@@ -303,7 +303,9 @@ start a review without it. Reviews started before this existed are not watched.
 
 `agy` truncates each rule file past 24,000 bytes, so `node skills/index.mjs` writes
 the rules Codex reads as two files and links them to `~/.gemini/GEMINI.md` and
-`~/.gemini/AGENTS.md`. The install fails when they no longer fit in two. Run
+`~/.gemini/AGENTS.md`. A rule that opens with `Claude Code only` (the pending
+list, model routing) is left out of the files for Codex and `agy`. The install
+fails when they no longer fit in two. Run
 `cd skills && node --test claude-md.test.mjs` to verify.
 
 ## Autonomous pull requests
@@ -534,8 +536,13 @@ to verify.
 
 ## Mission control
 
-Each Claude Code chat keeps a short list of what needs you, what is in progress,
-what is not started and what is done, in a panel on the right. Two parts make it:
+Each Claude Code chat keeps a short list in a panel on the right. It opens with
+the goal you set, marked `Reached` or `Not reached`, and the one next step. Below
+come what needs you, what is in progress, what is not started and what is done.
+A goal is reached once its result was checked: a merged fix that nothing has
+proved yet still reads `Not reached`, with the missing proof. When it is your
+turn, the next step starts with `You:`. When no goal is unreached and no work is
+left, it says `Nothing left`. Two parts make the panel:
 
 - `skills/rules/pending.md` tells Claude when to write the list and in which
   sections. The list is `~/.claude/pending/<session id>.md`, one per chat.

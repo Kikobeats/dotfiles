@@ -13,7 +13,7 @@ export const fakeBin = (t, name, source) => {
   return bin
 }
 
-const READ_PROMPT = "require('node:fs').readFileSync(0)"
+const READ_PROMPT = "const prompt = require('node:fs').readFileSync(0, 'utf8')"
 
 export const runEval = (t, script, claude) =>
   spawnSync(process.execPath, [resolve(import.meta.dirname, script)], {

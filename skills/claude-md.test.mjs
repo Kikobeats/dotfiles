@@ -167,6 +167,11 @@ const pendingRule = readFileSync(join(import.meta.dirname, 'rules', 'pending.md'
 const PENDING_REQUIRES = [
   ['dates the title', /^# `<22nd HH:MM zone>` <what this chat is about>$/m],
   ['says what the title time is', /title's time is when you last rewrote the file, from `date`, and\s+names the zone of every time in it\. When the zone changes, convert every time\s+already in the file to the new one/],
+  ['opens with a goal and its verdict', /^# .*\n\n## Goal\n- `<22nd HH:MM>` \*\*Not reached\.\*\* /m],
+  ['puts the one next step right after the goal', /## Goal\n.*\n\n## Next\n- `<22nd HH:MM>` \*\*<the one next step>\*\*/],
+  ['asks for a goal only while one stands', /Write `Next` in every file, and `Goal` while one stands/],
+  ['hands Kiko the next step when only his work is left', /else your own next step, else what else\s+Kiko\s+owes\. A step of Kiko's starts `\*\*You: `/],
+  ['lists a moved item once', /Outside `Goal` and `Next`, an item is in one section only: moving it takes it\s+out of the old one/],
   ['times an item that needs Kiko', /## Needs you\n- `<22nd HH:MM>` /],
   ['times and links an item in progress', /## In progress\n- `<22nd HH:MM>` \*\*\[<repo#number>\]\(<url>\)\*\*/],
   ['times an item not started', /## Not started\n- `<22nd HH:MM>` /],
@@ -178,7 +183,7 @@ const PENDING_REQUIRES = [
   ['measures a done item from its start with date', /add how long it took, written as `1h 05m`:\s+from its `started` time, or without one the time it had in `In progress`, to\s+now or to its merge, computed with `date`, waiting included\. Drop `started`/],
   ['never guesses a duration', /Leave the duration out when the start was not recorded\s+or its month is not certain; never guess/],
   ['forbids tables', /Never use a table/],
-  ['makes the PR name the link', /make that name the link\. Add no\s+second `PR ↗` link/],
+  ['makes the PR name the link', /make that name the link, each time, in\s+`Goal` and `Next` too\. Add no second `PR ↗` link/],
   ['forbids bare URLs', /NEVER: Show a bare URL\. Write a short link named for where it goes/],
   ['keeps any other link on its item line', /Put any other link at the end of the item's text, before any `started`\s+time or duration, on the same line, never on a line of its own/]
 ]
@@ -199,6 +204,21 @@ for (const [what, pattern] of PENDING_FORBIDS) {
 
 test('the inlined rules are the base followed by every rule, one per line break', () => {
   assert.equal(inlineRules('base', ['one', 'two']), 'base\none\ntwo')
+})
+
+test('a rule that opens with Claude Code only is not inlined for other agents', () => {
+  const mention = '# Two\n\nWorks in\nClaude Code only when asked.'
+  const section = '# Three\n\nText.\n\n## Later\n\nClaude Code only here.'
+  assert.equal(inlineRules('base', ['# One\n\nClaude Code only. Do it.', mention, section]), `base\n${mention}\n${section}`)
+})
+
+test('a Claude Code only rule checked out with CRLF line endings is left out too', () => {
+  assert.equal(inlineRules('base', ['# One\r\n\r\nClaude Code only. Do it.']), 'base')
+})
+
+test('only the pending list and the model routing stay out of the other agents files', () => {
+  const left = RULES.filter(name => inlineRules('', [readFileSync(join(import.meta.dirname, 'rules', name), 'utf8')]) === '')
+  assert.deepEqual(left, ['models.md', 'pending.md'])
 })
 
 test('the rules still fit the two agy files beside the installed base', { skip: !existsSync(SOURCE_BASE) }, () => {
