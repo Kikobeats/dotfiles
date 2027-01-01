@@ -39,7 +39,8 @@ const refuse = (message, status = 1) => {
 }
 const command = args[1]
 const handle = args[args.indexOf('--terminal') + 1]
-if ((world.refuse || []).includes(command + ':' + handle)) refuse('refused ' + command)
+if ((world.refuse || []).includes(command + ':' + (args[0] === 'worktree' ? 'worktree' : handle))) refuse('refused ' + command)
+else if (args[0] === 'worktree') reply({ worktrees: world.worktrees || [], truncated: Boolean(world.worktreesTruncated) })
 else if (command === 'list') {
   const terminals = world.terminals.filter(candidate => !(candidate.closes && candidate.connected))
   reply({ terminals, truncated: Boolean(world.truncated) })
@@ -253,6 +254,61 @@ test('--dry-run lists the sleeping chats and touches no tab', t => {
   assert.equal(stdout, 'claude mid-turn  busy  busy title\n')
   assert.deepEqual(opened, [])
 })
+
+const named = (name, { displayName, title, terminalTitle, ...options } = {}) => {
+  const pane = asleep(name, { state: 'working', ...options })
+  Object.assign(pane.terminal, { worktreeId: `repo::/work/${name}`, title })
+  if (terminalTitle) pane.session.terminalTitle = terminalTitle
+  return { pane, worktree: { id: pane.terminal.worktreeId, displayName } }
+}
+
+const restoreNamed = (t, chats, options = {}) =>
+  restore(t, chats.map(({ pane }) => pane), { ...options, world: { worktrees: chats.map(({ worktree }) => worktree), ...options.world } })
+
+for (const [where, names] of Object.entries({
+  'its workspace name': { displayName: 'hold: credits' },
+  'its workspace name in capitals': { displayName: 'HOLD credits' },
+  'its tab title': { title: 'hold-credits' },
+  'the title it slept with': { terminalTitle: '✳ hold credits' }
+})) {
+  test(`a chat on hold by ${where} stays asleep while the rest wake`, t => {
+    const { status, stdout, opened, told } = restoreNamed(t, [named('held', names), named('free', { displayName: 'free' })])
+    assert.equal(status, 0)
+    assert.deepEqual(opened, ['term_free', HOME_TAB])
+    assert.deepEqual(told, ['term_free_awake'])
+    assert.match(stdout, /^on hold {4}claude mid-turn {2}held/m)
+    assert.match(stdout, /^1 of 1 restored$/m)
+  })
+}
+
+for (const displayName of ['on-hold-music', 'holdings', 'threshold: 3', undefined]) {
+  test(`a workspace named ${displayName} is not on hold`, t => {
+    assert.deepEqual(restoreNamed(t, [named('free', { displayName })]).opened, ['term_free', HOME_TAB])
+  })
+}
+
+test('when every sleeping chat is on hold no tab is touched', t => {
+  const { status, stdout, opened } = restoreNamed(t, [named('held', { displayName: 'hold: credits' })])
+  assert.equal(status, 0)
+  assert.deepEqual(opened, [])
+  assert.match(stdout, /every sleeping chat is on hold/)
+})
+
+test('--dry-run says which chats are on hold', t => {
+  const chats = [named('held', { displayName: 'hold: credits' }), named('free')]
+  const { stdout, opened } = restoreNamed(t, chats, { args: ['--dry-run'] })
+  assert.deepEqual(opened, [])
+  assert.match(stdout, /^on hold {4}claude mid-turn {2}held/m)
+  assert.match(stdout, /^claude mid-turn {2}free/m)
+})
+
+for (const [what, world] of Object.entries({ truncated: { worktreesTruncated: true }, refused: { refuse: ['list:worktree'] } })) {
+  test(`a ${what} workspace list restores nothing, since a chat on hold could be in it`, t => {
+    const { status, opened } = restoreNamed(t, [named('free')], { world })
+    assert.equal(status, 1)
+    assert.deepEqual(opened, [])
+  })
+}
 
 test('a closed tab, an awake tab and a session running elsewhere are left alone', t => {
   const closed = { ...asleep('closed'), closed: true }
