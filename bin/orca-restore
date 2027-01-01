@@ -162,7 +162,7 @@ const findAsleep = ({ sessions, terminals, commands }) => {
 }
 
 const isOnHold = ({ session, terminal }, workspaceNames) =>
-  [workspaceNames.get(terminal.worktreeId), session.terminalTitle, terminal.title].some(name => ON_HOLD.test(name ?? ''))
+  [workspaceNames.get(terminal.worktreeId), session.terminalTitle, terminal.title].some(name => ON_HOLD.test(name))
 
 const wasCutOff = ({ session }) => session.state === 'working'
 
