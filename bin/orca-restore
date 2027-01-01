@@ -30,6 +30,7 @@ const RESUME_MENU = /Resume from summary[\s\S]*enter to confirm/i
 const DIALOG_SCREEN = /enter to confirm/i
 const BUSY_SCREEN = /esc to interrupt/i
 const SCREEN_RULE = /.*─{10,}.*/
+const ON_HOLD = /^[^\p{L}\p{N}_]*hold(?![\p{L}\p{N}_])/iu
 const CONTINUE_PROMPT =
   'Orca restarted and cut you off mid-turn. Check what was still running or left half done, then continue where you left off.'
 
@@ -38,7 +39,8 @@ const USAGE = `Usage: orca-restore [options]
 Wakes every agent tab Orca left asleep after it or its terminal host restarted,
 by opening each one in turn, answers Claude's resume menu with "Resume from
 summary", tells the ones cut off mid-turn to carry on, then returns to the tab
-you ran it from. Chats on an SSH host are left alone.
+you ran it from. Chats on an SSH host are left alone, and so are the ones on
+hold: their workspace or tab name starts with "hold".
 
   --no-continue        only wake, send no prompt
   --timeout <seconds>  how long to wait for each agent (default: ${DEFAULT_TIMEOUT_SECONDS})
@@ -79,6 +81,12 @@ const listTerminals = () => {
   const { terminals, truncated } = orca(['terminal', 'list', '--limit', '10000'])
   if (truncated) throw new Error('Orca truncated the terminal list')
   return terminals
+}
+
+const listWorkspaceNames = () => {
+  const { worktrees, truncated } = orca(['worktree', 'list', '--limit', '10000'])
+  if (truncated) throw new Error('Orca truncated the workspace list')
+  return new Map(worktrees.map(({ id, displayName }) => [id, displayName]))
 }
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -152,6 +160,9 @@ const findAsleep = ({ sessions, terminals, commands }) => {
   return [...new Map(asleep.map(candidate => [candidate.sessionId, candidate])).values()]
     .sort((a, b) => Number(a.session.state === 'done') - Number(b.session.state === 'done'))
 }
+
+const isOnHold = ({ session, terminal }, workspaceNames) =>
+  [workspaceNames.get(terminal.worktreeId), session.terminalTitle, terminal.title].some(name => ON_HOLD.test(name))
 
 const wasCutOff = ({ session }) => session.state === 'working'
 
@@ -270,8 +281,12 @@ const main = async () => {
 }
 
 const restore = async (options, timeoutMs) => {
-  const asleep = findAsleep({ sessions: readSleepingSessions(), terminals: listTerminals(), commands: runningCommands() })
-  if (asleep.length === 0) return console.log('Nothing to restore: no agent tab is asleep.')
+  const sleeping = findAsleep({ sessions: readSleepingSessions(), terminals: listTerminals(), commands: runningCommands() })
+  if (sleeping.length === 0) return console.log('Nothing to restore: no agent tab is asleep.')
+  const workspaceNames = listWorkspaceNames()
+  const { held = [], asleep = [] } = Object.groupBy(sleeping, candidate => (isOnHold(candidate, workspaceNames) ? 'held' : 'asleep'))
+  held.forEach(candidate => console.log(`on hold    ${describe(candidate)}`))
+  if (asleep.length === 0) return console.log('Nothing to restore: every sleeping chat is on hold.')
   if (options['dry-run']) return asleep.forEach(candidate => console.log(describe(candidate)))
 
   const woken = []

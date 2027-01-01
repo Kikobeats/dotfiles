@@ -97,6 +97,10 @@ default, also with `--no-continue`. A chat that was mid-turn is then told to
 continue. Finished chats and ones waiting on you get no prompt. Chats on an SSH
 host are left alone, and only one `orca-restore` runs at a time.
 
+A chat on hold stays asleep and gets no prompt: its workspace name, or its tab
+title, starts with the word "hold" (`hold: credits`, `hold-dashboard`). The
+output lists each one as `on hold`.
+
 It finds the chats in Orca's `profile-state.db`, read only, because
 `orca agent list` leaves out the ones that slept mid-turn. It needs Node 24 or
 later.
