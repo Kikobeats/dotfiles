@@ -281,7 +281,7 @@ for (const [where, names] of Object.entries({
   })
 }
 
-for (const displayName of ['on-hold-music', 'holdings', 'threshold: 3', undefined]) {
+for (const displayName of ['on-hold-music', 'holdings', 'holdé', 'hold2', 'hold_music', '_hold', '3 hold', '保留 hold', 'threshold: 3', undefined]) {
   test(`a workspace named ${displayName} is not on hold`, t => {
     assert.deepEqual(restoreNamed(t, [named('free', { displayName })]).opened, ['term_free', HOME_TAB])
   })

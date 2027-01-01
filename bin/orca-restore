@@ -30,7 +30,7 @@ const RESUME_MENU = /Resume from summary[\s\S]*enter to confirm/i
 const DIALOG_SCREEN = /enter to confirm/i
 const BUSY_SCREEN = /esc to interrupt/i
 const SCREEN_RULE = /.*─{10,}.*/
-const ON_HOLD = /^\W*hold\b/i
+const ON_HOLD = /^[^\p{L}\p{N}_]*hold(?![\p{L}\p{N}_])/iu
 const CONTINUE_PROMPT =
   'Orca restarted and cut you off mid-turn. Check what was still running or left half done, then continue where you left off.'
 
