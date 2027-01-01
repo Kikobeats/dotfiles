@@ -190,8 +190,7 @@ const readScreen = handle => {
 
 const isIdle = handle => {
   try {
-    orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', String(IDLE_PROBE_MS)])
-    return true
+    return orca(['terminal', 'wait', '--terminal', handle, '--for', 'tui-idle', '--timeout-ms', String(IDLE_PROBE_MS)]).wait.satisfied
   } catch {
     return false
   }
@@ -199,21 +198,21 @@ const isIdle = handle => {
 
 const bottomOf = screen => screen.split(SCREEN_RULE).at(-1)
 
-const settle = ({ paneKey }, timeoutMs) => {
+const settle = async ({ paneKey }, timeoutMs) => {
   const { handle } = terminalOfPane(paneKey)
   const deadline = Date.now() + timeoutMs
   let answeredMenu = false
   do {
     const idle = isIdle(handle)
     const screen = readScreen(handle)
-    if (screen === undefined) continue
-    const bottom = bottomOf(screen)
+    const bottom = bottomOf(screen ?? '')
     if (RESUME_MENU.test(bottom)) {
-      orca(['terminal', 'send', '--terminal', handle, '--enter'])
+      if (!answeredMenu) orca(['terminal', 'send', '--terminal', handle, '--enter'])
       answeredMenu = true
     } else if (DIALOG_SCREEN.test(bottom)) return { handle, dialog: true }
     else if (BUSY_SCREEN.test(bottom)) return { handle, busy: !answeredMenu }
-    else if (idle) return { handle }
+    else if (idle && screen !== undefined) return { handle }
+    await sleep(POLL_MS)
   } while (Date.now() < deadline)
   throw new Error(`its prompt was not ready within ${timeoutMs / 1000}s`)
 }
@@ -231,10 +230,10 @@ const resumeByHand = ({ session, sessionId, terminal }) =>
     ? `cd ${shellQuote(session.providerSession.cwd || terminal.worktreePath)} && claude --resume ${shellQuote(sessionId)}`
     : `${session.agent} session ${sessionId}`
 
-const restoreView = handle => {
-  if (!handle) return
+const restoreView = paneKey => {
+  if (!paneKey) return
   try {
-    show(handle)
+    show(terminalOfPane(paneKey).handle)
   } catch (error) {
     console.error(`orca-restore: could not return to your tab: ${error.message}`)
   }
@@ -244,7 +243,7 @@ const main = async () => {
   const { values: options } = parseArgs({ options: OPTIONS })
   if (options.help) return process.stdout.write(USAGE)
   const timeoutMs = Number(options.timeout) * 1000
-  if (!(timeoutMs > 0)) throw new Error(`--timeout must be a positive number of seconds, got ${options.timeout}`)
+  if (!(Number.isFinite(timeoutMs) && timeoutMs > 0)) throw new Error(`--timeout must be a positive number of seconds, got ${options.timeout}`)
 
   const lock = options['dry-run'] ? undefined : lockOtherRuns()
   try {
@@ -274,7 +273,7 @@ const restore = async (options, timeoutMs) => {
     }
     for (const candidate of woken) {
       try {
-        const screen = settle(candidate, timeoutMs)
+        const screen = await settle(candidate, timeoutMs)
         if (screen.busy || options['no-continue'] || !wasCutOff(candidate)) continue
         sendContinue(candidate, screen)
         console.log(`continued  ${describe(candidate)}`)
@@ -284,7 +283,7 @@ const restore = async (options, timeoutMs) => {
       }
     }
   } finally {
-    restoreView(process.env.ORCA_TERMINAL_HANDLE)
+    restoreView(process.env.ORCA_PANE_KEY)
   }
   console.log(`${woken.length} of ${asleep.length} restored`)
 }

@@ -10,6 +10,7 @@ const { tempDir } = require('../skills/temp-dir.mjs')
 
 const BIN = path.join(__dirname, '..', 'bin', 'orca-restore')
 const HOME_TAB = 'term_home'
+const HOME_TERMINAL = { handle: HOME_TAB, tabId: 'tab_home', leafId: 'leaf', connected: true }
 
 const FAKE = `#!${process.execPath}
 const fs = require('node:fs')
@@ -50,6 +51,7 @@ else {
     save()
   }
   if (command === 'wait' && (target.menu || target.busy || target.stuck)) return refuse('timeout', 0)
+  if (command === 'wait') return reply({ wait: { satisfied: !target.blocked } })
   if (command === 'read') {
     const rule = '─'.repeat(40)
     const composer = [...(target.transcript || []), rule, '❯', rule]
@@ -60,7 +62,7 @@ else {
     return reply({ terminal: { tail: target.bare || screen, source: target.unrendered ? 'screen-unavailable' : 'screen' } })
   }
   if (command === 'send' && target.menu && !args.includes('--text')) {
-    target.menu = false
+    target.menu = Boolean(target.sticky)
     target.busy = Boolean(target.summarizes)
     save()
   }
@@ -147,9 +149,8 @@ const restore = (t, panes, { args = [], processes = [], asParts = true, empty = 
   }
   const worldFile = path.join(dir, 'world.json')
   const calls = path.join(dir, 'calls')
-  const terminals = [...panes, asleep('stale')]
-    .filter(pane => !pane.closed)
-    .map(pane => pane.terminal)
+  const tabs = [...panes, asleep('stale')].filter(pane => !pane.closed).map(pane => pane.terminal)
+  const terminals = [...tabs, HOME_TERMINAL]
   fs.writeFileSync(worldFile, JSON.stringify({ terminals, processes, ...world }))
   fs.writeFileSync(calls, '')
   const result = spawnSync(process.execPath, [BIN, ...args], {
@@ -157,7 +158,7 @@ const restore = (t, panes, { args = [], processes = [], asParts = true, empty = 
     env: {
       PATH: `${dir}:${process.env.PATH}`,
       ORCA_USER_DATA_PATH: dir,
-      ORCA_TERMINAL_HANDLE: HOME_TAB,
+      ORCA_PANE_KEY: paneOf({ terminal: HOME_TERMINAL }),
       WORLD: worldFile,
       CALLS: calls,
       ...env
@@ -296,7 +297,7 @@ test('a chat that cannot be told to continue fails the run and the next one is s
 })
 
 test('outside an Orca tab nothing is switched back to', t => {
-  const { status, opened } = restore(t, [asleep('one')], { env: { ORCA_TERMINAL_HANDLE: '' } })
+  const { status, opened } = restore(t, [asleep('one')], { env: { ORCA_PANE_KEY: '' } })
   assert.equal(status, 0)
   assert.deepEqual(opened, ['term_one'])
 })
@@ -308,7 +309,7 @@ test('a truncated terminal list restores nothing', t => {
   assert.deepEqual(opened, [])
 })
 
-for (const timeout of ['0', 'soon']) {
+for (const timeout of ['0', 'soon', 'Infinity']) {
   test(`--timeout ${timeout} is refused before any tab opens`, t => {
     const { status, stderr, opened } = restore(t, [asleep('one')], { args: ['--timeout', timeout] })
     assert.equal(status, 1)
@@ -553,4 +554,27 @@ test('scrollback returned in place of a screen is not acted on', t => {
   assert.equal(status, 1)
   assert.deepEqual([told, answered], [[], []])
   assert.match(stderr, /its prompt was not ready/)
+})
+
+test('nothing is typed into a pane Orca reports as blocked', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { blocked: true })
+  const { status, stderr, told } = restore(t, [pane], { args: ['--timeout', '1'] })
+  assert.equal(status, 1)
+  assert.deepEqual(told, [])
+  assert.match(stderr, /its prompt was not ready/)
+})
+
+test('a resume menu that stays on screen gets one Enter', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { menu: true, sticky: true })
+  const { status, told, answered } = restore(t, [pane], { args: ['--timeout', '1'] })
+  assert.equal(status, 1)
+  assert.deepEqual(answered, ['term_one_awake'])
+  assert.deepEqual(told, [])
+})
+
+test('an unrendered screen is read again after a pause', t => {
+  const pane = withTerminal(asleep('one'), { unrendered: true })
+  const { made } = restore(t, [pane], { args: ['--timeout', '1'] })
+  const reads = made.filter(call => call[1] === 'read').length
+  assert.ok(reads >= 1 && reads <= 5, `${reads} reads`)
 })
