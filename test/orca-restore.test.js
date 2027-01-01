@@ -333,6 +333,8 @@ const RESUMED_BY = {
   antigravity: 'agy --conversation=sid-one',
   opencode: 'opencode --session sid-one',
   kiro: 'kiro-cli --resume-id sid-one',
+  'claude, short flag': 'claude -r sid-one',
+  'claude, started with its id': 'claude --session-id sid-one',
   pi: 'pi --session /t/one.jsonl',
   omp: "omp --resume '/t/one.jsonl'"
 }

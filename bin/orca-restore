@@ -21,7 +21,7 @@ const SESSION_DOCUMENT = `SELECT document.payload, parts.legacy_revision IS docu
 const SESSION_PARTS = "SELECT part_key, payload FROM profile_state_document_parts WHERE domain = 'workspaceSession'"
 const LOCK_FILE = 'orca-restore.lock'
 const SQLITE_BUSY = 5
-const RESUME_ARGUMENT = `(?:--resume(?:-id)?|--conversation|--session|\\bresume)[ =]['"]?`
+const RESUME_ARGUMENT = `(?:--resume(?:-id)?|--conversation|--session(?:-id)?|\\bresume|\\s-r)[ =]['"]?`
 const TITLE_MAX_CHARS = 60
 const SUBMIT_WAIT_SECONDS = 15
 const IDLE_PROBE_MS = 2000
@@ -37,7 +37,7 @@ const USAGE = `Usage: orca-restore [options]
 Wakes every agent tab Orca left asleep after it or its terminal host restarted,
 by opening each one in turn, answers Claude's resume menu with "Resume from
 summary", tells the ones cut off mid-turn to carry on, then returns to the tab
-you ran it from.
+you ran it from. Chats on an SSH host are left alone.
 
   --no-continue        only wake, send no prompt
   --timeout <seconds>  how long to wait for each agent (default: ${DEFAULT_TIMEOUT_SECONDS})
