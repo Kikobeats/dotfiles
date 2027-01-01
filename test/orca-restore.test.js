@@ -297,8 +297,9 @@ test('a chat that cannot be told to continue fails the run and the next one is s
 })
 
 test('outside an Orca tab nothing is switched back to', t => {
-  const { status, opened } = restore(t, [asleep('one')], { env: { ORCA_PANE_KEY: '' } })
+  const { status, stderr, opened } = restore(t, [asleep('one')], { env: { ORCA_PANE_KEY: '' } })
   assert.equal(status, 0)
+  assert.equal(stderr, '')
   assert.deepEqual(opened, ['term_one'])
 })
 
@@ -573,8 +574,9 @@ test('a resume menu that stays on screen gets one Enter', t => {
 })
 
 test('an unrendered screen is read again after a pause', t => {
-  const pane = withTerminal(asleep('one'), { unrendered: true })
-  const { made } = restore(t, [pane], { args: ['--timeout', '1'] })
+  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: true })
+  const { made, told } = restore(t, [pane], { args: ['--timeout', '1'] })
+  assert.deepEqual(told, [])
   const reads = made.filter(call => call[1] === 'read').length
   assert.ok(reads >= 1 && reads <= 5, `${reads} reads`)
 })
