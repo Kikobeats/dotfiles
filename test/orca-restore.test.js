@@ -57,7 +57,7 @@ else {
     const footer = target.busy ? '  bypass permissions on · ' + (target.busy === true ? 'esc to interrupt' : target.busy) : '  bypass permissions on'
     const dialog = [rule, 'Do you trust this folder?', 'Enter to confirm · Esc to cancel']
     const screen = target.menu ? menu : target.dialog ? dialog : [...composer, footer, ...(target.below || [])]
-    return reply({ terminal: { tail: target.bare || screen } })
+    return reply({ terminal: { tail: target.bare || screen, source: target.unrendered ? 'screen-unavailable' : 'screen' } })
   }
   if (command === 'send' && target.menu && !args.includes('--text')) {
     target.menu = false
@@ -545,4 +545,12 @@ test('Orca is looked for in Application Support unless told otherwise', t => {
   const { status, stderr } = restore(t, [], { args: ['-n'], env: { ORCA_USER_DATA_PATH: '', HOME: '/nowhere' } })
   assert.equal(status, 1)
   assert.match(stderr, /'\/nowhere\/Library\/Application Support\/orca\/orca-profile-index\.json'/)
+})
+
+test('scrollback returned in place of a screen is not acted on', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: true, menu: true })
+  const { status, stderr, told, answered } = restore(t, [pane], { args: ['--timeout', '1'] })
+  assert.equal(status, 1)
+  assert.deepEqual([told, answered], [[], []])
+  assert.match(stderr, /its prompt was not ready/)
 })

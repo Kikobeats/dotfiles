@@ -183,7 +183,10 @@ const terminalOfPane = paneKey => {
   return terminal
 }
 
-const readScreen = handle => orca(['terminal', 'read', '--terminal', handle, '--screen']).terminal.tail.join('\n')
+const readScreen = handle => {
+  const { tail, source } = orca(['terminal', 'read', '--terminal', handle, '--screen']).terminal
+  return source === 'screen-unavailable' ? undefined : tail.join('\n')
+}
 
 const isIdle = handle => {
   try {
@@ -202,7 +205,9 @@ const settle = ({ paneKey }, timeoutMs) => {
   let answeredMenu = false
   do {
     const idle = isIdle(handle)
-    const bottom = bottomOf(readScreen(handle))
+    const screen = readScreen(handle)
+    if (screen === undefined) continue
+    const bottom = bottomOf(screen)
     if (RESUME_MENU.test(bottom)) {
       orca(['terminal', 'send', '--terminal', handle, '--enter'])
       answeredMenu = true
