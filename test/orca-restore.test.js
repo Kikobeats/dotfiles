@@ -50,9 +50,10 @@ else {
     const rule = '─'.repeat(40)
     const composer = [...(target.transcript || []), rule, '❯', rule]
     const menu = [rule, '❯ 1. Resume from summary (instant, recommended)', 'Enter to confirm · Esc to cancel']
-    const footer = target.busy ? '  bypass permissions on · esc to interrupt' : '  bypass permissions on'
+    const footer = target.busy ? '  bypass permissions on · ' + (target.busy === true ? 'esc to interrupt' : target.busy) : '  bypass permissions on'
     const dialog = [rule, 'Do you trust this folder?', 'Enter to confirm · Esc to cancel']
-    return reply({ terminal: { tail: target.menu ? menu : target.dialog ? dialog : [...composer, footer] } })
+    const screen = target.menu ? menu : target.dialog ? dialog : [...composer, footer, ...(target.below || [])]
+    return reply({ terminal: { tail: target.bare || screen } })
   }
   if (command === 'send' && target.menu && !args.includes('--text')) {
     target.menu = false
@@ -107,6 +108,10 @@ const writeDatabase = (file, panes, { asParts, empty, noSection }) => {
   database.exec('CREATE TABLE profile_state_document_parts (domain TEXT, part_key TEXT, payload TEXT)')
   database.exec('CREATE TABLE profile_state_document_parts_meta (domain TEXT PRIMARY KEY, legacy_revision INTEGER)')
   if (empty) return database.close()
+  database.prepare('INSERT INTO profile_state_documents VALUES (?, ?, ?)').run('settings', '{}', 1)
+  database.prepare('INSERT INTO profile_state_document_parts_meta VALUES (?, ?)').run('settings', 1)
+  const elsewhere = JSON.stringify([SECTION, paneOf(asleep('stale'))])
+  database.prepare('INSERT INTO profile_state_document_parts VALUES (?, ?, ?)').run('settings', elsewhere, JSON.stringify(asleep('stale').session))
   const sessions = Object.fromEntries(panes.map(pane => [paneOf(pane), pane.session]))
   const stale = { [paneOf(asleep('stale'))]: asleep('stale').session }
   database
@@ -465,4 +470,30 @@ test('the listed title falls back to the tab title, is cut short, and may be mis
   const bare = asleep('bare', { terminalTitle: undefined, updatedAt: 3 })
   const { stdout } = restore(t, [fromTab, long, bare], { args: ['-n'] })
   assert.equal(stdout, `claude done  tab  from the tab\nclaude done  long  ${'x'.repeat(60)}\nclaude done  bare\n`)
+})
+
+test('a flag or a word that only ends like a resume flag does not count as running', t => {
+  const processes = ['tool --color-r sid-one', 'tool noresume sid-one']
+  const { opened } = restore(t, [asleep('one')], { processes })
+  assert.deepEqual(opened, ['term_one', HOME_TAB])
+})
+
+const BUSY_SCREENS = {
+  'with a tree drawn under the footer': { busy: true, below: ['  └── agent'] },
+  'that capitalizes the key': { busy: 'Esc to interrupt' }
+}
+
+for (const [screen, flags] of Object.entries(BUSY_SCREENS)) {
+  test(`a busy screen ${screen} is left alone`, t => {
+    const { status, told } = restore(t, [withTerminal(asleep('one', { state: 'working' }), flags)])
+    assert.equal(status, 0)
+    assert.deepEqual(told, [])
+  })
+}
+
+test('the menu label without its confirm line is not answered', t => {
+  const bare = ['Resume from summary', '❯']
+  const { told, answered } = restore(t, [withTerminal(asleep('one', { state: 'working' }), { bare })])
+  assert.deepEqual(answered, [])
+  assert.deepEqual(told, ['term_one_awake'])
 })
