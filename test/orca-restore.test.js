@@ -287,6 +287,13 @@ for (const displayName of ['on-hold-music', 'holdings', 'threshold: 3', undefine
   })
 }
 
+test('with nothing asleep it says so, not that chats are on hold', t => {
+  const { status, stdout, opened } = restore(t, [])
+  assert.equal(status, 0)
+  assert.deepEqual(opened, [])
+  assert.match(stdout, /no agent tab is asleep/)
+})
+
 test('when every sleeping chat is on hold no tab is touched', t => {
   const { status, stdout, opened } = restoreNamed(t, [named('held', { displayName: 'hold: credits' })])
   assert.equal(status, 0)
