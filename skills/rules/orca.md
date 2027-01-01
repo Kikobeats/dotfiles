@@ -1,9 +1,7 @@
-# Orca
+# Orca sessions you orchestrate
 
-## Sessions you start to orchestrate
-
-Prefix with `orch:`, in both places the sidebar shows it, every agent session you
-start through `orca` to hand off or coordinate work
+Prefix with `orch:` every agent session you start through `orca` to hand off or
+coordinate work
 (`orca worktree create --agent …`, `orca agent launch …`).
 
 - MUST: Keep the sidebar one level deep: every workspace you create is a direct
@@ -16,8 +14,8 @@ start through `orca` to hand off or coordinate work
   ```
 - NEVER: Run `orca-issue`, which passes `--no-parent`, or pass that flag unless
   Kiko asks for a top-level workspace. This wins over other skills and guides.
-- MUST: Launch with `--surface terminal --json`. A chat's handle
-  cannot be renamed, and Kiko's setting may pick chat.
+- MUST: Launch with `--surface terminal --json`. A chat handle
+  cannot be renamed.
 - MUST: Rename the tab right after the launch returns:
   `orca terminal rename --terminal <handle> --title "orch: <short task name>" --json`
   with its `result.outcome.handle`.
@@ -30,6 +28,7 @@ start through `orca` to hand off or coordinate work
 - NEVER: Use `rev:` (`/review-*` tabs) or remove a workspace running one.
 - MUST: Keep the name short and about the task (`orch: Remote MCP route`).
 - MUST: Message an orchestrated session with `orca orchestration send`, never
-  by typing into its terminal.
+  by typing into its terminal. Pass `--type question` for an answer, `handoff`
+  to act now: `status` wakes no one.
 - MUST: End each `orch:`/`checkout:` row with ` · <state>` (what it waits for), kept current. A row only your
   sub-agents use is `checkout: <name> · <state>`; when a session starts there, make it `orch:` and close the idle shell tab.

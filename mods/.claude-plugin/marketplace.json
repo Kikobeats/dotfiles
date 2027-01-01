@@ -9,6 +9,10 @@
       "source": "./open-pr"
     },
     {
+      "name": "orca-mail",
+      "source": "./orca-mail"
+    },
+    {
       "name": "orca-tabs",
       "source": "./orca-tabs"
     },

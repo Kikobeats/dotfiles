@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join } from 'node:path'
-import { installModsWith, marketplaceDir, MARKETPLACE, MODS } from './mods.mjs'
+import { installMods, installModsWith, marketplaceDir, MARKETPLACE, MODS } from './mods.mjs'
 import { reasonOf } from './plugin-cli.mjs'
 import { RETIRED, SKILLS } from './linked-skills.mjs'
 import { tempDir } from './temp-dir.mjs'
@@ -25,10 +25,11 @@ const readJson = path => JSON.parse(readFileSync(path, 'utf8'))
 
 test('the marketplace is added from this checkout every time, so it never keeps a stale path', async () => {
   const { calls, run } = recorder()
-  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr, orca-tabs, pending-panel from /repo/mods' })
+  assert.deepEqual(await installModsWith(run, '/repo/mods'), { status: 'installed open-pr, orca-mail, orca-tabs, pending-panel from /repo/mods' })
   assert.deepEqual(calls, [
     'claude plugin marketplace add /repo/mods',
     `claude plugin install open-pr@${MARKETPLACE}`,
+    `claude plugin install orca-mail@${MARKETPLACE}`,
     `claude plugin install orca-tabs@${MARKETPLACE}`,
     `claude plugin install pending-panel@${MARKETPLACE}`
   ])
@@ -104,4 +105,29 @@ test('outside git, the folder itself serves its mods', async t => {
   mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
   writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), '{}')
   assert.deepEqual(await marketplaceDir(dir), { ok: true, dir: join(dir, 'mods') })
+})
+
+test('a main checkout behind on mods installs the ones it lists and names the rest', async t => {
+  const dir = realpathSync(tempDir('mods-behind-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
+  const plugins = MODS.filter(mod => mod !== 'orca-mail').map(name => ({ name }))
+  writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), JSON.stringify({ plugins }))
+  const { calls, run } = recorder()
+  const warnings = []
+  await installMods({ setOutput: () => {}, setWarning: warning => warnings.push(warning) }, { run, repoDir: dir })
+  assert.equal(calls.length, 1 + plugins.length)
+  assert.equal(calls.some(call => call.includes('orca-mail')), false)
+  assert.match(warnings.join(), /lacks orca-mail;/)
+})
+
+test('a failed install warns with the reason, not about missing mods', async t => {
+  const dir = realpathSync(tempDir('mods-failed-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  mkdirSync(join(dir, 'mods', '.claude-plugin'), { recursive: true })
+  writeFileSync(join(dir, 'mods', '.claude-plugin', 'marketplace.json'), '{}')
+  const { run } = recorder(() => Object.assign(new Error('spawned'), { stderr: 'Marketplace source is not readable' }))
+  const warnings = []
+  await installMods({ setOutput: () => {}, setWarning: warning => warnings.push(warning) }, { run, repoDir: dir })
+  assert.deepEqual(warnings, ['Marketplace source is not readable'])
 })
