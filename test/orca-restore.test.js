@@ -131,24 +131,23 @@ const writeDatabase = (file, panes, { asParts, empty, noSection }) => {
   database.close()
 }
 
-const withStaleTab = panes => [...panes, asleep('stale')]
-
-const restore = (t, panes, { args = [], processes = [], asParts = true, empty = false, noSection = false, world = {}, env = {} } = {}) => {
+const restore = (t, panes, { args = [], processes = [], asParts = true, empty = false, noSection = false, lock, world = {}, env = {} } = {}) => {
   const dir = tempDir('orca-restore-')
   t.after(() => fs.rmSync(dir, { recursive: true }))
   for (const name of ['orca', 'ps']) fs.writeFileSync(path.join(dir, name), FAKE, { mode: 0o755 })
   fs.writeFileSync(path.join(dir, 'orca-profile-index.json'), JSON.stringify({ activeProfileId: 'mine' }))
   fs.mkdirSync(path.join(dir, 'profiles', 'mine'), { recursive: true })
   writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts, empty, noSection })
-  if (env.BROKEN_LOCK) fs.writeFileSync(path.join(dir, 'orca-restore.lock'), 'not a database '.repeat(100))
-  if (env.LOCKED) {
-    const lock = new DatabaseSync(path.join(dir, 'orca-restore.lock'))
-    lock.exec('BEGIN EXCLUSIVE')
-    t.after(() => lock.close())
+  const lockFile = path.join(dir, 'orca-restore.lock')
+  if (lock === 'broken') fs.writeFileSync(lockFile, 'not a database '.repeat(100))
+  if (lock === 'held') {
+    const holder = new DatabaseSync(lockFile)
+    holder.exec('BEGIN EXCLUSIVE')
+    t.after(() => holder.close())
   }
   const worldFile = path.join(dir, 'world.json')
   const calls = path.join(dir, 'calls')
-  const terminals = withStaleTab(panes)
+  const terminals = [...panes, asleep('stale')]
     .filter(pane => !pane.closed)
     .map(pane => pane.terminal)
   fs.writeFileSync(worldFile, JSON.stringify({ terminals, processes, ...world }))
@@ -397,14 +396,14 @@ test('nothing is typed into a tab whose agent exited after waking', t => {
 })
 
 test('a second run at the same time opens nothing', t => {
-  const { status, stderr, opened } = restore(t, [asleep('one')], { env: { LOCKED: '1' } })
+  const { status, stderr, opened } = restore(t, [asleep('one')], { lock: 'held' })
   assert.equal(status, 1)
   assert.match(stderr, /another orca-restore is running/)
   assert.deepEqual(opened, [])
 })
 
 test('--dry-run works while another run holds the lock', t => {
-  const { status, stdout } = restore(t, [asleep('one')], { args: ['-n'], env: { LOCKED: '1' } })
+  const { status, stdout } = restore(t, [asleep('one')], { args: ['-n'], lock: 'held' })
   assert.equal(status, 0)
   assert.match(stdout, /one title/)
 })
@@ -445,19 +444,20 @@ test('a CLI that cannot be executed is reported', t => {
   assert.match(stderr, /EACCES/)
 })
 
-test('a chat woken along with another tab is not opened twice and is still told to continue', t => {
+test('a chat woken along with another tab is not opened twice', t => {
   const other = asleep('one', { updatedAt: 1 })
   const first = withTerminal(asleep('two', { state: 'working', updatedAt: 2 }), { wakes: ['term_one'] })
   const { status, opened, told } = restore(t, [other, first])
   assert.equal(status, 0)
   assert.deepEqual(opened, ['term_two', HOME_TAB])
   assert.deepEqual(told, ['term_two_awake'])
-  const both = restore(t, [
-    withTerminal(asleep('one', { state: 'working', updatedAt: 1 }), { wakes: ['term_two'] }),
-    asleep('two', { state: 'working', updatedAt: 2 })
-  ])
-  assert.deepEqual(both.opened, ['term_one', HOME_TAB])
-  assert.deepEqual(both.told, ['term_one_awake', 'term_two_awake'])
+})
+
+test('two cut-off chats woken by one switch are both told to continue', t => {
+  const first = withTerminal(asleep('one', { state: 'working', updatedAt: 1 }), { wakes: ['term_two'] })
+  const { opened, told } = restore(t, [first, asleep('two', { state: 'working', updatedAt: 2 })])
+  assert.deepEqual(opened, ['term_one', HOME_TAB])
+  assert.deepEqual(told, ['term_one_awake', 'term_two_awake'])
 })
 
 for (const [how, flags] of Object.entries({ closed: { closes: true }, 'left disconnected': { detached: true } })) {
@@ -519,7 +519,7 @@ for (const stream of ['stdout', 'stderr']) {
 }
 
 test('a lock file that cannot be read is not reported as another run', t => {
-  const { status, stderr, opened } = restore(t, [asleep('one')], { env: { BROKEN_LOCK: '1' } })
+  const { status, stderr, opened } = restore(t, [asleep('one')], { lock: 'broken' })
   assert.equal(status, 1)
   assert.match(stderr, /not a database/)
   assert.deepEqual(opened, [])
