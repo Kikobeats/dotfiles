@@ -35,7 +35,10 @@ const refuse = (message, status = 1) => {
 const command = args[1]
 const handle = args[args.indexOf('--terminal') + 1]
 if ((world.refuse || []).includes(command + ':' + handle)) refuse('refused ' + command)
-else if (command === 'list') reply({ terminals: world.terminals, truncated: Boolean(world.truncated) })
+else if (command === 'list') {
+  const terminals = world.terminals.filter(candidate => !(candidate.closes && candidate.connected))
+  reply({ terminals, truncated: Boolean(world.truncated) })
+}
 else {
   const target = world.terminals.find(candidate => candidate.handle === handle)
   if (command === 'wait' && target.crashes) {
@@ -59,9 +62,12 @@ else {
   if (command === 'switch') {
     const terminal = world.terminals.find(candidate => candidate.handle === handle)
     if (terminal && !terminal.connected) {
-      terminal.connected = true
-      terminal.handle = handle + '_awake'
-      if (terminal.resumes) world.processes.push(terminal.resumes)
+      const alongside = world.terminals.filter(candidate => (terminal.wakes || []).includes(candidate.handle))
+      for (const woken of [terminal, ...alongside]) {
+        woken.connected = !woken.detached
+        woken.handle += '_awake'
+        if (woken.resumes) world.processes.push(woken.resumes)
+      }
       save()
     }
   }
@@ -95,7 +101,7 @@ const paneOf = ({ terminal }) => `${terminal.tabId}:${terminal.leafId}`
 
 const SECTION = 'sleepingAgentSessionsByPaneKey'
 
-const writeDatabase = (file, panes, { asParts, empty }) => {
+const writeDatabase = (file, panes, { asParts, empty, noSection }) => {
   const database = new DatabaseSync(file)
   database.exec('CREATE TABLE profile_state_documents (domain TEXT PRIMARY KEY, payload TEXT, revision INTEGER)')
   database.exec('CREATE TABLE profile_state_document_parts (domain TEXT, part_key TEXT, payload TEXT)')
@@ -105,25 +111,26 @@ const writeDatabase = (file, panes, { asParts, empty }) => {
   const stale = { [paneOf(asleep('stale'))]: asleep('stale').session }
   database
     .prepare('INSERT INTO profile_state_documents VALUES (?, ?, ?)')
-    .run('workspaceSession', JSON.stringify({ [SECTION]: asParts ? stale : sessions }), 7)
+    .run('workspaceSession', JSON.stringify(noSection ? {} : { [SECTION]: asParts ? stale : sessions }), 7)
   database.prepare('INSERT INTO profile_state_document_parts_meta VALUES (?, ?)').run('workspaceSession', asParts ? 7 : 6)
   const insert = database.prepare('INSERT INTO profile_state_document_parts VALUES (?, ?, ?)')
   const parts = Object.entries(asParts ? sessions : stale)
   for (const [paneKey, session] of parts) insert.run('workspaceSession', JSON.stringify([SECTION, paneKey]), JSON.stringify(session))
   if (parts.length === 0) insert.run('workspaceSession', JSON.stringify([SECTION]), '{}')
   insert.run('workspaceSession', JSON.stringify(['activeFileIdByWorktree']), '{}')
+  insert.run('workspaceSession', JSON.stringify(['terminalLayoutsByTabId', 'tab_one']), '{}')
   database.close()
 }
 
 const withStaleTab = panes => [...panes, asleep('stale')]
 
-const restore = (t, panes, { args = [], processes = [], asParts = true, empty = false, world = {}, env = {} } = {}) => {
+const restore = (t, panes, { args = [], processes = [], asParts = true, empty = false, noSection = false, world = {}, env = {} } = {}) => {
   const dir = tempDir('orca-restore-')
   t.after(() => fs.rmSync(dir, { recursive: true }))
   for (const name of ['orca', 'ps']) fs.writeFileSync(path.join(dir, name), FAKE, { mode: 0o755 })
   fs.writeFileSync(path.join(dir, 'orca-profile-index.json'), JSON.stringify({ activeProfileId: 'mine' }))
   fs.mkdirSync(path.join(dir, 'profiles', 'mine'), { recursive: true })
-  writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts, empty })
+  writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts, empty, noSection })
   if (env.LOCKED) {
     const lock = new DatabaseSync(path.join(dir, 'orca-restore.lock'))
     lock.exec('BEGIN EXCLUSIVE')
@@ -406,4 +413,54 @@ test('the command printed for a chat with no recorded cwd uses its worktree and 
 test('another agent that does not come back is named with its session id', t => {
   const { stderr } = restore(t, [asleep('one', { agent: 'codex', resumes: '' })], { args: ['--timeout', '1'] })
   assert.match(stderr, /resume it by hand: codex session sid-one/)
+})
+
+test('a session document with no sleeping section is nothing to restore', t => {
+  const { status, stdout } = restore(t, [], { asParts: false, noSection: true })
+  assert.equal(status, 0)
+  assert.match(stdout, /Nothing to restore/)
+})
+
+test('ORCA_CLI_COMMAND names the CLI to run, and a missing one is named', t => {
+  const { status, stderr } = restore(t, [asleep('one')], { env: { ORCA_CLI_COMMAND: 'no-such-orca' } })
+  assert.equal(status, 1)
+  assert.match(stderr, /no-such-orca is not installed/)
+})
+
+test('a CLI that cannot be executed is reported', t => {
+  const { status, stderr } = restore(t, [asleep('one')], { env: { ORCA_CLI_COMMAND: __filename } })
+  assert.equal(status, 1)
+  assert.match(stderr, /EACCES/)
+})
+
+test('a chat woken along with another tab is not opened twice and is still told to continue', t => {
+  const other = asleep('one', { updatedAt: 1 })
+  const first = withTerminal(asleep('two', { state: 'working', updatedAt: 2 }), { wakes: ['term_one'] })
+  const { status, opened, told } = restore(t, [other, first])
+  assert.equal(status, 0)
+  assert.deepEqual(opened, ['term_two', HOME_TAB])
+  assert.deepEqual(told, ['term_two_awake'])
+  const both = restore(t, [
+    withTerminal(asleep('one', { state: 'working', updatedAt: 1 }), { wakes: ['term_two'] }),
+    asleep('two', { state: 'working', updatedAt: 2 })
+  ])
+  assert.deepEqual(both.opened, ['term_one', HOME_TAB])
+  assert.deepEqual(both.told, ['term_one_awake', 'term_two_awake'])
+})
+
+for (const [how, flags] of Object.entries({ closed: { closes: true }, 'left disconnected': { detached: true } })) {
+  test(`a tab ${how} after its agent started is reported`, t => {
+    const { status, stderr, told } = restore(t, [withTerminal(asleep('one', { state: 'working' }), flags)])
+    assert.equal(status, 1)
+    assert.deepEqual(told, [])
+    assert.match(stderr, /woke, but its tab closed/)
+  })
+}
+
+test('the listed title falls back to the tab title, is cut short, and may be missing', t => {
+  const fromTab = withTerminal(asleep('tab', { terminalTitle: '', updatedAt: 1 }), { title: 'from the tab' })
+  const long = asleep('long', { terminalTitle: 'x'.repeat(80), updatedAt: 2 })
+  const bare = asleep('bare', { terminalTitle: undefined, updatedAt: 3 })
+  const { stdout } = restore(t, [fromTab, long, bare], { args: ['-n'] })
+  assert.equal(stdout, `claude done  tab  from the tab\nclaude done  long  ${'x'.repeat(60)}\nclaude done  bare\n`)
 })

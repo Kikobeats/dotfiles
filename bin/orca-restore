@@ -68,9 +68,9 @@ const parseJson = text => {
 }
 
 const orca = args => {
-  const { status, stdout, stderr } = run(ORCA, [...args, '--json'])
+  const { stdout, stderr } = run(ORCA, [...args, '--json'])
   const reply = parseJson(stdout)
-  if (status === 0 && reply?.ok) return reply.result
+  if (reply?.ok) return reply.result
   throw new Error(`${ORCA} ${args.join(' ')} failed: ${reply?.error?.message || stderr.trim() || stdout.trim()}`)
 }
 
