@@ -53,13 +53,22 @@ else {
   if (command === 'wait' && (target.menu || target.busy || target.stuck)) return refuse('timeout', 0)
   if (command === 'wait') return reply({ wait: { satisfied: !target.blocked } })
   if (command === 'read') {
+    const unrendered = target.unrendered > 0
+    if (unrendered) {
+      target.unrendered -= 1
+      save()
+    }
     const rule = '─'.repeat(40)
     const composer = [...(target.transcript || []), rule, '❯', rule]
     const menu = [rule, '❯ 1. Resume from summary (instant, recommended)', 'Enter to confirm · Esc to cancel']
     const footer = target.busy ? '  bypass permissions on · ' + (target.busy === true ? 'esc to interrupt' : target.busy) : '  bypass permissions on'
     const dialog = [rule, 'Do you trust this folder?', 'Enter to confirm · Esc to cancel']
     const screen = target.menu ? menu : target.dialog ? dialog : [...composer, footer, ...(target.below || [])]
-    return reply({ terminal: { tail: target.bare || screen, source: target.unrendered ? 'screen-unavailable' : 'screen' } })
+    return reply({ terminal: { tail: target.bare || screen, source: unrendered ? 'screen-unavailable' : 'screen' } })
+  }
+  if (command === 'send' && target.refusesInput) {
+    console.log(JSON.stringify({ ok: true, result: { send: { accepted: false, refusedReason: target.refusesInput } } }))
+    process.exit(1)
   }
   if (command === 'send' && target.menu && !args.includes('--text')) {
     target.menu = Boolean(target.sticky)
@@ -78,7 +87,7 @@ else {
       save()
     }
   }
-  reply({})
+  reply(command === 'send' ? { send: { accepted: true } } : {})
 }
 `
 
@@ -550,7 +559,7 @@ test('Orca is looked for in Application Support unless told otherwise', t => {
 })
 
 test('scrollback returned in place of a screen is not acted on', t => {
-  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: true, menu: true })
+  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: 999, menu: true })
   const { status, stderr, told, answered } = restore(t, [pane], { args: ['--timeout', '1'] })
   assert.equal(status, 1)
   assert.deepEqual([told, answered], [[], []])
@@ -573,10 +582,46 @@ test('a resume menu that stays on screen gets one Enter', t => {
   assert.deepEqual(told, [])
 })
 
-test('an unrendered screen is read again after a pause', t => {
-  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: true })
+test('an unrendered screen is read again until it renders', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: 2 })
+  const { status, made, told } = restore(t, [pane])
+  assert.equal(status, 0)
+  assert.deepEqual(told, ['term_one_awake'])
+  assert.equal(made.filter(call => call[1] === 'read').length, 3)
+})
+
+test('a screen that never renders is read at a pace, and nothing is typed', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { unrendered: 999 })
   const { made, told } = restore(t, [pane], { args: ['--timeout', '1'] })
   assert.deepEqual(told, [])
-  const reads = made.filter(call => call[1] === 'read').length
-  assert.ok(reads >= 1 && reads <= 5, `${reads} reads`)
+  assert.ok(made.filter(call => call[1] === 'read').length <= 5)
 })
+
+test('a prompt Orca refuses is not reported as continued', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { refusesInput: 'agent_prompt_blocked' })
+  const { status, stdout, stderr } = restore(t, [pane])
+  assert.equal(status, 1)
+  assert.doesNotMatch(stdout, /continued/)
+  assert.match(stderr, /Orca refused the input: agent_prompt_blocked/)
+})
+
+test('no Enter is sent at a menu left behind by an agent that exited', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { menu: true, crashes: true })
+  const { status, stderr, answered } = restore(t, [pane])
+  assert.equal(status, 1)
+  assert.deepEqual(answered, [])
+  assert.match(stderr, /its agent exited/)
+})
+
+const NOT_THE_CHAT = {
+  'a fork with the flag first': 'claude --fork-session --resume sid-one',
+  'a longer transcript path': 'pi --session /t/one.jsonl.backup'
+}
+
+for (const [what, command] of Object.entries(NOT_THE_CHAT)) {
+  test(`${what} does not count as the chat running`, t => {
+    const pane = asleep('one', { transcriptPath: '/t/one.jsonl', resumes: 'claude --resume sid-one' })
+    const { opened } = restore(t, [pane], { processes: [command] })
+    assert.deepEqual(opened, ['term_one', HOME_TAB])
+  })
+}

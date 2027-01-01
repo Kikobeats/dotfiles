@@ -21,6 +21,7 @@ const SESSION_DOCUMENT = `SELECT document.payload, parts.legacy_revision IS docu
 const SESSION_PARTS = "SELECT part_key, payload FROM profile_state_document_parts WHERE domain = 'workspaceSession'"
 const LOCK_FILE = 'orca-restore.lock'
 const SQLITE_BUSY = 5
+const FORK_FLAG = '--fork-session'
 const RESUME_ARGUMENT = `(?:--resume(?:-id)?|--conversation|--session(?:-id)?|\\bresume|\\s-r)[ =]['"]?`
 const TITLE_MAX_CHARS = 60
 const SUBMIT_WAIT_SECONDS = 15
@@ -131,10 +132,13 @@ const runningCommands = () => {
   return stdout
 }
 
-const isResumed = (commands, { id, transcriptPath }) =>
-  [id, transcriptPath]
-    .filter(Boolean)
-    .some(target => new RegExp(`${RESUME_ARGUMENT}${RegExp.escape(target)}(?![\\w-])(?![^\\n]*--fork-session)`).test(commands))
+const isResumed = (commands, { id, transcriptPath }) => {
+  const originals = commands.split('\n').filter(command => !command.includes(FORK_FLAG))
+  return [id, transcriptPath].filter(Boolean).some(target => {
+    const resumption = new RegExp(`${RESUME_ARGUMENT}${RegExp.escape(target)}(?![^\\s'"])`)
+    return originals.some(command => resumption.test(command))
+  })
+}
 
 const findAsleep = ({ sessions, terminals, commands }) => {
   const panes = new Map(terminals.map(terminal => [`${terminal.tabId}:${terminal.leafId}`, terminal]))
@@ -196,10 +200,19 @@ const isIdle = handle => {
   }
 }
 
+const assertRunning = ({ session }) => {
+  if (!isResumed(runningCommands(), session.providerSession)) throw new Error('its agent exited')
+}
+
+const send = (handle, input) => {
+  const { send: receipt } = orca(['terminal', 'send', '--terminal', handle, ...input])
+  if (!receipt.accepted) throw new Error(`Orca refused the input: ${receipt.refusedReason}`)
+}
+
 const bottomOf = screen => screen.split(SCREEN_RULE).at(-1)
 
-const settle = async ({ paneKey }, timeoutMs) => {
-  const { handle } = terminalOfPane(paneKey)
+const settle = async (candidate, timeoutMs) => {
+  const { handle } = terminalOfPane(candidate.paneKey)
   const deadline = Date.now() + timeoutMs
   let answeredMenu = false
   do {
@@ -207,7 +220,10 @@ const settle = async ({ paneKey }, timeoutMs) => {
     const screen = readScreen(handle)
     const bottom = bottomOf(screen ?? '')
     if (RESUME_MENU.test(bottom)) {
-      if (!answeredMenu) orca(['terminal', 'send', '--terminal', handle, '--enter'])
+      if (!answeredMenu) {
+        assertRunning(candidate)
+        send(handle, ['--enter'])
+      }
       answeredMenu = true
     } else if (DIALOG_SCREEN.test(bottom)) return { handle, dialog: true }
     else if (BUSY_SCREEN.test(bottom)) return { handle, busy: !answeredMenu }
@@ -217,10 +233,10 @@ const settle = async ({ paneKey }, timeoutMs) => {
   throw new Error(`its prompt was not ready within ${timeoutMs / 1000}s`)
 }
 
-const sendContinue = ({ session }, { handle, dialog }) => {
+const sendContinue = (candidate, { handle, dialog }) => {
   if (dialog) throw new Error('it is waiting on a dialog')
-  if (!isResumed(runningCommands(), session.providerSession)) throw new Error('its agent exited')
-  orca(['terminal', 'send', '--terminal', handle, '--text', CONTINUE_PROMPT, '--enter', '--wait-submit', String(SUBMIT_WAIT_SECONDS)])
+  assertRunning(candidate)
+  send(handle, ['--text', CONTINUE_PROMPT, '--enter', '--wait-submit', String(SUBMIT_WAIT_SECONDS)])
 }
 
 const shellQuote = value => `'${value.replaceAll("'", "'\\''")}'`
