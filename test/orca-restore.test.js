@@ -26,6 +26,10 @@ if (name === 'ps') {
   console.log(world.processes.join('\\n'))
   process.exit(0)
 }
+if (world.garbage) {
+  process[world.garbage].write(world.garbage + ' only: Orca crashed\\n')
+  process.exit(1)
+}
 fs.appendFileSync(process.env.CALLS, JSON.stringify(args.filter(arg => arg !== '--json')) + '\\n')
 const reply = result => console.log(JSON.stringify({ ok: true, result }))
 const refuse = (message, status = 1) => {
@@ -136,6 +140,7 @@ const restore = (t, panes, { args = [], processes = [], asParts = true, empty = 
   fs.writeFileSync(path.join(dir, 'orca-profile-index.json'), JSON.stringify({ activeProfileId: 'mine' }))
   fs.mkdirSync(path.join(dir, 'profiles', 'mine'), { recursive: true })
   writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts, empty, noSection })
+  if (env.BROKEN_LOCK) fs.writeFileSync(path.join(dir, 'orca-restore.lock'), 'not a database '.repeat(100))
   if (env.LOCKED) {
     const lock = new DatabaseSync(path.join(dir, 'orca-restore.lock'))
     lock.exec('BEGIN EXCLUSIVE')
@@ -473,7 +478,7 @@ test('the listed title falls back to the tab title, is cut short, and may be mis
 })
 
 test('a flag or a word that only ends like a resume flag does not count as running', t => {
-  const processes = ['tool --color-r sid-one', 'tool noresume sid-one']
+  const processes = ['tool --color-r sid-one', 'tool noresume sid-one', 'tool --resumesid-one']
   const { opened } = restore(t, [asleep('one')], { processes })
   assert.deepEqual(opened, ['term_one', HOME_TAB])
 })
@@ -496,4 +501,33 @@ test('the menu label without its confirm line is not answered', t => {
   const { told, answered } = restore(t, [withTerminal(asleep('one', { state: 'working' }), { bare })])
   assert.deepEqual(answered, [])
   assert.deepEqual(told, ['term_one_awake'])
+})
+
+test('a fork running beside the chat does not hide that the chat is running', t => {
+  const processes = ['claude --resume sid-one', 'claude --resume sid-two --fork-session']
+  const { stdout, opened } = restore(t, [asleep('one')], { processes })
+  assert.match(stdout, /Nothing to restore/)
+  assert.deepEqual(opened, [])
+})
+
+for (const stream of ['stdout', 'stderr']) {
+  test(`a CLI that answers with no JSON on ${stream} is reported with what it said`, t => {
+    const { status, stderr } = restore(t, [asleep('one')], { world: { garbage: stream } })
+    assert.equal(status, 1)
+    assert.match(stderr, new RegExp(`failed: ${stream} only: Orca crashed\\n$`))
+  })
+}
+
+test('a lock file that cannot be read is not reported as another run', t => {
+  const { status, stderr, opened } = restore(t, [asleep('one')], { env: { BROKEN_LOCK: '1' } })
+  assert.equal(status, 1)
+  assert.match(stderr, /not a database/)
+  assert.deepEqual(opened, [])
+})
+
+test('failing to return to your tab is reported and the count still printed', t => {
+  const { status, stdout, stderr } = restore(t, [asleep('one')], { world: { refuse: [`switch:${HOME_TAB}`] } })
+  assert.equal(status, 0)
+  assert.match(stderr, /could not return to your tab/)
+  assert.match(stdout, /1 of 1 restored/)
 })
