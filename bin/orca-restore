@@ -14,11 +14,21 @@ const DEFAULT_TIMEOUT_SECONDS = 30
 const POLL_MS = 250
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 const SLEEPING_PART = 'sleepingAgentSessionsByPaneKey'
+const SESSION_DOCUMENT = `SELECT document.payload, parts.legacy_revision IS document.revision AS split
+  FROM profile_state_documents AS document
+  LEFT JOIN profile_state_document_parts_meta AS parts ON parts.domain = document.domain
+  WHERE document.domain = 'workspaceSession'`
+const SESSION_PARTS = "SELECT part_key, payload FROM profile_state_document_parts WHERE domain = 'workspaceSession'"
+const LOCK_FILE = 'orca-restore.lock'
+const SQLITE_BUSY = 5
+const RESUME_ARGUMENT = `(?:--resume(?:-id)?|--conversation|--session|\\bresume)[ =]['"]?`
 const TITLE_MAX_CHARS = 60
 const SUBMIT_WAIT_SECONDS = 15
 const IDLE_PROBE_MS = 2000
 const RESUME_MENU = /Resume from summary[\s\S]*enter to confirm/i
+const DIALOG_SCREEN = /enter to confirm/i
 const BUSY_SCREEN = /esc to interrupt/i
+const SCREEN_RULE = /.*─{10,}.*/
 const CONTINUE_PROMPT =
   'Orca restarted and cut you off mid-turn. Check what was still running or left half done, then continue where you left off.'
 
@@ -43,16 +53,25 @@ const OPTIONS = {
 }
 
 const run = (command, args) => {
-  const { error, status, stdout, stderr } = spawnSync(command, args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES })
+  const outcome = spawnSync(command, args, { encoding: 'utf8', maxBuffer: MAX_OUTPUT_BYTES })
+  const { error } = outcome
   if (error) throw new Error(error.code === 'ENOENT' ? `${command} is not installed` : error.message)
-  if (status !== 0) throw new Error(`${command} ${args.join(' ')} failed: ${stderr.trim() || stdout.trim()}`)
-  return stdout
+  return outcome
+}
+
+const parseJson = text => {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
 }
 
 const orca = args => {
-  const { ok, result, error } = JSON.parse(run(ORCA, [...args, '--json']))
-  if (!ok) throw new Error(`${ORCA} ${args.join(' ')} failed: ${error?.message}`)
-  return result
+  const { status, stdout, stderr } = run(ORCA, [...args, '--json'])
+  const reply = parseJson(stdout)
+  if (status === 0 && reply?.ok) return reply.result
+  throw new Error(`${ORCA} ${args.join(' ')} failed: ${reply?.error?.message || stderr.trim() || stdout.trim()}`)
 }
 
 const listTerminals = () => {
@@ -63,42 +82,68 @@ const listTerminals = () => {
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'))
 
+const openDatabase = (file, options = {}) => {
+  const { DatabaseSync } = require('node:sqlite')
+  return new DatabaseSync(file, options)
+}
+
+const lockOtherRuns = () => {
+  const lock = openDatabase(path.join(USER_DATA, LOCK_FILE))
+  try {
+    lock.exec('BEGIN EXCLUSIVE')
+  } catch (error) {
+    lock.close()
+    if (error.errcode !== SQLITE_BUSY) throw error
+    throw new Error('another orca-restore is running')
+  }
+  return lock
+}
+
 const databasePath = () => {
   const { activeProfileId } = readJson(path.join(USER_DATA, 'orca-profile-index.json'))
   return path.join(USER_DATA, 'profiles', activeProfileId, 'profile-state.db')
 }
 
+const readSplitSessions = database => {
+  const sessions = {}
+  for (const { part_key: partKey, payload } of database.prepare(SESSION_PARTS).all()) {
+    const [section, paneKey] = JSON.parse(partKey)
+    if (section === SLEEPING_PART && paneKey !== undefined) sessions[paneKey] = JSON.parse(payload)
+  }
+  return sessions
+}
+
 const readSleepingSessions = () => {
-  const { DatabaseSync } = require('node:sqlite')
-  const database = new DatabaseSync(databasePath(), { readOnly: true })
+  const database = openDatabase(databasePath(), { readOnly: true })
   try {
-    const sessions = {}
-    const documents = database.prepare("SELECT payload FROM profile_state_documents WHERE domain = 'workspaceSession'")
-    for (const { payload } of documents.all()) Object.assign(sessions, JSON.parse(payload)[SLEEPING_PART])
-    const parts = database.prepare("SELECT part_key, payload FROM profile_state_document_parts WHERE domain = 'workspaceSession'")
-    for (const { part_key: partKey, payload } of parts.all()) {
-      const [section, paneKey] = JSON.parse(partKey)
-      if (section === SLEEPING_PART) sessions[paneKey] = JSON.parse(payload)
-    }
-    return sessions
+    database.exec('BEGIN')
+    const document = database.prepare(SESSION_DOCUMENT).get()
+    if (!document) return {}
+    return document.split ? readSplitSessions(database) : (JSON.parse(document.payload)[SLEEPING_PART] ?? {})
   } finally {
     database.close()
   }
 }
 
-const runningCommands = () => run('ps', ['-axww', '-o', 'command='])
+const runningCommands = () => {
+  const { status, stdout, stderr } = run('ps', ['-axww', '-o', 'command='])
+  if (status !== 0) throw new Error(`ps failed: ${stderr.trim()}`)
+  return stdout
+}
 
-const isResumed = (commands, sessionId) =>
-  new RegExp(`(?:--resume|--conversation|\\bresume)[ =]['"]?${RegExp.escape(sessionId)}(?![\\w-])`).test(commands)
+const isResumed = (commands, { id, transcriptPath }) =>
+  [id, transcriptPath]
+    .filter(Boolean)
+    .some(target => new RegExp(`${RESUME_ARGUMENT}${RegExp.escape(target)}(?![\\w-])(?![^\\n]*--fork-session)`).test(commands))
 
 const findAsleep = ({ sessions, terminals, commands }) => {
   const panes = new Map(terminals.map(terminal => [`${terminal.tabId}:${terminal.leafId}`, terminal]))
   const candidates = Object.entries(sessions)
     .map(([paneKey, session]) => ({ paneKey, session, sessionId: session.providerSession.id, terminal: panes.get(paneKey) }))
-    .filter(({ terminal }) => terminal)
+    .filter(({ session, terminal }) => terminal && !session.connectionId)
   const awake = new Set(candidates.filter(({ terminal }) => terminal.connected).map(({ sessionId }) => sessionId))
   const asleep = candidates
-    .filter(({ sessionId }) => !awake.has(sessionId) && !isResumed(commands, sessionId))
+    .filter(({ session, sessionId }) => !awake.has(sessionId) && !isResumed(commands, session.providerSession))
     .sort((a, b) => a.session.updatedAt - b.session.updatedAt)
   return [...new Map(asleep.map(candidate => [candidate.sessionId, candidate])).values()]
     .sort((a, b) => Number(a.session.state === 'done') - Number(b.session.state === 'done'))
@@ -109,13 +154,13 @@ const wasCutOff = ({ session }) => session.state === 'working'
 const describe = ({ session, terminal }) => {
   const folder = path.basename(terminal.worktreePath)
   const title = (session.terminalTitle || terminal.title || '').slice(0, TITLE_MAX_CHARS)
-  return `${session.agent} ${session.state === 'working' ? 'mid-turn' : session.state}  ${folder}  ${title}`.trimEnd()
+  return `${session.agent} ${wasCutOff({ session }) ? 'mid-turn' : session.state}  ${folder}  ${title}`.trimEnd()
 }
 
-const waitUntilResumed = async (sessionId, timeoutMs) => {
+const waitUntilResumed = async (providerSession, timeoutMs) => {
   const deadline = Date.now() + timeoutMs
   do {
-    if (isResumed(runningCommands(), sessionId)) return true
+    if (isResumed(runningCommands(), providerSession)) return true
     await sleep(POLL_MS)
   } while (Date.now() < deadline)
   return false
@@ -124,9 +169,10 @@ const waitUntilResumed = async (sessionId, timeoutMs) => {
 const show = handle => orca(['terminal', 'switch', '--terminal', handle])
 
 const wake = async (candidate, timeoutMs) => {
-  if (isResumed(runningCommands(), candidate.sessionId)) return
+  const { providerSession } = candidate.session
+  if (isResumed(runningCommands(), providerSession)) return
   show(candidate.terminal.handle)
-  if (!(await waitUntilResumed(candidate.sessionId, timeoutMs))) {
+  if (!(await waitUntilResumed(providerSession, timeoutMs))) {
     throw new Error(`no process resumed ${candidate.sessionId} within ${timeoutMs / 1000}s`)
   }
 }
@@ -148,24 +194,37 @@ const isIdle = handle => {
   }
 }
 
+const bottomOf = screen => screen.split(SCREEN_RULE).at(-1)
+
 const settle = ({ paneKey }, timeoutMs) => {
   const { handle } = terminalOfPane(paneKey)
   const deadline = Date.now() + timeoutMs
+  let answeredMenu = false
   do {
     const idle = isIdle(handle)
-    const screen = readScreen(handle)
-    if (RESUME_MENU.test(screen)) orca(['terminal', 'send', '--terminal', handle, '--enter'])
-    else if (BUSY_SCREEN.test(screen)) return { handle, busy: true }
-    else if (idle) return { handle, busy: false }
+    const bottom = bottomOf(readScreen(handle))
+    if (RESUME_MENU.test(bottom)) {
+      orca(['terminal', 'send', '--terminal', handle, '--enter'])
+      answeredMenu = true
+    } else if (DIALOG_SCREEN.test(bottom)) return { handle, dialog: true }
+    else if (BUSY_SCREEN.test(bottom)) return { handle, busy: !answeredMenu }
+    else if (idle) return { handle }
   } while (Date.now() < deadline)
   throw new Error(`its prompt was not ready within ${timeoutMs / 1000}s`)
 }
 
-const sendContinue = handle =>
+const sendContinue = ({ session }, { handle, dialog }) => {
+  if (dialog) throw new Error('it is waiting on a dialog')
+  if (!isResumed(runningCommands(), session.providerSession)) throw new Error('its agent exited')
   orca(['terminal', 'send', '--terminal', handle, '--text', CONTINUE_PROMPT, '--enter', '--wait-submit', String(SUBMIT_WAIT_SECONDS)])
+}
 
-const resumeByHand = ({ session, sessionId }) =>
-  session.agent === 'claude' ? `cd '${session.providerSession.cwd}' && claude --resume ${sessionId}` : sessionId
+const shellQuote = value => `'${value.replaceAll("'", "'\\''")}'`
+
+const resumeByHand = ({ session, sessionId, terminal }) =>
+  session.agent === 'claude'
+    ? `cd ${shellQuote(session.providerSession.cwd || terminal.worktreePath)} && claude --resume ${shellQuote(sessionId)}`
+    : `${session.agent} session ${sessionId}`
 
 const restoreView = handle => {
   if (!handle) return
@@ -182,6 +241,15 @@ const main = async () => {
   const timeoutMs = Number(options.timeout) * 1000
   if (!(timeoutMs > 0)) throw new Error(`--timeout must be a positive number of seconds, got ${options.timeout}`)
 
+  const lock = options['dry-run'] ? undefined : lockOtherRuns()
+  try {
+    await restore(options, timeoutMs)
+  } finally {
+    lock?.close()
+  }
+}
+
+const restore = async (options, timeoutMs) => {
   const asleep = findAsleep({ sessions: readSleepingSessions(), terminals: listTerminals(), commands: runningCommands() })
   if (asleep.length === 0) return console.log('Nothing to restore: no agent tab is asleep.')
   if (options['dry-run']) return asleep.forEach(candidate => console.log(describe(candidate)))
@@ -201,9 +269,9 @@ const main = async () => {
     }
     for (const candidate of woken) {
       try {
-        const { handle, busy } = settle(candidate, timeoutMs)
-        if (busy || options['no-continue'] || !wasCutOff(candidate)) continue
-        sendContinue(handle)
+        const screen = settle(candidate, timeoutMs)
+        if (screen.busy || options['no-continue'] || !wasCutOff(candidate)) continue
+        sendContinue(candidate, screen)
         console.log(`continued  ${describe(candidate)}`)
       } catch (error) {
         console.error(`orca-restore: ${describe(candidate)}: woke, but ${error.message}`)

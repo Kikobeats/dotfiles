@@ -19,25 +19,41 @@ const args = process.argv.slice(2)
 const world = JSON.parse(fs.readFileSync(process.env.WORLD, 'utf8'))
 const save = () => fs.writeFileSync(process.env.WORLD, JSON.stringify(world))
 if (name === 'ps') {
+  if (world.psFails) {
+    console.error('ps: denied')
+    process.exit(1)
+  }
   console.log(world.processes.join('\\n'))
   process.exit(0)
 }
 fs.appendFileSync(process.env.CALLS, JSON.stringify(args.filter(arg => arg !== '--json')) + '\\n')
 const reply = result => console.log(JSON.stringify({ ok: true, result }))
-const refuse = message => console.log(JSON.stringify({ ok: false, error: { message } }))
+const refuse = (message, status = 1) => {
+  console.log(JSON.stringify({ ok: false, error: { message } }))
+  process.exitCode = status
+}
 const command = args[1]
 const handle = args[args.indexOf('--terminal') + 1]
 if ((world.refuse || []).includes(command + ':' + handle)) refuse('refused ' + command)
 else if (command === 'list') reply({ terminals: world.terminals, truncated: Boolean(world.truncated) })
 else {
   const target = world.terminals.find(candidate => candidate.handle === handle)
-  if (command === 'wait' && (target.menu || target.busy || target.stuck)) return refuse('timeout')
+  if (command === 'wait' && target.crashes) {
+    world.processes = []
+    save()
+  }
+  if (command === 'wait' && (target.menu || target.busy || target.stuck)) return refuse('timeout', 0)
   if (command === 'read') {
-    const menu = ['❯ 1. Resume from summary (instant, recommended)', 'enter to confirm · esc to cancel']
-    return reply({ terminal: { tail: target.menu ? menu : target.busy ? ['esc to interrupt'] : ['❯'] } })
+    const rule = '─'.repeat(40)
+    const composer = [...(target.transcript || []), rule, '❯', rule]
+    const menu = [rule, '❯ 1. Resume from summary (instant, recommended)', 'Enter to confirm · Esc to cancel']
+    const footer = target.busy ? '  bypass permissions on · esc to interrupt' : '  bypass permissions on'
+    const dialog = [rule, 'Do you trust this folder?', 'Enter to confirm · Esc to cancel']
+    return reply({ terminal: { tail: target.menu ? menu : target.dialog ? dialog : [...composer, footer] } })
   }
   if (command === 'send' && target.menu && !args.includes('--text')) {
     target.menu = false
+    target.busy = Boolean(target.summarizes)
     save()
   }
   if (command === 'switch') {
@@ -53,13 +69,16 @@ else {
 }
 `
 
-const asleep = (name, { state = 'done', updatedAt = 1, agent = 'claude', resumes, sessionId = `sid-${name}`, ...rest } = {}) => ({
+const asleep = (
+  name,
+  { state = 'done', updatedAt = 1, agent = 'claude', resumes, sessionId = `sid-${name}`, cwd = `/work/${name}`, transcriptPath, ...rest } = {}
+) => ({
   session: {
     agent,
     state,
     updatedAt,
     terminalTitle: `${name} title`,
-    providerSession: { id: sessionId, cwd: `/work/${name}` },
+    providerSession: { id: sessionId, cwd, transcriptPath },
     ...rest
   },
   terminal: {
@@ -74,34 +93,47 @@ const asleep = (name, { state = 'done', updatedAt = 1, agent = 'claude', resumes
 
 const paneOf = ({ terminal }) => `${terminal.tabId}:${terminal.leafId}`
 
-const writeDatabase = (file, panes, { asParts }) => {
+const SECTION = 'sleepingAgentSessionsByPaneKey'
+
+const writeDatabase = (file, panes, { asParts, empty }) => {
   const database = new DatabaseSync(file)
-  database.exec('CREATE TABLE profile_state_documents (domain TEXT PRIMARY KEY, payload TEXT)')
+  database.exec('CREATE TABLE profile_state_documents (domain TEXT PRIMARY KEY, payload TEXT, revision INTEGER)')
   database.exec('CREATE TABLE profile_state_document_parts (domain TEXT, part_key TEXT, payload TEXT)')
+  database.exec('CREATE TABLE profile_state_document_parts_meta (domain TEXT PRIMARY KEY, legacy_revision INTEGER)')
+  if (empty) return database.close()
   const sessions = Object.fromEntries(panes.map(pane => [paneOf(pane), pane.session]))
+  const stale = { [paneOf(asleep('stale'))]: asleep('stale').session }
   database
-    .prepare('INSERT INTO profile_state_documents VALUES (?, ?)')
-    .run('workspaceSession', JSON.stringify(asParts ? {} : { sleepingAgentSessionsByPaneKey: sessions }))
-  if (asParts) {
-    const insert = database.prepare('INSERT INTO profile_state_document_parts VALUES (?, ?, ?)')
-    for (const [paneKey, session] of Object.entries(sessions)) {
-      insert.run('workspaceSession', JSON.stringify(['sleepingAgentSessionsByPaneKey', paneKey]), JSON.stringify(session))
-    }
-    insert.run('workspaceSession', JSON.stringify(['activeFileIdByWorktree']), '{}')
-  }
+    .prepare('INSERT INTO profile_state_documents VALUES (?, ?, ?)')
+    .run('workspaceSession', JSON.stringify({ [SECTION]: asParts ? stale : sessions }), 7)
+  database.prepare('INSERT INTO profile_state_document_parts_meta VALUES (?, ?)').run('workspaceSession', asParts ? 7 : 6)
+  const insert = database.prepare('INSERT INTO profile_state_document_parts VALUES (?, ?, ?)')
+  const parts = Object.entries(asParts ? sessions : stale)
+  for (const [paneKey, session] of parts) insert.run('workspaceSession', JSON.stringify([SECTION, paneKey]), JSON.stringify(session))
+  if (parts.length === 0) insert.run('workspaceSession', JSON.stringify([SECTION]), '{}')
+  insert.run('workspaceSession', JSON.stringify(['activeFileIdByWorktree']), '{}')
   database.close()
 }
 
-const restore = (t, panes, { args = [], processes = [], asParts = true, world = {}, env = {} } = {}) => {
+const withStaleTab = panes => [...panes, asleep('stale')]
+
+const restore = (t, panes, { args = [], processes = [], asParts = true, empty = false, world = {}, env = {} } = {}) => {
   const dir = tempDir('orca-restore-')
   t.after(() => fs.rmSync(dir, { recursive: true }))
   for (const name of ['orca', 'ps']) fs.writeFileSync(path.join(dir, name), FAKE, { mode: 0o755 })
   fs.writeFileSync(path.join(dir, 'orca-profile-index.json'), JSON.stringify({ activeProfileId: 'mine' }))
   fs.mkdirSync(path.join(dir, 'profiles', 'mine'), { recursive: true })
-  writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts })
+  writeDatabase(path.join(dir, 'profiles', 'mine', 'profile-state.db'), panes, { asParts, empty })
+  if (env.LOCKED) {
+    const lock = new DatabaseSync(path.join(dir, 'orca-restore.lock'))
+    lock.exec('BEGIN EXCLUSIVE')
+    t.after(() => lock.close())
+  }
   const worldFile = path.join(dir, 'world.json')
   const calls = path.join(dir, 'calls')
-  const terminals = panes.filter(pane => !pane.closed).map(pane => pane.terminal)
+  const terminals = withStaleTab(panes)
+    .filter(pane => !pane.closed)
+    .map(pane => pane.terminal)
   fs.writeFileSync(worldFile, JSON.stringify({ terminals, processes, ...world }))
   fs.writeFileSync(calls, '')
   const result = spawnSync(process.execPath, [BIN, ...args], {
@@ -235,7 +267,7 @@ test('a tab that wakes without its agent is reported with the command that resum
   assert.deepEqual(told, [])
   assert.match(stdout, /FAILED {5}claude mid-turn {2}shell/)
   assert.match(stdout, /1 of 2 restored/)
-  assert.match(stderr, /resume it by hand: cd '\/work\/shell' && claude --resume sid-shell/)
+  assert.match(stderr, /resume it by hand: cd '\/work\/shell' && claude --resume 'sid-shell'/)
 })
 
 test('a chat that cannot be told to continue fails the run and the next one is still told', t => {
@@ -243,7 +275,7 @@ test('a chat that cannot be told to continue fails the run and the next one is s
   const { status, stderr, told, opened } = restore(t, panes, { world: { refuse: ['send:term_one_awake'] } })
   assert.equal(status, 1)
   assert.deepEqual(told, ['term_one_awake', 'term_two_awake'])
-  assert.match(stderr, /one title: woke, but .*refused send/)
+  assert.match(stderr, /one title: woke, but orca terminal send .* failed: refused send\n/)
   assert.equal(opened.at(-1), HOME_TAB)
 })
 
@@ -268,3 +300,110 @@ for (const timeout of ['0', 'soon']) {
     assert.deepEqual(opened, [])
   })
 }
+
+test('no sleeping chat stored as an empty split map is nothing to restore', t => {
+  const { status, stdout, opened } = restore(t, [])
+  assert.equal(status, 0)
+  assert.match(stdout, /Nothing to restore/)
+  assert.deepEqual(opened, [])
+})
+
+test('a profile with no session document is nothing to restore', t => {
+  const { status, stdout } = restore(t, [], { empty: true })
+  assert.equal(status, 0)
+  assert.match(stdout, /Nothing to restore/)
+})
+
+test('a chat on an SSH host is left alone', t => {
+  const { opened } = restore(t, [asleep('far', { connectionId: 'ssh-1' }), asleep('near', { connectionId: null })])
+  assert.deepEqual(opened, ['term_near', HOME_TAB])
+})
+
+const RESUMED_BY = {
+  codebuddy: 'codebuddy --resume sid-one',
+  copilot: 'copilot --resume=sid-one',
+  codex: 'codex resume sid-one',
+  antigravity: 'agy --conversation=sid-one',
+  opencode: 'opencode --session sid-one',
+  kiro: 'kiro-cli --resume-id sid-one',
+  pi: 'pi --session /t/one.jsonl',
+  omp: "omp --resume '/t/one.jsonl'"
+}
+
+for (const [agent, command] of Object.entries(RESUMED_BY)) {
+  test(`a running ${command} is not opened again`, t => {
+    const pane = asleep('one', { agent, transcriptPath: '/t/one.jsonl' })
+    const { stdout, opened } = restore(t, [pane], { processes: [command] })
+    assert.match(stdout, /Nothing to restore/)
+    assert.deepEqual(opened, [])
+  })
+}
+
+test('a fork of a sleeping chat does not count as the chat running', t => {
+  const processes = ['claude --resume sid-one --model opus --fork-session']
+  const { opened } = restore(t, [asleep('one')], { processes })
+  assert.deepEqual(opened, ['term_one', HOME_TAB])
+})
+
+test('screen text the chat only quotes is not read as the menu or as busy', t => {
+  const transcript = ['Resume from summary', 'Enter to confirm · esc to interrupt']
+  const pane = withTerminal(asleep('one', { state: 'working' }), { transcript })
+  const { status, told, answered } = restore(t, [pane])
+  assert.equal(status, 0)
+  assert.deepEqual(answered, [])
+  assert.deepEqual(told, ['term_one_awake'])
+})
+
+test('a cut-off chat still summarizing after the menu is told to continue', t => {
+  const pane = withTerminal(asleep('one', { state: 'working' }), { menu: true, summarizes: true })
+  const { status, told } = restore(t, [pane])
+  assert.equal(status, 0)
+  assert.deepEqual(told, ['term_one_awake'])
+})
+
+for (const state of ['working', 'done']) {
+  test(`nothing is typed into a dialog of a ${state} chat`, t => {
+    const { status, stderr, told, answered } = restore(t, [withTerminal(asleep('one', { state }), { dialog: true })])
+    assert.equal(status, state === 'working' ? 1 : 0)
+    assert.deepEqual([told, answered], [[], []])
+    assert.equal(/waiting on a dialog/.test(stderr), state === 'working')
+  })
+}
+
+test('nothing is typed into a tab whose agent exited after waking', t => {
+  const { status, stderr, told } = restore(t, [withTerminal(asleep('one', { state: 'working' }), { crashes: true })])
+  assert.equal(status, 1)
+  assert.deepEqual(told, [])
+  assert.match(stderr, /woke, but its agent exited/)
+})
+
+test('a second run at the same time opens nothing', t => {
+  const { status, stderr, opened } = restore(t, [asleep('one')], { env: { LOCKED: '1' } })
+  assert.equal(status, 1)
+  assert.match(stderr, /another orca-restore is running/)
+  assert.deepEqual(opened, [])
+})
+
+test('--dry-run works while another run holds the lock', t => {
+  const { status, stdout } = restore(t, [asleep('one')], { args: ['-n'], env: { LOCKED: '1' } })
+  assert.equal(status, 0)
+  assert.match(stdout, /one title/)
+})
+
+test('a failing ps is reported', t => {
+  const { status, stderr, opened } = restore(t, [asleep('one')], { world: { psFails: true } })
+  assert.equal(status, 1)
+  assert.match(stderr, /ps failed: ps: denied/)
+  assert.deepEqual(opened, [])
+})
+
+test('the command printed for a chat with no recorded cwd uses its worktree and survives a quote', t => {
+  const pane = withTerminal(asleep('one', { cwd: '', resumes: '' }), { worktreePath: "/work/it's" })
+  const { stderr } = restore(t, [pane], { args: ['--timeout', '1'] })
+  assert.match(stderr, /cd '\/work\/it'\\''s' && claude --resume 'sid-one'/)
+})
+
+test('another agent that does not come back is named with its session id', t => {
+  const { stderr } = restore(t, [asleep('one', { agent: 'codex', resumes: '' })], { args: ['--timeout', '1'] })
+  assert.match(stderr, /resume it by hand: codex session sid-one/)
+})

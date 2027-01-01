@@ -94,12 +94,13 @@ orca-restore --no-continue # wake only
 
 A chat that stops at Claude's resume menu gets "Resume from summary", the
 default, also with `--no-continue`. A chat that was mid-turn is then told to
-continue. Finished chats and ones waiting on you get no prompt.
+continue. Finished chats and ones waiting on you get no prompt. Chats on an SSH
+host are left alone, and only one `orca-restore` runs at a time.
 
 It finds the chats in Orca's `profile-state.db`, read only, because
 `orca agent list` leaves out the ones that slept mid-turn. It needs Node 24 or
 later. It exits 1 when a chat did not come back and prints the command that
-resumes it. Run that then: a second `orca-restore` does not see a tab that woke
+resumes a Claude chat, or the session id of another agent. Run that then: a second `orca-restore` does not see a tab that woke
 as a bare shell. Run `node --test test/orca-restore.test.js` to verify.
 
 ## Orphaned process cleanup
