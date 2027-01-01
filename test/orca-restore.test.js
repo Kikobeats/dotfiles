@@ -531,3 +531,18 @@ test('failing to return to your tab is reported and the count still printed', t 
   assert.match(stderr, /could not return to your tab/)
   assert.match(stdout, /1 of 1 restored/)
 })
+
+for (const flag of ['--help', '-h']) {
+  test(`${flag} prints the usage and opens nothing`, t => {
+    const { status, stdout, made } = restore(t, [asleep('one')], { args: [flag] })
+    assert.equal(status, 0)
+    assert.match(stdout, /^Usage: orca-restore/)
+    assert.deepEqual(made, [])
+  })
+}
+
+test('Orca is looked for in Application Support unless told otherwise', t => {
+  const { status, stderr } = restore(t, [], { args: ['-n'], env: { ORCA_USER_DATA_PATH: '', HOME: '/nowhere' } })
+  assert.equal(status, 1)
+  assert.match(stderr, /'\/nowhere\/Library\/Application Support\/orca\/orca-profile-index\.json'/)
+})
