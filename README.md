@@ -99,11 +99,14 @@ host are left alone, and only one `orca-restore` runs at a time.
 
 It finds the chats in Orca's `profile-state.db`, read only, because
 `orca agent list` leaves out the ones that slept mid-turn. It needs Node 24 or
-later. It exits 1 when a chat did not come back and prints the command that
-resumes a Claude chat, or the session id of another agent. It also exits 1 when
-a chat woke but could not be told to continue. Run that command then: a second `orca-restore` does not see a tab that woke
-as a bare
-shell. Run `node --test test/orca-restore.test.js` to verify.
+later.
+
+It exits 1 when a chat did not come back, or woke but could not be told to
+continue. For one that did not come back it prints the command that resumes a
+Claude chat, or the session id of another agent. Resume it yourself then: a
+second `orca-restore` does not see a tab that woke as a bare shell.
+
+Run `node --test test/orca-restore.test.js` to verify.
 
 ## Orphaned process cleanup
 
