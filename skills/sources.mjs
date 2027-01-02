@@ -17,6 +17,7 @@ export const SKILLS = [
   'https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend',
   'https://github.com/mcollina/skills --skill node',
   `${os.homedir()}/Projects/microlink/marketing/blog-style --skill write-blog-post`,
+  `${os.homedir()}/Projects/microlink/marketing/tweet-style --skill write-tweet`,
   'https://github.com/microlinkhq/skills --skill loop-review --skill autonomous --skill create-local-skill --skill nodejs-performance --skill use-pnpm --skill run-skill --skill difftool --skill seo-link-building --skill weekly-summary --skill teardown',
   'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill --skill ui-ux-pro-max',
   'https://github.com/remotion-dev/skills --skill remotion-best-practices',
