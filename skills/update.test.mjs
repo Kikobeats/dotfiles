@@ -18,7 +18,7 @@ for (const [name, body] of Object.entries(JSON.parse(UPSTREAM)).filter(([name]) 
   const dir = join(HOME, '.agents', 'skills', name)
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, 'scripts'), { recursive: true })
-  writeFileSync(join(dir, 'SKILL.md'), '---\\nname: ' + name + '\\n---\\n')
+  writeFileSync(join(dir, 'SKILL.md'), process.env.UNNAMEABLE === name ? 'no frontmatter' : '---\\nname: ' + name + '\\n---\\n')
   writeFileSync(join(dir, 'scripts', 'run.sh'), body)
   if (process.env.EXECUTABLE === name) chmodSync(join(dir, 'scripts', 'run.sh'), 0o755)
   rmSync(join(HOME, '.claude', 'skills', name), { force: true })
@@ -144,4 +144,17 @@ test('only a taken path of our own skills fails the update', t => {
   const { status, stderr } = update()
   assert.equal(status, 1)
   assert.equal(stderr, `path in use, not linked: ${join(home, '.claude', 'skills', 'microlink-teardown')}\n`)
+})
+
+test('only one of our own skills without a name to rewrite fails the update', t => {
+  const { home, update } = setup(t)
+  writeFileSync(join(home, '.agents', 'skills', 'frontend-design', 'SKILL.md'), 'no frontmatter')
+  assert.equal(update().status, 0)
+  const { status, stderr } = update(upstream(), { UNNAMEABLE: 'difftool' })
+  assert.deepEqual([status, stderr], [1, 'name in SKILL.md not updated: difftool\n'])
+})
+
+test('an installer that could not be run to the end says why', t => {
+  const { stderr } = setup(t, "process.stdout.write('x'.repeat(17 * 1024 * 1024))").update()
+  assert.match(stderr, /^install failed: .*ENOBUFS$/m)
 })

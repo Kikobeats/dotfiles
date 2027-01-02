@@ -519,3 +519,10 @@ test('running again leaves every link that is already right', async t => {
   await groupSkills([OPENSEO, MICROLINK], dirs)
   assert.deepEqual(identities(), before)
 })
+
+test('a link that cannot be written is an error, not a taken name', async t => {
+  const dirs = setup(t, ['seo-coach'])
+  chmodSync(dirs.claudeDir, 0o500)
+  t.after(() => chmodSync(dirs.claudeDir, 0o700))
+  await assert.rejects(groupSkills([OPENSEO], dirs), { code: 'EACCES' })
+})
