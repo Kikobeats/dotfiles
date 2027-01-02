@@ -14,7 +14,9 @@ const { join } = require('node:path')
 const { HOME, UPSTREAM } = process.env
 appendFileSync(join(HOME, 'npx.log'), process.argv.slice(2).join(' ') + '\\n')
 const requested = process.argv.filter((_, index) => process.argv[index - 1] === '--skill')
-for (const [name, body] of Object.entries(JSON.parse(UPSTREAM)).filter(([name]) => requested.includes(name))) {
+const matched = Object.entries(JSON.parse(UPSTREAM)).filter(([name]) => requested.includes(name))
+if (matched.length === 0) process.exit(1)
+for (const [name, body] of matched) {
   const dir = join(HOME, '.agents', 'skills', name)
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, 'scripts'), { recursive: true })
