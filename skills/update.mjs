@@ -2,9 +2,9 @@ import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { groupByPrefix, groupSkills } from './skill-groups.mjs'
+import { groupByPrefix, groupSkills, prefixedName } from './skill-groups.mjs'
 import { lockSkills } from './skills-lock.mjs'
 import { SKILLS, command } from './sources.mjs'
 
@@ -41,7 +41,9 @@ const failureOf = ({ stdout, stderr, error }) => error?.message ?? [stderr, stdo
 
 lockSkills()
 const own = SKILLS.filter(spec => spec.startsWith(OWN_SOURCE))
-const names = [...groupByPrefix(own).values()].flat()
+const groups = [...groupByPrefix(own)]
+const names = groups.flatMap(([, skills]) => skills)
+const linkNames = new Set(groups.flatMap(([prefix, skills]) => skills.flatMap(name => [name, prefixedName(prefix, name)])))
 const before = new Map(names.map(name => [name, fingerprint(name)]))
 
 const writtenBefore = new Map(names.map(name => [name, writtenAt(name)]))
@@ -56,7 +58,7 @@ const changed = names.filter(name => fingerprint(name) !== before.get(name))
 const problems = [
   ...installs.filter(({ status }) => status !== 0).map(install => `install failed: ${failureOf(install)}`),
   ...stale.map(name => `not installed: ${name}`),
-  ...conflicts.map(path => `path in use, not linked: ${path}`),
+  ...conflicts.filter(path => linkNames.has(basename(path))).map(path => `path in use, not linked: ${path}`),
   ...names.filter(name => unnamed.includes(name)).map(name => `name in SKILL.md not updated: ${name}`)
 ]
 if (changed.length > 0) console.log(`Updated: ${changed.join(', ')}`)

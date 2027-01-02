@@ -13,7 +13,8 @@ const { appendFileSync, chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync
 const { join } = require('node:path')
 const { HOME, UPSTREAM } = process.env
 appendFileSync(join(HOME, 'npx.log'), process.argv.slice(2).join(' ') + '\\n')
-for (const [name, body] of Object.entries(JSON.parse(UPSTREAM))) {
+const requested = process.argv.filter((_, index) => process.argv[index - 1] === '--skill')
+for (const [name, body] of Object.entries(JSON.parse(UPSTREAM)).filter(([name]) => requested.includes(name))) {
   const dir = join(HOME, '.agents', 'skills', name)
   rmSync(dir, { recursive: true, force: true })
   mkdirSync(join(dir, 'scripts'), { recursive: true })
@@ -132,3 +133,15 @@ for (const name of ['update.mjs', 'index.mjs']) {
     assert.equal(status, 0)
   })
 }
+
+test('only a taken path of our own skills fails the update', t => {
+  const { home, update } = setup(t)
+  const take = name => mkdirSync(join(home, '.claude', 'skills', name))
+  take('anthropics-frontend-design')
+  assert.equal(update().status, 0)
+  rmSync(join(home, '.claude', 'skills', 'microlink-teardown'))
+  take('microlink-teardown')
+  const { status, stderr } = update()
+  assert.equal(status, 1)
+  assert.equal(stderr, `path in use, not linked: ${join(home, '.claude', 'skills', 'microlink-teardown')}\n`)
+})
