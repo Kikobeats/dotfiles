@@ -89,7 +89,7 @@ test('a failed install fails the command and says why', t => {
   assert.doesNotMatch(stderr, /not installed: seo-coach/)
 })
 
-test('a skill that our source no longer has is reported', t => {
+test('a skill that our source never provided is reported', t => {
   const { teardown, ...rest } = upstream()
   const { status, stderr } = setup(t).update(rest)
   assert.equal(status, 1)

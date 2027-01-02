@@ -45,7 +45,6 @@ const groups = [...groupByPrefix(own)]
 const names = groups.flatMap(([, skills]) => skills)
 const linkNames = new Set(groups.flatMap(([prefix, skills]) => skills.flatMap(name => [name, prefixedName(prefix, name)])))
 const before = new Map(names.map(name => [name, fingerprint(name)]))
-
 const writtenBefore = new Map(names.map(name => [name, writtenAt(name)]))
 
 const installs = own.map(spec =>
