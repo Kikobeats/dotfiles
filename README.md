@@ -195,6 +195,18 @@ skill once, so that name can hide the prefixed one. grok and Codex list the new 
 without its prefix. Run `node skills/index.mjs` again to fix them all, and
 `cd skills && node --test skill-groups.test.mjs` to verify.
 
+To get the latest version of our own skills (`microlinkhq/skills`), such as after a
+merge there, run:
+
+```
+node ~/dotfiles/skills/update.mjs
+```
+
+It reinstalls those skills only and prints the ones that changed. It is safe while
+reviews run: the full install removes every skill first, this one does not. A review
+that already started keeps the rules it read. It fails, and says why, when a skill
+could not be installed.
+
 ## Review command
 
 `/review-claude`, `/review-gemini` and `/review-grok` in Claude Code start
