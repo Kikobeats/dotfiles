@@ -4,6 +4,8 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 const LOCK_WAIT_MS = 30 * 60 * 1000
+const SQLITE_BUSY = 5
+const held = new Set()
 
 const take = (path, timeout) => {
   const database = new DatabaseSync(path, { timeout })
@@ -23,9 +25,14 @@ export const lockSkills = (home = homedir()) => {
   let database
   try {
     database = take(path, 0)
-  } catch {
+  } catch (error) {
+    if (error.errcode !== SQLITE_BUSY) throw error
     console.error('Waiting for another skills install to finish')
     database = take(path, LOCK_WAIT_MS)
   }
-  return () => database.close()
+  held.add(database)
+  return () => {
+    held.delete(database)
+    database.close()
+  }
 }

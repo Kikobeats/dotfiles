@@ -4,7 +4,6 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { fakeBin } from './fake-bin.mjs'
 import { lockSkills } from './skills-lock.mjs'
 import { tempDir } from './temp-dir.mjs'
@@ -42,7 +41,7 @@ const setup = (t, npx = INSTALL) => {
   const update = (skills = upstream(), extra) =>
     spawnSync(process.execPath, script('update.mjs'), { encoding: 'utf8', env: envFor(skills, extra) })
   const start = name => {
-    const child = spawn(process.execPath, script(name), { env: { ...envFor(upstream()), PATH: bin }, detached: true, stdio: 'ignore' })
+    const child = spawn(process.execPath, script(name), { env: { ...envFor(upstream()), PATH: bin }, detached: true, stdio: ['ignore', 'ignore', 'pipe'] })
     t.after(() => child.exitCode === null && process.kill(-child.pid, 'SIGKILL'))
     return child
   }
@@ -121,13 +120,15 @@ for (const name of ['update.mjs', 'index.mjs']) {
     const { home, start } = setup(t)
     const release = lockSkills(home)
     const child = start(name)
-    await sleep(1000)
-    assert.equal(child.exitCode, null)
+    const exited = once(child, 'exit')
+    const [said] = await Promise.race([once(child.stderr, 'data'), exited])
+    assert.match(String(said), /^Waiting for another skills install/)
+    child.stderr.resume()
     assert.equal(existsSync(join(home, 'npx.log')), false)
     assert.equal(existsSync(join(home, '.claude', 'CLAUDE.md')), false)
     release()
     if (name !== 'update.mjs') return
-    const [status] = await once(child, 'exit')
+    const [status] = await exited
     assert.equal(status, 0)
   })
 }

@@ -66,7 +66,7 @@ const linkTarget = async path => {
 }
 
 const removeLinkTo = async (path, target) => {
-  if ((await linkTarget(path)) === target) await fs.rm(path, { force: true })
+  if ((await linkTarget(path)) === target) await fs.rm(path)
 }
 
 const ensureLink = async (path, target) => {
@@ -96,7 +96,7 @@ const removePrefixedLinks = async (dir, groupsDir, kept = new Set()) => {
       name !== undefined &&
       target === groupedSkillPath(groupsDir, prefix, name) &&
       linkName === prefixedName(prefix, name)
-    if (isGenerated && !kept.has(linkName)) await fs.rm(path, { force: true })
+    if (isGenerated && !kept.has(linkName)) await fs.rm(path)
   }
 }
 

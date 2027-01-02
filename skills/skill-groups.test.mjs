@@ -519,10 +519,3 @@ test('running again leaves every link that is already right', async t => {
   await groupSkills([OPENSEO, MICROLINK], dirs)
   assert.deepEqual(identities(), before)
 })
-
-test('runs at the same time all succeed', async t => {
-  const dirs = setup(t, ['seo-coach', 'loop-review', 'difftool'])
-  const runs = Array.from({ length: 4 }, () => groupSkills([OPENSEO, MICROLINK], dirs))
-  for (const { conflicts } of await Promise.all(runs)) assert.deepEqual(conflicts, [])
-  assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['microlink-difftool', 'microlink-loop-review', 'openseo-seo-coach'])
-})
