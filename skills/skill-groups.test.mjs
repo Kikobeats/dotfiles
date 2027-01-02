@@ -11,6 +11,7 @@ import { tempDir } from './temp-dir.mjs'
 const OPENSEO = 'https://github.com/every-app/open-seo/tree/main/plugins/openseo/skills --skill seo-coach'
 const MICROLINK = 'https://github.com/microlinkhq/skills --skill loop-review --skill difftool'
 const BLOG = '/Users/me/Projects/microlink/marketing/blog-style --skill write-blog-post'
+const TWEET = '/Users/me/Projects/microlink/marketing/tweet-style --skill write-tweet'
 const TYPESAFE = 'https://github.com/typesafe-ai/skills --skill typesafe-ai'
 
 const skillFile = (name, body = name) => `---\nname: ${name}\n---\n${body}`
@@ -55,8 +56,8 @@ test('the prefix is the brand of the origin, or its owner', () => {
 })
 
 test('sources sharing a prefix land in one group', () => {
-  assert.deepEqual([...groupByPrefix([BLOG, MICROLINK])], [
-    ['microlink', ['write-blog-post', 'loop-review', 'difftool']]
+  assert.deepEqual([...groupByPrefix([BLOG, TWEET, MICROLINK])], [
+    ['microlink', ['write-blog-post', 'write-tweet', 'loop-review', 'difftool']]
   ])
 })
 

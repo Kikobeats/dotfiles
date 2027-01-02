@@ -1,5 +1,3 @@
-import * as os from 'os'
-
 export const SKILLS = [
   'https://github.com/addyosmani/agent-skills --skill code-review-and-quality --skill code-simplification',
   'https://github.com/anthropics/skills --skill frontend-design --skill internal-comms',
@@ -16,7 +14,8 @@ export const SKILLS = [
   'https://github.com/juliusbrussee/caveman --skill caveman-commit --skill caveman-stats --skill caveman',
   'https://github.com/Leonxlnx/taste-skill --skill design-taste-frontend',
   'https://github.com/mcollina/skills --skill node',
-  `${os.homedir()}/Projects/microlink/marketing/blog-style --skill write-blog-post`,
+  './Projects/microlink/marketing/blog-style --skill write-blog-post',
+  './Projects/microlink/marketing/tweet-style --skill write-tweet',
   'https://github.com/microlinkhq/skills --skill loop-review --skill autonomous --skill create-local-skill --skill nodejs-performance --skill use-pnpm --skill run-skill --skill difftool --skill seo-link-building --skill weekly-summary --skill teardown',
   'https://github.com/nextlevelbuilder/ui-ux-pro-max-skill --skill ui-ux-pro-max',
   'https://github.com/remotion-dev/skills --skill remotion-best-practices',

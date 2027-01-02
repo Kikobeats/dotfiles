@@ -16,6 +16,7 @@ const PREFIX_BY_ORIGIN = {
   microlinkhq: 'microlink',
   'remotion-dev': 'remotion',
   'specification.website': 'specification',
+  'tweet-style': 'microlink',
   'vercel-labs': 'vercel'
 }
 

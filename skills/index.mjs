@@ -9,7 +9,8 @@ import { installGrokConfig } from './grok.mjs'
 import { installPstackPlugin } from './pstack.mjs'
 import { installOrcaSkills } from './orca.mjs'
 import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
-import { SKILLS, command } from './sources.mjs'
+import { SKILLS } from './sources.mjs'
+import { installSkill } from './install-skill.mjs'
 import { lockSkills } from './skills-lock.mjs'
 
 const concurrency = Math.max(1, Math.floor(os.cpus().length / 2))
@@ -40,7 +41,7 @@ const results = await task.group(
     SKILLS.map(skill =>
       task(`Installing ${skill}`, async ({ setWarning }) => {
         try {
-          await $(command(skill))
+          await installSkill(skill)
           return { skill, failed: false }
         } catch (error) {
           setWarning(error)
