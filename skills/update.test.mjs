@@ -43,8 +43,9 @@ const setup = (t, npx = INSTALL) => {
     spawnSync(process.execPath, script('update.mjs'), { encoding: 'utf8', env: envFor(skills, extra) })
   const start = name => {
     const child = spawn(process.execPath, script(name), { env: { ...envFor(upstream()), PATH: bin }, detached: true, stdio: ['ignore', 'ignore', 'pipe'] })
-    t.after(() => child.exitCode === null && process.kill(-child.pid, 'SIGKILL'))
-    return child
+    const stop = () => child.exitCode === null && child.signalCode === null && process.kill(-child.pid, 'SIGKILL')
+    t.after(stop)
+    return { child, stop }
   }
   const read = (...path) => readFileSync(join(home, ...path), 'utf8')
   return { home, update, start, read }
@@ -120,17 +121,17 @@ for (const name of ['update.mjs', 'index.mjs']) {
   test(`${name} waits while another skills install runs`, async t => {
     const { home, start } = setup(t)
     const release = lockSkills(home)
-    const child = start(name)
+    const { child, stop } = start(name)
     const exited = once(child, 'exit')
     const [said] = await Promise.race([once(child.stderr, 'data'), exited])
     assert.match(String(said), /^Waiting for another skills install/)
     child.stderr.resume()
     assert.equal(existsSync(join(home, 'npx.log')), false)
     assert.equal(existsSync(join(home, '.claude', 'CLAUDE.md')), false)
+    if (name === 'index.mjs') stop()
     release()
-    if (name !== 'update.mjs') return
-    const [status] = await exited
-    assert.equal(status, 0)
+    const [status, signal] = await exited
+    assert.deepEqual([status, signal], name === 'index.mjs' ? [null, 'SIGKILL'] : [0, null])
   })
 }
 
