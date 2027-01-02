@@ -60,25 +60,33 @@ const readNames = dir =>
     throw error
   })
 
-const exists = path => fs.lstat(path).then(() => true, () => false)
-
 const linkTarget = async path => {
   const link = await fs.readlink(path).catch(() => null)
   return link === null ? null : resolve(dirname(path), link)
 }
 
 const removeLinkTo = async (path, target) => {
-  if ((await linkTarget(path)) === target) await fs.rm(path)
+  if ((await linkTarget(path)) === target) await fs.rm(path, { force: true })
 }
 
-const removeLinksInto = async (dir, targetDir) => {
-  const names = await readNames(dir)
+const ensureLink = async (path, target) => {
+  try {
+    await fs.symlink(target, path)
+    return true
+  } catch (error) {
+    if (error.code !== 'EEXIST') throw error
+    return (await linkTarget(path)) === target
+  }
+}
+
+const removeLinksInto = async (dir, targetDir, kept = []) => {
+  const names = (await readNames(dir)).filter(name => !kept.includes(name))
   await Promise.all(names.map(name => removeLinkTo(join(dir, name), join(targetDir, name))))
 }
 
 const groupedSkillPath = (groupsDir, prefix, name) => join(groupsDir, prefix, 'skills', name)
 
-const removePrefixedLinks = async (dir, groupsDir) => {
+const removePrefixedLinks = async (dir, groupsDir, kept = new Set()) => {
   for (const linkName of await readNames(dir)) {
     const path = join(dir, linkName)
     const target = await linkTarget(path)
@@ -88,15 +96,14 @@ const removePrefixedLinks = async (dir, groupsDir) => {
       name !== undefined &&
       target === groupedSkillPath(groupsDir, prefix, name) &&
       linkName === prefixedName(prefix, name)
-    if (isGenerated) await fs.rm(path)
+    if (isGenerated && !kept.has(linkName)) await fs.rm(path, { force: true })
   }
 }
 
 const linkPrefixed = async (dir, { prefix, name }, groupsDir) => {
   const dest = join(dir, prefixedName(prefix, name))
-  const isFree = !(await exists(dest))
-  if (isFree) await fs.symlink(groupedSkillPath(groupsDir, prefix, name), dest)
-  return { dest, isFree }
+  const isLinked = await ensureLink(dest, groupedSkillPath(groupsDir, prefix, name))
+  return { dest, isLinked }
 }
 
 const replaceFile = async (path, content, mode) => {
@@ -144,17 +151,13 @@ export const removeSkillGroups = async (dirs = DIRS) => {
 const writeGroup = async (prefix, names, { groupsDir, agentsDir }) => {
   const skillsDir = join(groupsDir, prefix, 'skills')
   await fs.mkdir(skillsDir, { recursive: true })
-  await removeLinksInto(skillsDir, agentsDir)
+  await removeLinksInto(skillsDir, agentsDir, names)
   const linked = []
   const conflicts = []
   for (const name of names) {
     const dest = join(skillsDir, name)
-    if (await exists(dest)) {
-      conflicts.push(dest)
-      continue
-    }
-    await fs.symlink(join(agentsDir, name), dest)
-    linked.push(name)
+    if (await ensureLink(dest, join(agentsDir, name))) linked.push(name)
+    else conflicts.push(dest)
   }
   return { linked, conflicts }
 }
@@ -166,7 +169,7 @@ export const groupSkills = async (specs, dirs = DIRS) => {
   const skills = []
   const skillNames = new Map()
 
-  await removeSkillGroups(dirs)
+  await removePluginLinks(dirs)
 
   for (const [prefix, names] of groupByPrefix(specs)) {
     const available = names.filter(name => installed.has(name))
@@ -179,9 +182,12 @@ export const groupSkills = async (specs, dirs = DIRS) => {
     result.conflicts.push(...conflicts)
   }
 
+  const kept = new Set(skills.map(({ prefix, name }) => prefixedName(prefix, name)))
+  await removePrefixedLinks(claudeDir, groupsDir, kept)
+
   for (const skill of longestNameFirst(skills)) {
-    const { dest, isFree } = await linkPrefixed(claudeDir, skill, groupsDir)
-    if (isFree) {
+    const { dest, isLinked } = await linkPrefixed(claudeDir, skill, groupsDir)
+    if (isLinked) {
       await removeLinkTo(join(claudeDir, skill.name), join(agentsDir, skill.name))
       skillNames.set(skill.name, prefixedName(skill.prefix, skill.name))
       result.grouped += 1

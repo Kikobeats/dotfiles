@@ -10,8 +10,11 @@ import { installPstackPlugin } from './pstack.mjs'
 import { installOrcaSkills } from './orca.mjs'
 import { groupSkills, removeSkillGroups } from './skill-groups.mjs'
 import { SKILLS, command } from './sources.mjs'
+import { lockSkills } from './skills-lock.mjs'
 
 const concurrency = Math.max(1, Math.floor(os.cpus().length / 2))
+
+lockSkills()
 
 await task('Installing global CLAUDE.md', installClaudeMd)
 

@@ -505,3 +505,24 @@ test('removing groups keeps the skills, other links and plugins made by hand', a
   assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['manual', 'review'])
   assert.ok(existsSync(join(dirs.agentsDir, 'loop-review', 'SKILL.md')))
 })
+
+test('running again leaves every link that is already right', async t => {
+  const dirs = setup(t, ['seo-coach', 'loop-review'])
+  await groupSkills([OPENSEO, MICROLINK], dirs)
+  const links = [
+    join(dirs.claudeDir, 'openseo-seo-coach'),
+    join(dirs.claudeDir, 'microlink-loop-review'),
+    join(dirs.groupsDir, 'openseo', 'skills', 'seo-coach')
+  ]
+  const identities = () => links.map(link => lstatSync(link, { bigint: true }).ino)
+  const before = identities()
+  await groupSkills([OPENSEO, MICROLINK], dirs)
+  assert.deepEqual(identities(), before)
+})
+
+test('runs at the same time all succeed', async t => {
+  const dirs = setup(t, ['seo-coach', 'loop-review', 'difftool'])
+  const runs = Array.from({ length: 4 }, () => groupSkills([OPENSEO, MICROLINK], dirs))
+  for (const { conflicts } of await Promise.all(runs)) assert.deepEqual(conflicts, [])
+  assert.deepEqual(readdirSync(dirs.claudeDir).sort(), ['microlink-difftool', 'microlink-loop-review', 'openseo-seo-coach'])
+})

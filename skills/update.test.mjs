@@ -1,13 +1,16 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fakeBin } from './fake-bin.mjs'
+import { lockSkills } from './skills-lock.mjs'
 import { tempDir } from './temp-dir.mjs'
 
 const INSTALL = `
-const { appendFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } = require('node:fs')
+const { appendFileSync, chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { HOME, UPSTREAM } = process.env
 appendFileSync(join(HOME, 'npx.log'), process.argv.slice(2).join(' ') + '\\n')
@@ -17,6 +20,7 @@ for (const [name, body] of Object.entries(JSON.parse(UPSTREAM))) {
   mkdirSync(join(dir, 'scripts'), { recursive: true })
   writeFileSync(join(dir, 'SKILL.md'), '---\\nname: ' + name + '\\n---\\n')
   writeFileSync(join(dir, 'scripts', 'run.sh'), body)
+  if (process.env.EXECUTABLE === name) chmodSync(join(dir, 'scripts', 'run.sh'), 0o755)
   rmSync(join(HOME, '.claude', 'skills', name), { force: true })
   symlinkSync(dir, join(HOME, '.claude', 'skills', name))
 }`
@@ -33,13 +37,17 @@ const setup = (t, npx = INSTALL) => {
   writeFileSync(join(other, 'SKILL.md'), '---\nname: frontend-design\n---\nmine')
   symlinkSync(other, join(home, '.claude', 'skills', 'frontend-design'))
   const bin = fakeBin(t, 'npx', npx)
-  const update = (skills = upstream()) =>
-    spawnSync(process.execPath, [resolve(import.meta.dirname, 'update.mjs')], {
-      encoding: 'utf8',
-      env: { ...process.env, HOME: home, UPSTREAM: JSON.stringify(skills), PATH: `${bin}:${process.env.PATH}` }
-    })
+  const envFor = (skills, extra) => ({ ...process.env, ...extra, HOME: home, UPSTREAM: JSON.stringify(skills), PATH: `${bin}:${process.env.PATH}` })
+  const script = name => [resolve(import.meta.dirname, name)]
+  const update = (skills = upstream(), extra) =>
+    spawnSync(process.execPath, script('update.mjs'), { encoding: 'utf8', env: envFor(skills, extra) })
+  const start = name => {
+    const child = spawn(process.execPath, script(name), { env: { ...envFor(upstream()), PATH: bin }, detached: true, stdio: 'ignore' })
+    t.after(() => child.exitCode === null && process.kill(-child.pid, 'SIGKILL'))
+    return child
+  }
   const read = (...path) => readFileSync(join(home, ...path), 'utf8')
-  return { home, update, read }
+  return { home, update, start, read }
 }
 
 test('names only the skills that changed', t => {
@@ -84,3 +92,42 @@ test('a skill that our source no longer has is reported', t => {
   assert.equal(status, 1)
   assert.equal(stderr, 'not installed: teardown\n')
 })
+
+test('a skill our source dropped is reported, though its old copy stays', t => {
+  const { teardown, ...rest } = upstream()
+  const { update, read } = setup(t)
+  update()
+  const { status, stdout, stderr } = update(rest)
+  assert.deepEqual([status, stdout, stderr], [1, '', 'not installed: teardown\n'])
+  assert.equal(read('.claude', 'skills', 'microlink-teardown', 'scripts', 'run.sh'), 'v1')
+})
+
+test('a script that only became executable is a change', t => {
+  const { update } = setup(t)
+  update()
+  assert.equal(update(upstream(), { EXECUTABLE: 'difftool' }).stdout, 'Updated: difftool\n')
+})
+
+test('the installer error is shown without its spinner, next to any warning', t => {
+  const npx = `process.stdout.write('\\u001b[?25l◒ Cloning\\u001b[1G\\u001b[J◐ Cloning\\u001b[1G\\u001b[J\\u001b[31m■\\u001b[39m  Repository not found\\n')
+process.stderr.write('npm warn old\\n')
+process.exit(1)`
+  const { stderr } = setup(t, npx).update()
+  assert.match(stderr, /^install failed: npm warn old\n■  Repository not found\n/)
+})
+
+for (const name of ['update.mjs', 'index.mjs']) {
+  test(`${name} waits while another skills install runs`, async t => {
+    const { home, start } = setup(t)
+    const release = lockSkills(home)
+    const child = start(name)
+    await sleep(1000)
+    assert.equal(child.exitCode, null)
+    assert.equal(existsSync(join(home, 'npx.log')), false)
+    assert.equal(existsSync(join(home, '.claude', 'CLAUDE.md')), false)
+    release()
+    if (name !== 'update.mjs') return
+    const [status] = await once(child, 'exit')
+    assert.equal(status, 0)
+  })
+}

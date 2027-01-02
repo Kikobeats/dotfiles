@@ -203,9 +203,11 @@ node ~/dotfiles/skills/update.mjs
 ```
 
 It reinstalls those skills only and prints the ones that changed. It is safe while
-reviews run: the full install removes every skill first, this one does not. A review
-that already started keeps the rules it read. It fails, and says why, when a skill
-could not be installed.
+reviews run: the full install removes every skill first, this one keeps the links of
+every other skill, and only the files of a skill being replaced are missing, for a few
+milliseconds. A review that already started keeps the rules it read. A run waits while
+another update or full install is running. It fails, and says why, when a skill could
+not be installed, such as one that `microlinkhq/skills` no longer has.
 
 ## Review command
 
