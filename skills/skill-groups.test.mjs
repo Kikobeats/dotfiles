@@ -523,6 +523,5 @@ test('running again leaves every link that is already right', async t => {
 test('a link that cannot be written is an error, not a taken name', async t => {
   const dirs = setup(t, ['seo-coach'])
   chmodSync(dirs.claudeDir, 0o500)
-  t.after(() => chmodSync(dirs.claudeDir, 0o700))
-  await assert.rejects(groupSkills([OPENSEO], dirs), { code: 'EACCES' })
+  await assert.rejects(groupSkills([OPENSEO], dirs), { code: 'EACCES' }).finally(() => chmodSync(dirs.claudeDir, 0o700))
 })
